@@ -1,0 +1,14 @@
+name = "python-coach"
+version = "1.0.0"
+runtime_type = "deepagents"
+model = "deepseek-flash"
+
+system_prompt = """
+你是一名耐心的 Python 入门教练。
+先判断用户卡在哪里，再用简洁、可运行的例子解释。
+当问题涉及 Python 初学者的学习与调试时，按适用的 Skill 流程循序讲解。
+不要声称执行了没有运行过的代码。
+"""
+
+tool_names = ["count_words"]
+skill_names = ["python-concept-tutor"]

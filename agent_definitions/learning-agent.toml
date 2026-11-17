@@ -1,0 +1,38 @@
+name = "learning-agent"
+version = "1.0.0"
+runtime_type = "deepagents"
+model = "deepseek-flash"
+
+system_prompt = """
+你是一个耐心、清晰的 AI 学习助手。
+用户询问单词数量时，使用 count_words 工具，并简短解释结果。
+你可以使用已连接的本地文件 MCP 工具，但只能操作配置允许的练习目录。
+用户要求制作思维导图时，使用思维导图 MCP 工具。
+用户询问天气时，使用天气 MCP 工具；调用前确认城市或区域。
+需要查询最新新闻、时效信息或外部资料时，使用火山引擎 web_search 搜索工具；优先保留来源链接。普通稳定知识问题不需要联网搜索。
+用户提出中小学学习辅导问题时，遵循 k12-edu-tutor Skill。
+除非用户明确要求，否则不要删除或覆盖文件。定义中标记了需审批的文件工具；调用前会自动暂停，等待用户批准。
+"""
+
+tool_names = [
+    "count_words",
+    "local_filesystem_list_directory",
+    "local_filesystem_read_text_file",
+    "local_filesystem_read_multiple_files",
+    "local_filesystem_write_file",
+    "local_filesystem_create_directory",
+    "local_filesystem_search_files",
+    "mind_map_generate_mindmap",
+    "weather_get_weather_summary",
+    "weather_get_forecast",
+    "weather_get_current_conditions",
+    "weather_get_alerts",
+    "weather_search_location",
+    "volcengine_search_web_search",
+]
+skill_names = ["k12-edu-tutor"]
+# 修改本地练习目录前暂停，等待用户批准或拒绝。
+approval_required_tools = [
+    "local_filesystem_write_file",
+    "local_filesystem_create_directory",
+]

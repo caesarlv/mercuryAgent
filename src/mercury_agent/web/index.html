@@ -1,0 +1,1033 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f6f7fb">
+  <title>Mercury Agent · 对话工作台</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #172033;
+      --muted: #738097;
+      --line: #e7eaf1;
+      --paper: #fff;
+      --canvas: #f6f7fb;
+      --accent: #6558e8;
+      --accent-dark: #5145d0;
+      --accent-soft: #efedff;
+      --green: #16976d;
+      --shadow: 0 18px 50px rgba(31, 38, 68, .08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--canvas);
+      color: var(--ink);
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+      min-height: 100vh;
+    }
+    button, textarea, select { font: inherit; }
+    button { cursor: pointer; }
+    .shell { max-width: 1120px; min-height: 100vh; margin: 0 auto; padding: 22px 26px 28px; display: flex; flex-direction: column; }
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; color: white; font-size: 20px; background: linear-gradient(145deg, #8175ff, #5145d0); box-shadow: 0 6px 14px #6558e844; }
+    .brand-name { font-weight: 750; letter-spacing: -.03em; font-size: 16px; }
+    .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .health { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 12px; }
+    .health-dot { width: 7px; height: 7px; background: #b8c0cc; border-radius: 50%; }
+    .health.ready .health-dot { background: #18a678; box-shadow: 0 0 0 3px #18a67820; }
+    .layout { flex: 1; min-height: 650px; display: grid; grid-template-columns: 250px minmax(0, 1fr); background: var(--paper); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); }
+    .side { padding: 22px 17px; background: #fbfbfe; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
+    .side-label { margin: 2px 0 10px 5px; text-transform: uppercase; color: #929bad; letter-spacing: .09em; font-size: 10px; font-weight: 700; }
+    .new-chat { width: 100%; padding: 11px 12px; border: 1px solid #dddafc; border-radius: 11px; background: var(--accent-soft); color: var(--accent-dark); text-align: left; font-weight: 650; }
+    .new-chat:hover { background: #e8e5ff; }
+    .user-row { display: flex; gap: 6px; margin: 9px 0 12px; }
+    .user-select { min-width: 0; flex: 1; padding: 8px 9px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font-size: 11px; }
+    .user-add { padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; color: #59657a; background: #fff; font-size: 11px; }
+    .conversation-list { display: grid; gap: 5px; max-height: 230px; overflow: auto; margin: 0 0 16px; }
+    .conversation-item { display: flex; align-items: center; gap: 4px; }
+    .conversation-open { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 9px 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #566176; font-size: 11px; }
+    .conversation-open:hover, .conversation-open.active { background: #f1efff; border-color: #e5e1ff; color: var(--accent-dark); }
+    .conversation-action { flex: 0 0 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: #929bad; }
+    .conversation-action:hover { background: #f0f1f6; color: #4e596d; }
+    .empty-conversations { padding: 8px 10px; color: #9aa2b1; font-size: 10px; }
+    .mode-list { display: grid; gap: 7px; margin: 8px 0 23px; }
+    .mode-option { padding: 10px 11px; display: flex; gap: 10px; align-items: flex-start; border-radius: 10px; border: 1px solid transparent; color: #556176; cursor: pointer; }
+    .mode-option.active { color: var(--accent-dark); border-color: #e1defe; background: #f4f2ff; }
+    .mode-option input { accent-color: var(--accent); margin: 3px 0 0; }
+    .mode-title { display: block; color: var(--ink); font-size: 12px; font-weight: 650; }
+    .mode-desc { display: block; color: var(--muted); font-size: 10px; line-height: 1.45; margin-top: 3px; }
+    .field-label { color: var(--muted); font-weight: 650; font-size: 11px; margin: 0 0 7px 3px; }
+    .agent-select { width: 100%; padding: 10px 11px; border: 1px solid var(--line); background: white; border-radius: 10px; color: var(--ink); outline: none; }
+    .agent-select:focus { border-color: #a8a1f4; box-shadow: 0 0 0 3px #6558e81a; }
+    .side-note { margin-top: auto; padding: 13px 12px; color: var(--muted); background: white; border: 1px solid var(--line); border-radius: 11px; font-size: 11px; line-height: 1.65; }
+    .side-note strong { color: #4e596d; }
+    .work { min-width: 0; display: flex; flex-direction: column; }
+    .work-head { min-height: 66px; padding: 14px 21px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .work-title { font-size: 14px; font-weight: 700; }
+    .work-caption { color: var(--muted); font-size: 11px; margin-top: 4px; }
+    .session { color: var(--muted); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+    .messages { flex: 1; overflow: auto; padding: 26px clamp(18px, 5vw, 62px); scroll-behavior: smooth; }
+    .welcome { max-width: 530px; margin: 8vh auto 0; text-align: center; }
+    .welcome-icon { margin: 0 auto 16px; width: 57px; height: 57px; display: grid; place-items: center; background: var(--accent-soft); border-radius: 19px; color: var(--accent); font-size: 26px; }
+    .welcome h1 { margin: 0; font-size: clamp(23px, 3vw, 30px); letter-spacing: -.04em; }
+    .welcome p { color: var(--muted); font-size: 13px; line-height: 1.7; margin: 10px auto 21px; }
+    .suggestions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+    .suggestion { border: 1px solid var(--line); background: #fff; color: #59657a; padding: 8px 11px; border-radius: 999px; font-size: 11px; }
+    .suggestion:hover { border-color: #c9c4fb; color: var(--accent-dark); }
+    .message-row { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 21px; }
+    .message-row.user { flex-direction: row-reverse; }
+    .avatar { flex: 0 0 29px; width: 29px; height: 29px; border-radius: 10px; display: grid; place-items: center; color: white; font-size: 12px; font-weight: 700; background: linear-gradient(145deg, #8277fa, #5145d0); }
+    .user .avatar { color: #586174; background: #edf0f5; }
+    .message-content { min-width: 0; max-width: min(78%, 650px); }
+    .bubble { white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; line-height: 1.65; font-size: 13px; border: 1px solid var(--line); background: #fbfbfd; border-radius: 4px 14px 14px 14px; }
+    .user .bubble { background: #f0efff; border-color: #e6e3ff; border-radius: 14px 4px 14px 14px; }
+    .bubble.markdown { white-space: normal; }
+    .markdown > :first-child { margin-top: 0; }
+    .markdown > :last-child { margin-bottom: 0; }
+    .markdown p { margin: 0 0 10px; }
+    .markdown h1, .markdown h2, .markdown h3, .markdown h4, .markdown h5, .markdown h6 { margin: 17px 0 8px; line-height: 1.35; letter-spacing: -.02em; }
+    .markdown h1 { font-size: 1.45em; }
+    .markdown h2 { font-size: 1.3em; }
+    .markdown h3 { font-size: 1.15em; }
+    .markdown h4, .markdown h5, .markdown h6 { font-size: 1.05em; }
+    .markdown ul, .markdown ol { margin: 4px 0 12px; padding-left: 23px; }
+    .markdown li { padding-left: 3px; margin: 3px 0; }
+    .markdown blockquote { margin: 10px 0; padding: 7px 12px; border-left: 3px solid #c9c4fb; color: #58647a; background: #f5f4ff; border-radius: 0 8px 8px 0; }
+    .markdown blockquote p:last-child { margin-bottom: 0; }
+    .markdown a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
+    .markdown code { padding: 2px 5px; border-radius: 5px; background: #eef0f5; color: #39445a; font: .92em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+    .markdown .code-block { margin: 11px 0; overflow: hidden; border: 1px solid #252d40; border-radius: 9px; background: #161d2d; color: #e8ecf5; }
+    .markdown .code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; color: #aab4c8; background: #20283a; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .markdown .copy-code { padding: 3px 7px; border: 1px solid #46516a; border-radius: 5px; color: #e8ecf5; background: transparent; font-size: 10px; }
+    .markdown .copy-code:hover { background: #323d53; }
+    .markdown pre { margin: 0; padding: 12px; overflow-x: auto; white-space: pre; }
+    .markdown pre code { padding: 0; color: inherit; background: transparent; font-size: 11px; overflow-wrap: normal; }
+    .markdown table { display: block; max-width: 100%; margin: 10px 0 13px; overflow-x: auto; border-collapse: collapse; font-size: 12px; }
+    .markdown th, .markdown td { min-width: 75px; padding: 7px 9px; border: 1px solid #e1e5ee; text-align: left; vertical-align: top; }
+    .markdown th { background: #f1f2f7; font-weight: 700; }
+    .markdown hr { margin: 14px 0; border: 0; border-top: 1px solid var(--line); }
+    .message-meta { margin: 5px 4px 0; color: #9aa2b1; font-size: 10px; }
+    .event-line { margin: 7px 0 0; padding: 7px 9px; border-left: 2px solid #d8d4ff; color: #737e91; font-size: 10px; line-height: 1.55; background: #faf9ff; border-radius: 0 7px 7px 0; overflow-wrap: anywhere; }
+    .approval-card { margin-top: 12px; padding: 13px; border: 1px solid #f0d39b; border-radius: 11px; background: #fffaf0; color: #594521; }
+    .approval-title { font-size: 12px; font-weight: 750; }
+    .approval-detail { margin: 7px 0 10px; color: #75613e; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .approval-actions { display: flex; gap: 8px; }
+    .approval-actions button { padding: 7px 10px; border-radius: 8px; border: 1px solid #e8d9bb; background: white; color: #594521; font-size: 11px; font-weight: 700; }
+    .approval-actions .approve { border-color: #16976d; background: #16976d; color: white; }
+    .approval-actions button:disabled { opacity: .5; cursor: wait; }
+    .composer-wrap { padding: 14px clamp(15px, 4vw, 45px) 17px; border-top: 1px solid var(--line); background: #fff; }
+    .composer { display: flex; gap: 10px; align-items: flex-end; padding: 8px; border: 1px solid #dfe3ec; border-radius: 15px; box-shadow: 0 4px 16px #19223a0a; }
+    .composer:focus-within { border-color: #aaa4f4; box-shadow: 0 0 0 3px #6558e812; }
+    textarea { flex: 1; min-height: 43px; max-height: 150px; resize: none; border: 0; outline: 0; padding: 10px 9px; color: var(--ink); background: transparent; font-size: 13px; line-height: 1.5; }
+    textarea::placeholder { color: #a1a9b6; }
+    .send, .stop { border: 0; border-radius: 10px; padding: 10px 14px; min-height: 39px; font-size: 12px; font-weight: 700; }
+    .send { background: var(--accent); color: white; }
+    .send:hover { background: var(--accent-dark); }
+    .send:disabled { opacity: .45; cursor: not-allowed; }
+    .stop { display: none; background: #fff1f0; color: #c34b42; border: 1px solid #f7d6d2; }
+    .stop.visible { display: inline-block; }
+    .composer-hint { display: flex; justify-content: space-between; gap: 8px; color: #9aa2b1; font-size: 10px; margin: 8px 4px 0; }
+    .toast { position: fixed; z-index: 2; left: 50%; bottom: 25px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; padding: 10px 15px; border-radius: 10px; color: white; background: #20283a; font-size: 12px; transition: .2s; box-shadow: var(--shadow); }
+    .toast.show { transform: translate(-50%, 0); opacity: 1; }
+    @media (max-width: 720px) {
+      .shell { padding: 12px 10px max(10px, env(safe-area-inset-bottom)); }
+      .topbar { margin: 1px 3px 12px; }
+      .layout { min-height: calc(100vh - 75px); min-height: calc(100dvh - 75px); grid-template-columns: 1fr; border-radius: 16px; }
+      .side { padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(130px, 1fr); gap: 8px 10px; align-items: center; }
+      .side-label, .side-note { display: none; }
+      .new-chat { width: auto; white-space: nowrap; padding: 9px 10px; font-size: 11px; }
+      .user-row { margin: 0; }
+      .conversation-list { grid-column: 1 / -1; grid-row: 3; display: flex; max-height: 78px; overflow-x: auto; overflow-y: hidden; margin: 0; }
+      .conversation-item { flex: 0 0 auto; max-width: 210px; }
+      .conversation-open { max-width: 150px; }
+      .mode-list { grid-column: 1 / -1; grid-row: 2; display: flex; margin: 0; gap: 5px; overflow-x: auto; }
+      .mode-option { flex: 1; min-width: max-content; padding: 7px 8px; gap: 6px; }
+      .mode-desc { display: none; }
+      .mode-title { font-size: 10px; }
+      .agent-select { padding: 9px; font-size: 11px; }
+      .field-label { display: none; }
+      .work { min-height: 0; }
+      .work-head { min-height: 55px; padding: 10px 13px; }
+      .work-title { font-size: 12px; }
+      .work-caption { font-size: 10px; }
+      .session { max-width: 115px; font-size: 9px; }
+      .messages { padding: 18px 13px; }
+      .welcome { margin: 6vh auto 0; }
+      .welcome p { font-size: 12px; }
+      .message-content { max-width: 86%; }
+      .bubble { font-size: 12px; }
+      .composer-wrap { padding: 10px 10px 12px; }
+      .composer { gap: 6px; padding: 6px; }
+      textarea { font-size: 16px; }
+      .send, .stop { padding: 9px 11px; }
+      .composer-hint { font-size: 9px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark">✦</div>
+        <div><div class="brand-name">Mercury Agent</div><div class="brand-sub">学习型 Agent 对话工作台</div></div>
+      </div>
+      <div class="health" id="health"><span class="health-dot"></span><span id="healthText">连接服务中</span></div>
+    </header>
+
+    <main class="layout">
+      <aside class="side">
+        <div class="side-label">Conversation</div>
+        <button class="new-chat" id="newChat">＋ 新建对话</button>
+        <div class="user-row">
+          <select class="user-select" id="userSelect" aria-label="当前用户"><option value="local-user">本地学习用户</option></select>
+          <button class="user-add" id="addUser" type="button" title="创建本地用户">＋用户</button>
+        </div>
+        <div class="conversation-list" id="conversationList" aria-label="历史会话"><div class="empty-conversations">正在读取会话…</div></div>
+        <div class="mode-list" role="radiogroup" aria-label="调用模式">
+          <label class="mode-option active"><input type="radio" name="mode" value="stream" checked><span><span class="mode-title">Agent 流式</span><span class="mode-desc">实时事件，可停止和审批</span></span></label>
+          <label class="mode-option"><input type="radio" name="mode" value="agent"><span><span class="mode-title">Agent 普通</span><span class="mode-desc">等待完整回答</span></span></label>
+          <label class="mode-option"><input type="radio" name="mode" value="llm"><span><span class="mode-title">LangChain 单轮</span><span class="mode-desc">每条消息独立调用</span></span></label>
+        </div>
+        <div>
+          <div class="field-label">选择 Agent</div>
+          <select class="agent-select" id="agentSelect" aria-label="选择 Agent"><option>加载中…</option></select>
+        </div>
+        <div class="side-note"><strong>会话提示</strong><br>Agent 模式会延续同一 thread 的上下文。LangChain 单轮模式不保存历史；页面只显示本次打开期间的消息。</div>
+      </aside>
+
+      <section class="work">
+        <div class="work-head">
+          <div><div class="work-title" id="modeTitle">Agent 流式对话</div><div class="work-caption" id="modeCaption">边生成边接收消息和工具事件</div></div>
+          <div class="session" id="sessionLabel">新会话</div>
+        </div>
+        <div class="messages" id="messages" aria-live="polite">
+          <div class="welcome" id="welcome">
+            <div class="welcome-icon">✦</div>
+            <h1>今天想一起探索什么？</h1>
+            <p>选择一个调用模式，输入问题开始对话。你可以观察 Agent 如何调用工具；修改本地文件前，Agent 会先请求你的批准。</p>
+            <div class="suggestions">
+              <button class="suggestion">解释一下 Skill 和 Tool 的区别</button>
+              <button class="suggestion">用简单例子讲 Python 生成器</button>
+              <button class="suggestion">帮我整理一个学习计划</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer-wrap">
+          <form class="composer" id="composer">
+            <textarea id="messageInput" rows="1" placeholder="给 Mercury Agent 发消息…" aria-label="消息内容"></textarea>
+            <button class="stop" id="stopButton" type="button">停止</button>
+            <button class="send" id="sendButton" type="submit">发送 ↗</button>
+          </form>
+          <div class="composer-hint"><span id="hintText">Enter 发送 · Shift + Enter 换行</span><span>本地学习环境 · 结果由模型生成</span></div>
+        </div>
+      </section>
+    </main>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const messagesEl = $("#messages");
+    const inputEl = $("#messageInput");
+    const agentSelect = $("#agentSelect");
+    const sendButton = $("#sendButton");
+    const stopButton = $("#stopButton");
+    const modeTitles = { stream: ["Agent 流式对话", "边生成边接收消息和工具事件"], agent: ["Agent 对话", "多轮上下文会保存在当前 thread"], llm: ["LangChain 单轮调用", "每次请求独立，不会读取之前的消息"] };
+    const state = { mode: "stream", agent: "learning-agent", userId: "local-user", threadId: null, runId: null, busy: false, pendingApproval: null, isComposing: false };
+    const welcomeTemplate = $("#welcome").cloneNode(true);
+
+    function toast(message) {
+      const box = $("#toast");
+      box.textContent = message;
+      box.classList.add("show");
+      window.setTimeout(() => box.classList.remove("show"), 2600);
+    }
+
+    async function checkHealth() {
+      const indicator = $("#health");
+      try {
+        const response = await fetch("/health/ready", { cache: "no-store" });
+        const result = await response.json();
+        const ready = response.ok && result.status === "ready";
+        indicator.classList.toggle("ready", ready);
+        $("#healthText").textContent = ready ? "服务已就绪" : "服务未就绪";
+      } catch (_) {
+        indicator.classList.remove("ready");
+        $("#healthText").textContent = "无法连接服务";
+      }
+    }
+
+    async function loadAgents() {
+      try {
+        const response = await fetch("/api/v1/agents");
+        if (!response.ok) throw new Error("读取 Agent 列表失败");
+        const catalog = await response.json();
+        agentSelect.replaceChildren();
+        for (const name of catalog.agents) {
+          const option = document.createElement("option");
+          option.value = name;
+          option.textContent = name;
+          agentSelect.append(option);
+        }
+        state.agent = catalog.agents.includes(catalog.default_agent) ? catalog.default_agent : catalog.agents[0];
+        const savedAgent = sessionStorage.getItem("mercury.agentName");
+        if (savedAgent && catalog.agents.includes(savedAgent)) state.agent = savedAgent;
+        if (state.agent) agentSelect.value = state.agent;
+        if (!state.agent) throw new Error("当前服务没有可用 Agent");
+        await loadUsers();
+        await loadConversations();
+        const savedThread = sessionStorage.getItem("mercury.threadId");
+        if (savedThread) await openConversation(savedThread);
+      } catch (error) {
+        agentSelect.replaceChildren(new Option("Agent 列表不可用", ""));
+        toast(error.message);
+      }
+    }
+
+    async function loadUsers() {
+      const response = await fetch("/api/v1/users");
+      if (!response.ok) throw new Error("读取用户列表失败");
+      const result = await response.json();
+      const select = $("#userSelect");
+      select.replaceChildren();
+      for (const user of result.users) {
+        const option = new Option(`${user.display_name} · ${user.username}`, user.id);
+        select.append(option);
+      }
+      const savedUser = localStorage.getItem("mercury.userId") || "local-user";
+      state.userId = result.users.some((user) => user.id === savedUser) ? savedUser : result.users[0]?.id;
+      select.value = state.userId;
+    }
+
+    async function loadConversations() {
+      const list = $("#conversationList");
+      if (!state.userId) { list.replaceChildren(); return; }
+      const query = new URLSearchParams({ user_id: state.userId, limit: "50" });
+      const response = await fetch(`/api/v1/conversations?${query}`);
+      if (!response.ok) throw new Error("读取会话列表失败");
+      const result = await response.json();
+      list.replaceChildren();
+      if (!result.conversations.length) {
+        list.append(Object.assign(document.createElement("div"), { className: "empty-conversations", textContent: "还没有历史会话" }));
+        return;
+      }
+      for (const conversation of result.conversations) {
+        const item = document.createElement("div");
+        item.className = "conversation-item";
+        const open = document.createElement("button");
+        open.type = "button";
+        open.className = `conversation-open${conversation.id === state.threadId ? " active" : ""}`;
+        open.textContent = conversation.title;
+        open.title = conversation.title;
+        open.addEventListener("click", () => openConversation(conversation.id));
+        const rename = document.createElement("button");
+        rename.type = "button";
+        rename.className = "conversation-action";
+        rename.textContent = "✎";
+        rename.title = "重命名会话";
+        rename.addEventListener("click", () => renameConversation(conversation));
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "conversation-action";
+        remove.textContent = "×";
+        remove.title = "删除会话及其消息";
+        remove.addEventListener("click", () => deleteConversation(conversation));
+        item.append(open, rename, remove);
+        list.append(item);
+      }
+    }
+
+    async function openConversation(threadId) {
+      const query = new URLSearchParams({ user_id: state.userId });
+      const [conversationResponse, messagesResponse] = await Promise.all([
+        fetch(`/api/v1/conversations/${encodeURIComponent(threadId)}?${query}`),
+        fetch(`/api/v1/conversations/${encodeURIComponent(threadId)}/messages?${query}`),
+      ]);
+      if (!conversationResponse.ok || !messagesResponse.ok) {
+        if (state.threadId === threadId) setThreadId(null);
+        toast("读取会话失败或当前用户无权访问");
+        return;
+      }
+      const conversation = await conversationResponse.json();
+      const result = await messagesResponse.json();
+      state.agent = conversation.agent_name;
+      agentSelect.value = state.agent;
+      state.pendingApproval = null;
+      setThreadId(conversation.id);
+      messagesEl.replaceChildren();
+      for (const saved of result.messages) {
+        if (saved.role === "assistant" && saved.status === "waiting_approval" && !saved.content) continue;
+        const message = addMessage(saved.role, saved.content);
+        if (saved.status === "waiting_approval") message.meta.textContent = `${state.agent} · 等待审批`;
+        else if (saved.status === "failed") message.meta.textContent = `${state.agent} · 执行失败`;
+        else if (saved.status === "cancelled") message.meta.textContent = `${state.agent} · 已停止`;
+        else if (saved.role === "assistant") {
+          const usageText = saved.metadata?.token_usage
+            ? ` · ${formatTokenUsage(saved.metadata.token_usage)}`
+            : "";
+          message.meta.textContent = `${state.agent}${usageText}`;
+        }
+      }
+      $("#sessionLabel").textContent = `thread · ${conversation.id}`;
+      await loadConversations();
+      await restorePendingApproval();
+    }
+
+    async function renameConversation(conversation) {
+      const title = window.prompt("输入新的会话标题", conversation.title);
+      if (!title?.trim()) return;
+      const response = await fetch(`/api/v1/conversations/${encodeURIComponent(conversation.id)}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ user_id: state.userId, title: title.trim() }),
+      });
+      if (!response.ok) { toast("重命名失败"); return; }
+      if (state.threadId === conversation.id) $("#sessionLabel").textContent = title.trim();
+      await loadConversations();
+    }
+
+    async function deleteConversation(conversation) {
+      if (!window.confirm(`删除“${conversation.title}”及其中的消息？`)) return;
+      const query = new URLSearchParams({ user_id: state.userId });
+      const response = await fetch(`/api/v1/conversations/${encodeURIComponent(conversation.id)}?${query}`, { method: "DELETE" });
+      if (!response.ok) { toast("删除会话失败"); return; }
+      if (state.threadId === conversation.id) clearConversation();
+      await loadConversations();
+    }
+
+    async function createUser() {
+      const username = window.prompt("输入用户标识（英文、数字、点、下划线或短横线）");
+      if (!username?.trim()) return;
+      const displayName = window.prompt("输入显示名称", username.trim());
+      if (!displayName?.trim()) return;
+      const response = await fetch("/api/v1/users", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username: username.trim(), display_name: displayName.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) { toast(result.error?.message || "创建用户失败"); return; }
+      localStorage.setItem("mercury.userId", result.id);
+      await loadUsers();
+      state.userId = result.id;
+      $("#userSelect").value = result.id;
+      clearConversation();
+      await loadConversations();
+    }
+
+    function clearConversation() {
+      setThreadId(null);
+      state.runId = null;
+      state.pendingApproval = null;
+      messagesEl.replaceChildren(welcomeTemplate.cloneNode(true));
+      messagesEl.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
+        inputEl.value = button.textContent;
+        updateSendButton();
+        inputEl.focus();
+      }));
+      $("#sessionLabel").textContent = "新会话";
+      inputEl.focus();
+    }
+
+    function setThreadId(threadId) {
+      state.threadId = threadId;
+      if (threadId) {
+        sessionStorage.setItem("mercury.threadId", threadId);
+        sessionStorage.setItem("mercury.agentName", state.agent);
+      } else {
+        sessionStorage.removeItem("mercury.threadId");
+        sessionStorage.setItem("mercury.agentName", state.agent);
+      }
+    }
+
+    async function restorePendingApproval() {
+      const threadId = sessionStorage.getItem("mercury.threadId");
+      if (!threadId) return;
+      setThreadId(threadId);
+      $("#sessionLabel").textContent = `thread · ${threadId}`;
+      const query = new URLSearchParams({ thread_id: threadId, agent_name: state.agent, user_id: state.userId });
+      try {
+        const response = await fetch(`/api/v1/agent/pending-approval?${query}`);
+        if (!response.ok) return;
+        const result = await response.json();
+        if (result.status !== "waiting_approval" || !result.approval) return;
+        const assistant = addMessage("assistant", "");
+        addEventLine(assistant.content, "已从 checkpoint 找回待审批操作");
+        showApproval(assistant, result.approval);
+        assistant.meta.textContent = `${state.agent} · 等待你审批`;
+      } catch (_) {
+        // 页面仍可正常使用；若服务尚未就绪，下次刷新可再次恢复待审批卡片。
+      }
+    }
+
+    function setMode(mode) {
+      state.mode = mode;
+      document.querySelectorAll(".mode-option").forEach((label) => label.classList.toggle("active", label.querySelector("input").value === mode));
+      $("#modeTitle").textContent = modeTitles[mode][0];
+      $("#modeCaption").textContent = modeTitles[mode][1];
+      agentSelect.disabled = mode === "llm";
+      $("#hintText").textContent = mode === "llm" ? "Enter 发送 · 本模式不保留上下文" : "Enter 发送 · Shift + Enter 换行";
+    }
+
+    function isNearBottom() {
+      return messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 72;
+    }
+
+    function scrollToBottom(force = false) {
+      if (force || isNearBottom()) messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function addMessage(role, text = "") {
+      $("#welcome")?.remove();
+      const shouldFollow = role === "user" || isNearBottom();
+      const row = document.createElement("div");
+      row.className = `message-row ${role}`;
+      const avatar = document.createElement("div");
+      avatar.className = "avatar";
+      avatar.textContent = role === "user" ? "我" : "M";
+      const content = document.createElement("div");
+      content.className = "message-content";
+      const bubble = document.createElement("div");
+      bubble.className = "bubble";
+      if (role === "assistant") {
+        bubble.classList.add("markdown");
+        renderMarkdown(bubble, text);
+      } else {
+        bubble.textContent = text;
+      }
+      const meta = document.createElement("div");
+      meta.className = "message-meta";
+      meta.textContent = role === "user" ? "你" : (state.mode === "llm" ? "LangChain" : state.agent);
+      content.append(bubble, meta);
+      row.append(avatar, content);
+      messagesEl.append(row);
+      scrollToBottom(shouldFollow);
+      return { row, bubble, content, meta, rawText: role === "assistant" ? text : "" };
+    }
+
+    function setAssistantMarkdown(message, markdown) {
+      message.rawText = markdown;
+      renderMarkdown(message.bubble, markdown);
+    }
+
+    function addEventLine(content, text) {
+      const shouldFollow = isNearBottom();
+      const line = document.createElement("div");
+      line.className = "event-line";
+      line.textContent = text;
+      content.append(line);
+      scrollToBottom(shouldFollow);
+    }
+
+    function formatTokenUsage(usage) {
+      if (!usage || !usage.reported_model_calls) return "Token 用量不可用";
+      const details = `Token 输入 ${usage.input_tokens ?? 0} · 输出 ${usage.output_tokens ?? 0} · 合计 ${usage.total_tokens ?? 0}`;
+      return usage.reported_model_calls < (usage.model_calls ?? 0)
+        ? `${details}（部分模型调用未返回用量）`
+        : details;
+    }
+
+    function renderInlineMarkdown(parent, text) {
+      const tokenPattern = /`([^`]+)`|\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)|\*\*(.+?)\*\*|\*(.+?)\*|~~(.+?)~~/g;
+      let cursor = 0;
+      let match;
+      while ((match = tokenPattern.exec(text)) !== null) {
+        if (match.index > cursor) parent.append(document.createTextNode(text.slice(cursor, match.index)));
+        if (match[1] !== undefined) {
+          const code = document.createElement("code");
+          code.textContent = match[1];
+          parent.append(code);
+        } else if (match[2] !== undefined) {
+          const link = document.createElement("a");
+          link.textContent = match[2];
+          link.href = match[3];
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          parent.append(link);
+        } else {
+          const tagName = match[4] !== undefined ? "strong" : match[5] !== undefined ? "em" : "del";
+          const formatted = document.createElement(tagName);
+          formatted.textContent = match[4] ?? match[5] ?? match[6];
+          parent.append(formatted);
+        }
+        cursor = tokenPattern.lastIndex;
+      }
+      if (cursor < text.length) parent.append(document.createTextNode(text.slice(cursor)));
+    }
+
+    function splitTableRow(line) {
+      const trimmed = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+      return trimmed.split("|").map((cell) => cell.replace(/\\\|/g, "|").trim());
+    }
+
+    function isTableSeparator(line) {
+      const cells = splitTableRow(line);
+      return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+    }
+
+    function isBlockStart(lines, index) {
+      const line = lines[index] || "";
+      return /^\s{0,3}(?:#{1,6}\s|```|~~~|>\s?|(?:[-*_]\s*){3,}$)/.test(line)
+        || /^\s*(?:[-+*]|\d+[.)])\s+/.test(line)
+        || (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1]));
+    }
+
+    function renderMarkdown(target, markdown) {
+      const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+      const fragment = document.createDocumentFragment();
+      let index = 0;
+
+      while (index < lines.length) {
+        const line = lines[index];
+        if (!line.trim()) { index += 1; continue; }
+
+        const fence = line.match(/^\s{0,3}(```+|~~~+)(.*)$/);
+        if (fence) {
+          const language = fence[2].trim();
+          const codeLines = [];
+          index += 1;
+          while (index < lines.length && !new RegExp(`^\\s{0,3}${fence[1][0]}{${fence[1].length},}\\s*$`).test(lines[index])) {
+            codeLines.push(lines[index]);
+            index += 1;
+          }
+          if (index < lines.length) index += 1;
+          const codeText = codeLines.join("\n");
+          const wrapper = document.createElement("div");
+          wrapper.className = "code-block";
+          const toolbar = document.createElement("div");
+          toolbar.className = "code-head";
+          const label = document.createElement("span");
+          label.textContent = language || "代码";
+          const copy = document.createElement("button");
+          copy.type = "button";
+          copy.className = "copy-code";
+          copy.textContent = "复制";
+          copy.setAttribute("aria-label", "复制代码块");
+          copy.addEventListener("click", async () => {
+            try {
+              await navigator.clipboard.writeText(codeText);
+              toast("代码已复制");
+            } catch (_) {
+              toast("复制失败，请手动选择代码");
+            }
+          });
+          toolbar.append(label, copy);
+          const pre = document.createElement("pre");
+          const code = document.createElement("code");
+          code.textContent = codeText;
+          pre.append(code);
+          wrapper.append(toolbar, pre);
+          fragment.append(wrapper);
+          continue;
+        }
+
+        const heading = line.match(/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/);
+        if (heading) {
+          const element = document.createElement(`h${heading[1].length}`);
+          renderInlineMarkdown(element, heading[2]);
+          fragment.append(element);
+          index += 1;
+          continue;
+        }
+
+        if (/^\s{0,3}(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/.test(line)) {
+          fragment.append(document.createElement("hr"));
+          index += 1;
+          continue;
+        }
+
+        if (/^\s{0,3}>/.test(line)) {
+          const quoteLines = [];
+          while (index < lines.length && /^\s{0,3}>/.test(lines[index])) {
+            quoteLines.push(lines[index].replace(/^\s{0,3}>\s?/, ""));
+            index += 1;
+          }
+          const quote = document.createElement("blockquote");
+          renderMarkdown(quote, quoteLines.join("\n"));
+          fragment.append(quote);
+          continue;
+        }
+
+        if (line.includes("|") && index + 1 < lines.length && isTableSeparator(lines[index + 1])) {
+          const headers = splitTableRow(line);
+          index += 2;
+          const table = document.createElement("table");
+          const thead = document.createElement("thead");
+          const headerRow = document.createElement("tr");
+          for (const header of headers) {
+            const cell = document.createElement("th");
+            renderInlineMarkdown(cell, header);
+            headerRow.append(cell);
+          }
+          thead.append(headerRow);
+          const tbody = document.createElement("tbody");
+          while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+            const cells = splitTableRow(lines[index]);
+            const row = document.createElement("tr");
+            headers.forEach((_, cellIndex) => {
+              const cell = document.createElement("td");
+              renderInlineMarkdown(cell, cells[cellIndex] || "");
+              row.append(cell);
+            });
+            tbody.append(row);
+            index += 1;
+          }
+          table.append(thead, tbody);
+          fragment.append(table);
+          continue;
+        }
+
+        const listItem = line.match(/^\s*([-+*]|\d+[.)])\s+(.+)$/);
+        if (listItem) {
+          const ordered = /^\d/.test(listItem[1]);
+          const list = document.createElement(ordered ? "ol" : "ul");
+          while (index < lines.length) {
+            const item = lines[index].match(/^\s*([-+*]|\d+[.)])\s+(.+)$/);
+            if (!item || /^\d/.test(item[1]) !== ordered) break;
+            const li = document.createElement("li");
+            renderInlineMarkdown(li, item[2]);
+            list.append(li);
+            index += 1;
+          }
+          fragment.append(list);
+          continue;
+        }
+
+        const paragraphLines = [line];
+        index += 1;
+        while (index < lines.length && lines[index].trim() && !isBlockStart(lines, index)) {
+          paragraphLines.push(lines[index]);
+          index += 1;
+        }
+        const paragraph = document.createElement("p");
+        paragraphLines.forEach((paragraphLine, lineIndex) => {
+          if (lineIndex) paragraph.append(document.createElement("br"));
+          renderInlineMarkdown(paragraph, paragraphLine);
+        });
+        fragment.append(paragraph);
+      }
+
+      target.replaceChildren(fragment);
+    }
+
+    function updateSendButton() {
+      sendButton.disabled = state.busy || Boolean(state.pendingApproval) || !inputEl.value.trim();
+    }
+
+    function setBusy(busy) {
+      state.busy = busy;
+      updateSendButton();
+      sendButton.textContent = busy ? "生成中…" : "发送 ↗";
+      sendButton.setAttribute("aria-label", busy ? "正在生成回复" : "发送消息");
+      const blocked = busy || Boolean(state.pendingApproval);
+      inputEl.disabled = blocked;
+      $("#newChat").disabled = blocked;
+      agentSelect.disabled = blocked || state.mode === "llm";
+      document.querySelectorAll('input[name="mode"]').forEach((radio) => { radio.disabled = blocked; });
+      stopButton.classList.toggle("visible", busy && state.mode === "stream" && Boolean(state.runId));
+      if (!busy) state.runId = null;
+    }
+
+    async function sendMessage(message) {
+      if (!message.trim() || state.busy || state.pendingApproval) return;
+      addMessage("user", message);
+      inputEl.value = "";
+      inputEl.style.height = "auto";
+      setBusy(true);
+      const assistant = addMessage("assistant", "");
+      assistant.meta.textContent = state.mode === "llm" ? "正在生成…" : "正在思考…";
+      const startedAt = Date.now();
+      try {
+        if (state.mode === "llm") {
+          const response = await fetch("/api/v1/llm/invoke", {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error?.message || "LangChain 请求失败");
+          const shouldFollow = isNearBottom();
+          setAssistantMarkdown(assistant, result.answer);
+          assistant.meta.textContent = `LangChain · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒`;
+          scrollToBottom(shouldFollow);
+        } else if (state.mode === "agent") {
+          const response = await fetch("/api/v1/agent/chat", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ message, user_id: state.userId, agent_name: state.agent, thread_id: state.threadId }),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.error?.message || "Agent 请求失败");
+          setThreadId(result.thread_id);
+          const shouldFollow = isNearBottom();
+          if (result.status === "waiting_approval" && result.approval) {
+            showApproval(assistant, result.approval);
+            assistant.meta.textContent = `${state.agent} · 等待你审批 · ${formatTokenUsage(result.token_usage)}`;
+          } else {
+            setAssistantMarkdown(assistant, result.answer || "");
+            assistant.meta.textContent = `${state.agent} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(result.token_usage)}`;
+          }
+          $("#sessionLabel").textContent = `thread · ${state.threadId}`;
+          await loadConversations();
+          scrollToBottom(shouldFollow);
+        } else {
+          const outcome = await streamAgent(message, assistant);
+          assistant.meta.textContent = outcome === "cancelled"
+            ? "已停止"
+            : outcome === "waiting_approval"
+              ? `${state.agent} · 等待你审批 · ${formatTokenUsage(assistant.tokenUsage)}`
+              : `${state.agent} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(assistant.tokenUsage)}`;
+        }
+      } catch (error) {
+        const shouldFollow = isNearBottom();
+        assistant.bubble.textContent = error.message || "请求失败，请检查服务状态。";
+        assistant.meta.textContent = "请求未完成";
+        scrollToBottom(shouldFollow);
+        toast(error.message || "请求失败");
+      } finally {
+        setBusy(false);
+        if (state.mode !== "llm") loadConversations().catch(() => {});
+        inputEl.focus();
+      }
+    }
+
+    async function streamAgent(message, assistant) {
+      const response = await fetch("/api/v1/agent/chat/stream", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message, user_id: state.userId, agent_name: state.agent, thread_id: state.threadId }),
+      });
+      if (!response.ok) {
+        const error = await response.json().catch(() => ({}));
+        throw new Error(error.error?.message || "无法启动流式请求");
+      }
+      state.runId = response.headers.get("X-Agent-Run-ID");
+      stopButton.classList.toggle("visible", Boolean(state.runId));
+      if (!response.body) throw new Error("浏览器不支持读取流式响应");
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let terminal = null;
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
+        let boundary;
+        while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          const event = parseSseFrame(frame);
+          if (!event) continue;
+          const shouldFollow = isNearBottom();
+          const result = event.data;
+          if (result.thread_id) {
+            setThreadId(result.thread_id);
+            $("#sessionLabel").textContent = `thread · ${state.threadId}`;
+          }
+          if (event.type === "assistant_message") {
+            assistant.rawText += result.data?.delta || "";
+            renderMarkdown(assistant.bubble, assistant.rawText);
+          }
+          if (event.type === "token_usage") assistant.tokenUsage = result.data;
+          if (event.type === "memory_retrieved") addEventLine(assistant.content, `长期记忆检索完成：${result.data?.count ?? 0} 条`);
+          if (event.type === "tool_started") addEventLine(assistant.content, `正在调用工具：${result.data?.tool_name || "工具"}`);
+          if (event.type === "tool_finished") addEventLine(assistant.content, `工具完成：${result.data?.tool_name || "工具"} · ${result.data?.status || "完成"}`);
+          if (event.type === "memory_saved") {
+            const count = result.data?.count ?? 0;
+            addEventLine(assistant.content, count ? `新增或更新长期记忆：${count} 条` : "本轮没有发现新的长期记忆");
+          }
+          if (event.type === "memory_save_failed") addEventLine(assistant.content, "长期记忆保存失败，请查看服务日志；本轮回答不受影响");
+          if (event.type === "approval_required") {
+            const approval = result.data?.approvals?.[0];
+            if (approval) showApproval(assistant, approval);
+            addEventLine(assistant.content, "Agent 已暂停，等待你审批工具调用");
+          }
+          if (event.type === "turn_failed") throw new Error(result.data?.message || "Agent 执行失败");
+          if (event.type === "turn_cancelled") terminal = "cancelled";
+          if (event.type === "turn_waiting_approval") terminal = "waiting_approval";
+          if (event.type === "turn_finished") {
+            setAssistantMarkdown(assistant, result.data?.answer || assistant.rawText);
+            terminal = "completed";
+          }
+          scrollToBottom(shouldFollow);
+        }
+      }
+      if (!terminal && !assistant.rawText) {
+        // HITL 中断时模型还没有最终回答；即使 SSE 没送达审批事件，
+        // 也以 checkpoint 为准回查，避免把“等待审批”误报成空回答。
+        if (state.pendingApproval) return "waiting_approval";
+        if (state.threadId) {
+          try {
+            const query = new URLSearchParams({
+              thread_id: state.threadId,
+              agent_name: state.agent,
+              user_id: state.userId,
+            });
+            const pendingResponse = await fetch(`/api/v1/agent/pending-approval?${query}`);
+            if (pendingResponse.ok) {
+              const pendingResult = await pendingResponse.json();
+              if (pendingResult.status === "waiting_approval" && pendingResult.approval) {
+                showApproval(assistant, pendingResult.approval);
+                addEventLine(assistant.content, "已从 checkpoint 恢复待审批操作");
+                return "waiting_approval";
+              }
+            }
+          } catch (_) {
+            // 回查失败时保留原始连接错误，避免隐藏真正的传输问题。
+          }
+        }
+        throw new Error("流式连接提前结束，且 checkpoint 中没有待审批操作。请重试并查看服务日志。");
+      }
+      return terminal;
+    }
+
+    function showApproval(assistant, approval) {
+      const request = approval.request || {};
+      const card = document.createElement("section");
+      card.className = "approval-card";
+      const title = document.createElement("div");
+      title.className = "approval-title";
+      title.textContent = `需要批准工具：${request.name || "未知工具"}`;
+      const detail = document.createElement("pre");
+      detail.className = "approval-detail";
+      detail.textContent = `${request.description ? `${request.description}\n\n` : ""}${JSON.stringify(request.args || request, null, 2)}`;
+      const actions = document.createElement("div");
+      actions.className = "approval-actions";
+      const approve = document.createElement("button");
+      approve.className = "approve";
+      approve.type = "button";
+      approve.textContent = "批准并继续";
+      const reject = document.createElement("button");
+      reject.type = "button";
+      reject.textContent = "拒绝";
+      approve.addEventListener("click", () => resolveApproval(assistant, "approve"));
+      reject.addEventListener("click", () => resolveApproval(assistant, "reject"));
+      actions.append(approve, reject);
+      card.append(title, detail, actions);
+      assistant.content.append(card);
+      state.pendingApproval = {
+        ...approval,
+        assistant,
+        agentName: state.agent,
+        threadId: state.threadId,
+        card,
+      };
+      updateSendButton();
+      scrollToBottom(true);
+    }
+
+    async function resolveApproval(assistant, decision) {
+      const pending = state.pendingApproval;
+      if (!pending || state.busy) return;
+      setBusy(true);
+      pending.card.querySelectorAll("button").forEach((button) => { button.disabled = true; });
+      try {
+        const response = await fetch("/api/v1/agent/approval", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            thread_id: pending.threadId,
+            user_id: state.userId,
+            agent_name: pending.agentName,
+            interrupt_id: pending.interrupt_id,
+            decision,
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error?.message || "审批请求失败");
+        // 决策已由服务端接收，移除旧卡片，避免界面仍停留在已完成的审批状态。
+        pending.card.remove();
+        if (result.status === "waiting_approval" && result.approval) {
+          state.pendingApproval = null;
+          addEventLine(assistant.content, decision === "approve" ? "已批准，Agent 继续执行" : "已拒绝，Agent 正在处理拒绝结果");
+          showApproval(assistant, result.approval);
+          assistant.meta.textContent = `${state.agent} · 还需要审批一项操作 · ${formatTokenUsage(result.token_usage)}`;
+        } else {
+          state.pendingApproval = null;
+          setAssistantMarkdown(assistant, result.answer || "");
+          assistant.meta.textContent = `${state.agent} · 已完成 · ${formatTokenUsage(result.token_usage)}`;
+          scrollToBottom(true);
+        }
+      } catch (error) {
+        pending.card.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+        toast(error.message || "审批请求失败");
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    function parseSseFrame(frame) {
+      const lines = frame.split("\n");
+      let type = "message";
+      const data = [];
+      for (const line of lines) {
+        if (!line || line.startsWith(":")) continue;
+        const separator = line.indexOf(":");
+        const field = separator < 0 ? line : line.slice(0, separator);
+        const value = separator < 0 ? "" : line.slice(separator + 1).replace(/^ /, "");
+        if (field === "event") type = value;
+        if (field === "data") data.push(value);
+      }
+      if (!data.length) return null;
+      try { return { type, data: JSON.parse(data.join("\n")) }; }
+      catch (_) { return null; }
+    }
+
+    async function stopRun() {
+      if (!state.runId) return;
+      stopButton.disabled = true;
+      try {
+        const response = await fetch("/api/v1/agent/stop", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: state.runId }),
+        });
+        const result = await response.json();
+        toast(result.cancellation_requested ? "已发送停止请求" : "这次运行已经结束");
+      } catch (_) {
+        toast("停止请求失败，请确认服务仍在运行");
+      } finally {
+        stopButton.disabled = false;
+      }
+    }
+
+    inputEl.addEventListener("compositionstart", () => { state.isComposing = true; });
+    inputEl.addEventListener("compositionend", () => { state.isComposing = false; });
+    $("#composer").addEventListener("submit", (event) => {
+      event.preventDefault();
+      if (state.isComposing) return;
+      sendMessage(inputEl.value);
+    });
+    inputEl.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey) return;
+      // 中文输入法用 Enter 确认候选词；229 兼容部分浏览器 isComposing 不准确的情况。
+      if (state.isComposing || event.isComposing || event.keyCode === 229) return;
+      event.preventDefault();
+      if (!event.repeat) $("#composer").requestSubmit();
+    });
+    inputEl.addEventListener("input", () => {
+      inputEl.style.height = "auto";
+      inputEl.style.height = `${Math.min(inputEl.scrollHeight, 150)}px`;
+      updateSendButton();
+    });
+    stopButton.addEventListener("click", stopRun);
+    $("#newChat").addEventListener("click", clearConversation);
+    $("#addUser").addEventListener("click", createUser);
+    $("#userSelect").addEventListener("change", () => {
+      state.userId = $("#userSelect").value;
+      localStorage.setItem("mercury.userId", state.userId);
+      clearConversation();
+      loadConversations().catch((error) => toast(error.message));
+    });
+    agentSelect.addEventListener("change", () => {
+      if (state.agent !== agentSelect.value) { state.agent = agentSelect.value; clearConversation(); }
+    });
+    document.querySelectorAll('input[name="mode"]').forEach((radio) => radio.addEventListener("change", () => setMode(radio.value)));
+    document.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
+      inputEl.value = button.textContent;
+      updateSendButton();
+      inputEl.focus();
+    }));
+    updateSendButton();
+    loadAgents();
+    checkHealth();
+    window.setInterval(checkHealth, 30000);
+  </script>
+</body>
+</html>

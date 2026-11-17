@@ -1,0 +1,123 @@
+"""FastAPI 应用工厂和进程级资源生命周期管理。"""
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from langchain.mcp import MCPAdapter
+from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+
+from mercury_agent.api.error_handlers import register_error_handlers
+from mercury_agent.api.router import router as api_router
+from mercury_agent.application.local_data import LocalDataService
+from mercury_agent.application.memory import MemoryService
+from mercury_agent.application.services import ApplicationServices
+from mercury_agent.core.config import Settings
+from mercury_agent.infra.mcp import mcp_server_config
+from mercury_agent.infra.memory import create_mem0_client
+from mercury_agent.infra.runtime import build_application_services
+from mercury_agent.middleware.request_id import RequestIdMiddleware
+
+logger = logging.getLogger(__name__)
+
+
+def create_app(
+    settings: Settings | None = None,
+    services_override: ApplicationServices | None = None,
+) -> FastAPI:
+    """创建 FastAPI 应用；可注入服务，让接口测试不依赖真实模型密钥。"""
+    app_settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        if services_override is not None:
+            application.state.services = services_override
+            logger.info("application_started", extra={"mode": "injected"})
+            try:
+                yield
+            finally:
+                application.state.services = None
+            return
+
+        database_path = Path(app_settings.sqlite_db_path).expanduser()
+        if not database_path.is_absolute():
+            database_path = Path.cwd() / database_path
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+        local_data = LocalDataService(database_path)
+        await local_data.initialize()
+
+        filesystem_root = Path(app_settings.mcp_filesystem_root).expanduser()
+        if not filesystem_root.is_absolute():
+            filesystem_root = Path.cwd() / filesystem_root
+        filesystem_root.mkdir(parents=True, exist_ok=True)
+
+        memory_service: MemoryService | None = None
+        try:
+            if app_settings.memory_enabled:
+                mem0_client = await asyncio.to_thread(create_mem0_client, app_settings)
+                memory_service = MemoryService(
+                    mem0_client,
+                    user_id=app_settings.memory_user_id,
+                    app_id=app_settings.memory_app_id,
+                    search_top_k=app_settings.memory_search_top_k,
+                )
+                logger.info(
+                    "Mem0 memory service initialized",
+                    extra={"user_id": app_settings.memory_user_id},
+                )
+
+            async with AsyncSqliteSaver.from_conn_string(str(database_path)) as checkpointer:
+                mcp_config = mcp_server_config(
+                    filesystem_root,
+                    app_settings.volcengine_search_api_key,
+                )
+                mcp_server_names = list(mcp_config["mcpServers"])
+                logger.info("正在启动并连接 MCP 服务: %s", mcp_server_names)
+                async with MCPAdapter(mcp_config) as mcp_adapter:
+                    mcp_tools = await mcp_adapter.list_tools()
+                    mcp_tool_names = [tool.name for tool in mcp_tools]
+                    logger.info("MCP 工具发现完成: %s", mcp_tool_names)
+                    application.state.services = build_application_services(
+                        app_settings,
+                        checkpointer,
+                        mcp_tools=mcp_tools,
+                        mcp_server_names=mcp_server_names,
+                        memory_service=memory_service,
+                    )
+                    application.state.services.records = local_data
+                    logger.info(
+                        "application_started",
+                        extra={
+                            "mode": "configured",
+                            "sqlite_db_path": str(database_path),
+                            "mcp_filesystem_root": str(filesystem_root),
+                            "mcp_servers": mcp_server_names,
+                            "mcp_tool_names": mcp_tool_names,
+                            "memory_enabled": memory_service is not None,
+                        },
+                    )
+                    try:
+                        yield
+                    finally:
+                        application.state.services = None
+                        logger.info("application_stopped")
+        finally:
+            if memory_service is not None:
+                await memory_service.close()
+
+    application = FastAPI(
+        title="MercuryAgent Learning API",
+        description="以清晰的 FastAPI 分层组织 LangChain 与 DeepAgents 学习示例。",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
+    application.add_middleware(RequestIdMiddleware)
+    application.include_router(api_router)
+    register_error_handlers(application)
+    return application
+
+
+app = create_app()

@@ -1,0 +1,94 @@
+"""应用层错误；由 API 边界转换为稳定的 HTTP 错误响应。"""
+
+
+class ApplicationError(Exception):
+    """可预期应用错误的基类。"""
+
+    code = "application_error"
+    message = "The request could not be completed."
+    status_code = 500
+
+    def __init__(self, code: str | None = None) -> None:
+        super().__init__(code or self.code)
+        if code is not None:
+            self.code = code
+
+
+class ConfigurationError(ApplicationError):
+    """运行所需配置缺失或无效时抛出。"""
+
+    code = "configuration_error"
+    message = "The service is not configured."
+    status_code = 503
+
+
+class UpstreamModelError(ApplicationError):
+    """模型服务调用失败时抛出。"""
+
+    code = "upstream_model_error"
+    message = "The model provider request failed."
+    status_code = 502
+
+
+class AgentNotFoundError(ApplicationError):
+    """请求引用了当前服务未加载的 Agent。"""
+
+    code = "agent_not_found"
+    message = "The requested agent does not exist."
+    status_code = 404
+
+
+class ApprovalNotFoundError(ApplicationError):
+    """当前 checkpoint 中不存在该审批请求，可能已处理或 ID 不匹配。"""
+
+    code = "approval_not_found"
+    message = "The approval request does not exist or was already handled."
+    status_code = 404
+
+
+class ServiceUnavailableError(ApplicationError):
+    """应用服务尚未完成启动时抛出。"""
+
+    code = "service_unavailable"
+    message = "The service is not ready."
+    status_code = 503
+
+
+class MemoryUnavailableError(ApplicationError):
+    """记忆功能未启用，或 Mem0 后端暂时不可用。"""
+
+    code = "memory_unavailable"
+    message = "The memory service is unavailable."
+    status_code = 503
+
+
+class MemoryNotFoundError(ApplicationError):
+    """当前用户范围内不存在指定记忆。"""
+
+    code = "memory_not_found"
+    message = "The requested memory does not exist."
+    status_code = 404
+
+
+class ResourceNotFoundError(ApplicationError):
+    """用户、会话或消息不存在，或不属于当前用户。"""
+
+    code = "resource_not_found"
+    message = "The requested resource does not exist."
+    status_code = 404
+
+
+class ResourceConflictError(ApplicationError):
+    """创建资源冲突或会话归属不匹配。"""
+
+    code = "resource_conflict"
+    message = "The resource conflicts with existing data."
+    status_code = 409
+
+
+class LocalDataUnavailableError(ApplicationError):
+    """本地业务数据存储尚未初始化。"""
+
+    code = "local_data_unavailable"
+    message = "The local data service is unavailable."
+    status_code = 503
