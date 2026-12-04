@@ -91,6 +91,49 @@ class SkillRegistry:
         """返回排序后的目录信息，不包含 SKILL.md 正文。"""
         return tuple(self._skills[name].metadata for name in sorted(self._skills))
 
+    def register_external(
+        self,
+        *,
+        name: str,
+        version: str,
+        source: str,
+        source_path: Path,
+    ) -> None:
+        """登记已下载到受控缓存目录的远端 Skill。"""
+        skill_file = source_path.resolve() / "SKILL.md"
+        if not skill_file.is_file():
+            raise SkillDefinitionLoadError(f"远端 Skill 缓存缺少 SKILL.md: {skill_file}")
+        frontmatter = _read_frontmatter(skill_file)
+        if frontmatter.get("name") != name:
+            raise SkillDefinitionLoadError(
+                f"Skill 名称不一致：对象名 {name!r}，frontmatter 为 {frontmatter.get('name')!r}。"
+            )
+        description = frontmatter.get("description")
+        if not isinstance(description, str) or not description.strip():
+            raise SkillDefinitionLoadError(f"Skill {name!r} 必须提供 description。")
+        if name in self._skills:
+            raise SkillDefinitionLoadError(f"Skill 名称重复：{name!r}。")
+        metadata = SkillMetadata(
+            name=name,
+            version=version,
+            description=description.strip(),
+            source=source,
+        )
+        self._skills[name] = RegisteredSkill(
+            metadata=metadata,
+            source_path=skill_file,
+            deepagents_source=f"/skills/{name}/",
+        )
+
+    def remove_external(self, name: str) -> None:
+        """移除由管理接口登记的 Skill，静态 TOML Skill 不允许被覆盖。"""
+        registered = self._skills.get(name)
+        if registered is None:
+            return
+        if registered.metadata.source != "tos":
+            raise SkillDefinitionLoadError(f"Skill 名称 {name!r} 已被本地定义占用。")
+        self._skills.pop(name, None)
+
     def _load_definition(self, definition_file: Path) -> None:
         try:
             raw_definition = tomllib.loads(definition_file.read_text(encoding="utf-8"))

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import shutil
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -15,11 +16,14 @@ from mercury_agent.api.router import router as api_router
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
 from mercury_agent.application.services import ApplicationServices
+from mercury_agent.application.skills import SkillManagementService, prepare_managed_skills
 from mercury_agent.core.config import Settings
 from mercury_agent.infra.mcp import mcp_server_config
 from mercury_agent.infra.memory import create_mem0_client
 from mercury_agent.infra.runtime import build_application_services
+from mercury_agent.infra.tos import TosSkillStorage
 from mercury_agent.middleware.request_id import RequestIdMiddleware
+from mercury_agent.skill_definitions import SkillRegistry
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +52,31 @@ def create_app(
         database_path.parent.mkdir(parents=True, exist_ok=True)
         local_data = LocalDataService(database_path)
         await local_data.initialize()
+
+        project_root = Path(__file__).resolve().parents[2]
+        skill_cache_root = database_path.parent / "skill-cache"
+        skill_cache_root.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(project_root / "skills", skill_cache_root, dirs_exist_ok=True)
+        skill_registry = SkillRegistry.load(
+            project_root / "skill_definitions",
+            skills_root=skill_cache_root,
+        )
+        tos_storage = TosSkillStorage(
+            access_key=app_settings.tos_access_key,
+            secret_key=app_settings.tos_secret_key,
+            endpoint=app_settings.tos_endpoint,
+            region=app_settings.tos_region,
+            bucket=app_settings.tos_skill_bucket,
+        )
+        managed_skills = await local_data.list_managed_skills()
+        if managed_skills:
+            await prepare_managed_skills(
+                records=local_data,
+                storage=tos_storage,
+                cache_root=skill_cache_root,
+                registry=skill_registry,
+            )
+        persisted_skill_bindings = await local_data.list_agent_skill_binding_sets()
 
         filesystem_root = Path(app_settings.mcp_filesystem_root).expanduser()
         if not filesystem_root.is_absolute():
@@ -86,8 +115,19 @@ def create_app(
                         mcp_tools=mcp_tools,
                         mcp_server_names=mcp_server_names,
                         memory_service=memory_service,
+                        skills_root=skill_cache_root,
+                        managed_skills=managed_skills,
+                        skill_bindings=persisted_skill_bindings,
+                        skill_registry=skill_registry,
                     )
                     application.state.services.records = local_data
+                    application.state.services.skills = SkillManagementService(
+                        records=local_data,
+                        storage=tos_storage,
+                        registry=skill_registry,
+                        cache_root=skill_cache_root,
+                        agents=application.state.services.agent,
+                    )
                     logger.info(
                         "application_started",
                         extra={

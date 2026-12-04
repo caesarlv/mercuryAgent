@@ -9,7 +9,7 @@
 
 想按步骤把本项目演进到平台级 Agent Runtime，可先阅读[对照 Aira Agent Platform 的迭代计划](docs/AGENTPLATFORM_EVOLUTION_PLAN.md)。计划按“会话 → Agent 定义 → Runtime 路由 → Tool/MCP → Skill → 事件流 → 插件 → 生产基础设施”递进，每一步都说明学习目标和完成标志。
 
-第一至第六阶段已完成，并开始引入第八阶段的记忆能力。阅读[会话链路教学说明](docs/learning/session-and-thread-id.md)了解客户端对话 ID 与内部 checkpoint ID 的映射；阅读[AgentDefinition 教学说明](docs/learning/agent-definition.md)理解本地配置；再看[RuntimeFactory 教学说明](docs/learning/runtime-factory.md)、[Tool Registry 教学说明](docs/learning/tool-registry.md)、[Skill Registry 教学说明](docs/learning/skill-registry.md)、[Agent 事件与流式输出说明](docs/learning/agent-events-streaming.md)、[HITL 人工审批说明](docs/learning/hitl.md)、[Agent Middleware 与 Token 统计说明](docs/learning/agent-middleware-token-usage.md)和[Mem0 长期记忆接入说明](docs/learning/memory-with-mem0.md)。另外，[Aira 的 Elasticsearch 事件日志说明](docs/learning/aira-elasticsearch-event-log.md)沿着平台源码讲清楚 ES 怎样支撑事件持久化、管理查询和平台级会话恢复。记忆章节则讲请求如何“检索 → 注入 → 执行 → 提取 → 保存”，以及 Mem0 与 checkpoint、事件日志的区别。
+第一至第六阶段已完成，并开始引入第八阶段的记忆能力。阅读[会话链路教学说明](docs/learning/session-and-thread-id.md)了解客户端对话 ID 与内部 checkpoint ID 的映射；阅读[AgentDefinition 教学说明](docs/learning/agent-definition.md)理解本地配置，再看[Agent 声明可视化与存储说明](docs/learning/agent-definition-visualization.md)；然后阅读[RuntimeFactory 教学说明](docs/learning/runtime-factory.md)、[Tool Registry 教学说明](docs/learning/tool-registry.md)、[Skill Registry 教学说明](docs/learning/skill-registry.md)、[Agent 事件与流式输出说明](docs/learning/agent-events-streaming.md)、[HITL 人工审批说明](docs/learning/hitl.md)、[Agent Middleware 与 Token 统计说明](docs/learning/agent-middleware-token-usage.md)和[Mem0 长期记忆接入说明](docs/learning/memory-with-mem0.md)。另外，[Aira 的 Elasticsearch 事件日志说明](docs/learning/aira-elasticsearch-event-log.md)沿着平台源码讲清楚 ES 怎样支撑事件持久化、管理查询和平台级会话恢复。记忆章节则讲请求如何“检索 → 注入 → 执行 → 提取 → 保存”，以及 Mem0 与 checkpoint、事件日志的区别。
 
 ## 环境要求
 
@@ -36,11 +36,27 @@ filesystem、思维导图和天气 MCP 通过本地 `npx` 进程以 stdio 方式
 
 打开 <http://127.0.0.1:8000/docs> 查看 Swagger API 文档；OpenAPI JSON 位于 <http://127.0.0.1:8000/openapi.json>，ReDoc 位于 <http://127.0.0.1:8000/redoc>。服务首次启动会创建业务数据与 LangGraph checkpoint 共用的 SQLite 文件 `data/mercury_agent.sqlite3`，其中业务侧有 `users`、`conversations`、`conversation_messages` 表；Mem0 历史 SQLite 位于 `data/mem0_history.db`，向量文件位于 `data/mem0_milvus.db`。三类存储各自有独立用途。
 
-启动服务后打开 <http://127.0.0.1:8000/> 使用 H5 对话工作台；`/app` 是同一页面的别名。页面可在 Agent 流式、Agent 普通对话和 LangChain 单轮调用间切换。输入框支持 Enter 发送、Shift+Enter 换行，并避免中文输入法确认候选词时误发；Agent 回答支持常用 Markdown（标题、列表、引用、表格、链接和可复制代码块）。Agent 列表由 `GET /api/v1/agents` 动态提供；流式模式展示文本和工具事件，并可停止本进程内的运行。`learning-agent` 修改本地文件前会暂停，页面展示工具参数供用户批准或拒绝，随后从 checkpoint 继续。
+启动服务后打开 <http://127.0.0.1:8000/> 使用 H5 对话工作台；`/app` 是同一页面的别名。页面可在 Agent 流式、Agent 普通对话和 LangChain 单轮调用间切换。输入框支持 Enter 发送、Shift+Enter 换行，并避免中文输入法确认候选词时误发；Agent 回答支持常用 Markdown（标题、列表、引用、表格、链接和可复制代码块）。Agent 列表由 `GET /api/v1/agents` 动态提供；选择 Agent 后可点“查看 Agent 声明”，检查模型、Runtime、系统提示词、工具、Skills 和审批配置。声明当前只读，仍以 TOML 为唯一来源。流式模式展示文本和工具事件，并可停止本进程内的运行。`learning-agent` 修改本地文件前会暂停，页面展示工具参数供用户批准或拒绝，随后从 checkpoint 继续。
 
 模型名必须是 `OPENAI_BASE_URL` 对应服务支持的 API 模型名。本项目的 Agent 定义默认使用 `deepseek-flash`；要切换 Agent 模型，修改 `agent_definitions/*.toml` 中的 `model`。单轮 LangChain 接口则读取 `.env` 中的 `OPENAI_MODEL`，它与 Agent 定义互不覆盖。若服务只支持 DeepSeek 模型，请把 `OPENAI_MODEL` 也设为 `deepseek-flash` 或该服务公布的其他模型名。
 
 长期记忆默认启用。Mem0 使用对话模型提取事实，使用火山方舟 Embedding 向量化，并将向量保存在本地 Milvus Lite。`.env` 中需要配置 `ARK_API_KEY`；当前默认模型为 `doubao-embedding-vision-251215`，输出维度为 2048。项目把聊天模型与 Embedding 模型分开配置，所以 DeepSeek API Key 只负责聊天/记忆提取，不能替代方舟 Embedding Key。记忆配置、管理接口和调用链详见[Mem0 长期记忆接入说明](docs/learning/memory-with-mem0.md)。
+
+### TOS Skill 管理
+
+Skill 正文由火山引擎 TOS 存放，Skill 元数据及 Agent 绑定关系由项目 SQLite 管理。首次配置时，在 `.env` 填写有目标 bucket 读写权限的 TOS Access Key/Secret Key：
+
+```dotenv
+TOS_ACCESS_KEY=你的子用户AccessKey
+TOS_SECRET_KEY=你的子用户SecretKey
+TOS_ENDPOINT=https://tos-cn-beijing.volces.com
+TOS_REGION=cn-beijing
+TOS_SKILL_BUCKET=skill-container
+```
+
+请使用最小权限的子用户密钥，仅授予 `skill-container` bucket 对象读取、写入权限；不要把密钥提交到 Git。没有配置 TOS 凭据时，服务仍能使用项目自带的本地 Skills，但上传/下载管理接口会返回 `503 tos_credentials_missing`。上传只接受不超过 64 KiB 的 UTF-8 `SKILL.md`，必须有 `name` 和 `description` YAML frontmatter；压缩包和可执行代码不会被解包或执行。
+
+Swagger 中可操作 `POST /api/v1/skills` 上传文件、`GET /api/v1/skills` 查看目录、`GET /api/v1/skills/{name}/download` 下载托管 Skill，以及通过 `PUT /api/v1/skills/agents/{agent_name}` 替换 Agent 的 Skill 清单。绑定成功后立即重建该 Agent Runtime；已经开始的请求继续使用旧 Runtime，下一次请求使用新清单。详细的对象、缓存、Registry 与绑定链路见[TOS Skill 管理教学说明](docs/learning/tos-skill-management.md)。
 
 用户、会话和消息 API 的端点与调用示例见[用户、会话和消息管理说明](docs/learning/user-conversation-message-management.md)。本地用户 API 当前没有登录认证；`user_id` 仅用于学习数据归属，不要直接暴露到公网。
 
@@ -167,9 +183,11 @@ curl http://127.0.0.1:8000/api/v1/tools
 │   ├── application/
 │   │   ├── events.py        # 流式 Agent 的统一事件模型
 │   │   ├── memory.py        # Mem0 长期记忆应用服务与用户范围隔离
+│   │   ├── skills.py        # Skill 上传、下载、缓存和 Agent 绑定用例
 │   │   └── services.py      # Agent 名称分派、单轮链与统一 Runtime 调用
 │   ├── core/                # 配置、应用错误、请求上下文
 │   ├── infra/
+│   │   ├── tos.py           # 火山引擎 TOS 对象存储适配器
 │   │   ├── memory.py        # 方舟 Embedding 适配器和 Mem0/Milvus Lite 装配
 │   │   ├── runtime.py       # 按定义组装服务并从注册表选 RuntimeFactory
 │   │   ├── runtime_factories.py # DeepAgents、ReAct 工厂和已编译 graph 适配器
@@ -337,6 +355,7 @@ DeepAgents 自带的 `read_file`、`write_file` 等工具操作的是 Agent 图�
 
 - **`ChatOpenAI`**：模型凭据和可选服务地址来自 `OPENAI_API_KEY`、`OPENAI_BASE_URL`；单轮链使用 `OPENAI_MODEL`，每个 Agent 使用自己 TOML 定义里的 `model`。
 - **`AgentDefinition`**：Pydantic 模型校验 TOML 中的 Agent 名称、版本、runtime、提示词、模型、工具名和 Skill 名称。它描述 Agent 配置，不负责执行。
+- **Agent 声明查看器**：H5 通过 `/api/v1/agents` 读取启动时加载的 AgentDefinition，以只读卡片显示 system prompt、模型、Runtime、Tools、Skills 和审批清单；TOML 仍是唯一事实来源。
 - **本地 Agent 定义加载器**：启动时读取 `agent_definitions/*.toml`，校验重复名称和字段；工具或 Skill 引用不存在时阻止应用启动。
 - **`ToolRegistry`**：内存登记 Python 和 MCP `BaseTool`，保存公开名、来源、说明与 JSON Schema；`resolve()` 只返回 Agent 清单中精确指定的对象。
 - **`SkillRegistry`**：读取 `skill_definitions/*.toml`，校验 Skill 名唯一、来源目录和 `SKILL.md` frontmatter，再把 Agent 的 Skill 名称解析成 DeepAgents 可发现的虚拟目录。

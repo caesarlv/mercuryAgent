@@ -92,3 +92,24 @@ class LocalDataUnavailableError(ApplicationError):
     code = "local_data_unavailable"
     message = "The local data service is unavailable."
     status_code = 503
+
+
+class SkillStorageError(ApplicationError):
+    """TOS 对象操作失败。"""
+
+    code = "skill_storage_error"
+    message = "The Skill file storage operation failed."
+    status_code = 502
+
+
+class SkillValidationError(ApplicationError):
+    """上传的 Skill 名称或 SKILL.md 格式不合法。"""
+
+    code = "invalid_skill"
+    message = "The uploaded Skill is invalid."
+    status_code = 422
+
+    def __init__(self, code: str | None = None, message: str | None = None) -> None:
+        super().__init__(code)
+        if message is not None:
+            self.message = message

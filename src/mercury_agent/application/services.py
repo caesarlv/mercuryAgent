@@ -4,26 +4,32 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage
 from langgraph.types import Command
 
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
+from mercury_agent.agent_definitions.models import AgentDefinition
 from mercury_agent.application.events import AgentEvent
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
 from mercury_agent.core.errors import (
     AgentNotFoundError,
     ApprovalNotFoundError,
+    ConfigurationError,
     UpstreamModelError,
 )
 from mercury_agent.runtime.contracts import AgentRuntime
+from mercury_agent.skill_definitions.registry import SkillRegistry
 from mercury_agent.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 _STREAM_END = object()
+
+if TYPE_CHECKING:
+    from mercury_agent.application.skills import SkillManagementService
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +73,8 @@ class ApplicationServices:
     tool_registry: ToolRegistry | None = None
     memory: MemoryService | None = None
     records: LocalDataService | None = None
+    skills: "SkillManagementService | None" = None
+    skill_registry: SkillRegistry | None = None
 
 
 class LangChainService:
@@ -307,11 +315,19 @@ class AgentService:
         self,
         agents: Mapping[str, AgentRuntimeService],
         memory: MemoryService | None = None,
+        definitions: Mapping[str, AgentDefinition] | None = None,
+        runtime_builder: Any = None,
     ) -> None:
         self._agents = dict(agents)
         self._memory = memory
+        self._definitions = {
+            name: definition
+            for name, definition in (definitions or {}).items()
+            if name in self._agents
+        }
         self._active_runs: dict[str, asyncio.Task[None]] = {}
         self._approval_locks: dict[str, asyncio.Lock] = {}
+        self._runtime_builder = runtime_builder
 
     def require_agent(self, agent_name: str) -> None:
         """在开始 HTTP 流响应前校验 Agent，保留标准的 404 JSON 错误。"""
@@ -321,6 +337,25 @@ class AgentService:
     def list_agents(self) -> tuple[str, ...]:
         """返回当前进程已完成装配的 Agent 名称。"""
         return tuple(sorted(self._agents))
+
+    def describe_agents(self) -> tuple[AgentDefinition, ...]:
+        """返回已装配 Agent 的只读声明，供本地配置查看页面使用。"""
+        return tuple(self._definitions[name] for name in sorted(self._definitions))
+
+    def agent_skill_names(self, agent_name: str) -> tuple[str, ...]:
+        self.require_agent(agent_name)
+        return tuple(self._definitions[agent_name].skill_names)
+
+    def reconfigure_agent_skills(self, agent_name: str, skill_names: list[str]) -> None:
+        """构造新 Runtime 后原子替换；正在执行的请求仍持有旧 Runtime 引用。"""
+        self.require_agent(agent_name)
+        if self._runtime_builder is None:
+            raise ConfigurationError("agent_runtime_reconfiguration_unavailable")
+        current = self._definitions[agent_name]
+        updated = current.model_copy(update={"skill_names": skill_names})
+        runtime = self._runtime_builder(updated)
+        self._agents[agent_name] = AgentRuntimeService(runtime)
+        self._definitions[agent_name] = updated
 
     async def chat(
         self,

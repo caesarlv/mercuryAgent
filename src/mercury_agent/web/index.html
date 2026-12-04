@@ -62,6 +62,27 @@
     .field-label { color: var(--muted); font-weight: 650; font-size: 11px; margin: 0 0 7px 3px; }
     .agent-select { width: 100%; padding: 10px 11px; border: 1px solid var(--line); background: white; border-radius: 10px; color: var(--ink); outline: none; }
     .agent-select:focus { border-color: #a8a1f4; box-shadow: 0 0 0 3px #6558e81a; }
+    .config-actions { display: flex; justify-content: flex-end; margin-top: 7px; }
+    .view-agent-config { border: 0; padding: 4px 2px; color: var(--accent-dark); background: transparent; font-size: 11px; font-weight: 650; }
+    .view-agent-config:disabled { color: #aab1be; cursor: not-allowed; }
+    .agent-dialog { width: min(720px, calc(100vw - 28px)); max-height: min(82vh, 760px); padding: 0; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); box-shadow: 0 24px 80px #17203335; }
+    .agent-dialog::backdrop { background: #17203380; backdrop-filter: blur(3px); }
+    .agent-dialog-inner { display: flex; flex-direction: column; max-height: min(82vh, 760px); }
+    .agent-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px 15px; border-bottom: 1px solid var(--line); }
+    .agent-dialog-title { margin: 0; font-size: 17px; }
+    .agent-dialog-subtitle { margin-top: 5px; color: var(--muted); font-size: 11px; }
+    .agent-dialog-close { flex: 0 0 32px; height: 32px; border: 1px solid var(--line); border-radius: 9px; color: #59657a; background: white; }
+    .agent-dialog-body { overflow: auto; padding: 17px 22px 22px; }
+    .definition-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
+    .definition-field { min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd; }
+    .definition-label { color: var(--muted); font-size: 10px; }
+    .definition-value { margin-top: 5px; overflow-wrap: anywhere; font-size: 12px; font-weight: 650; }
+    .definition-section { margin-top: 17px; }
+    .definition-section h3 { margin: 0 0 8px; font-size: 12px; }
+    .definition-prompt { max-height: 230px; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd; color: #455167; font: 11px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .definition-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .definition-chip { max-width: 100%; padding: 5px 8px; border: 1px solid #e2e4ec; border-radius: 999px; background: #f8f8fb; color: #525e73; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+    .definition-empty { color: #929bad; font-size: 11px; }
     .side-note { margin-top: auto; padding: 13px 12px; color: var(--muted); background: white; border: 1px solid var(--line); border-radius: 11px; font-size: 11px; line-height: 1.65; }
     .side-note strong { color: #4e596d; }
     .work { min-width: 0; display: flex; flex-direction: column; }
@@ -148,6 +169,9 @@
       .mode-desc { display: none; }
       .mode-title { font-size: 10px; }
       .agent-select { padding: 9px; font-size: 11px; }
+      .definition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .agent-dialog-head { padding: 16px 16px 13px; }
+      .agent-dialog-body { padding: 14px 16px 18px; }
       .field-label { display: none; }
       .work { min-height: 0; }
       .work-head { min-height: 55px; padding: 10px 13px; }
@@ -194,6 +218,7 @@
         <div>
           <div class="field-label">选择 Agent</div>
           <select class="agent-select" id="agentSelect" aria-label="选择 Agent"><option>加载中…</option></select>
+          <div class="config-actions"><button class="view-agent-config" id="viewAgentConfig" type="button" disabled>查看 Agent 声明 ↗</button></div>
         </div>
         <div class="side-note"><strong>会话提示</strong><br>Agent 模式会延续同一 thread 的上下文。LangChain 单轮模式不保存历史；页面只显示本次打开期间的消息。</div>
       </aside>
@@ -226,6 +251,15 @@
       </section>
     </main>
   </div>
+  <dialog class="agent-dialog" id="agentDefinitionDialog" aria-labelledby="agentDefinitionTitle">
+    <div class="agent-dialog-inner">
+      <header class="agent-dialog-head">
+        <div><h2 class="agent-dialog-title" id="agentDefinitionTitle">Agent 声明</h2><div class="agent-dialog-subtitle">只读查看 · 来源：agent_definitions/*.toml · 修改后重启服务生效</div></div>
+        <button class="agent-dialog-close" id="closeAgentDefinition" type="button" aria-label="关闭">×</button>
+      </header>
+      <div class="agent-dialog-body" id="agentDefinitionBody"></div>
+    </div>
+  </dialog>
   <div class="toast" id="toast" role="status"></div>
 
   <script>
@@ -236,7 +270,7 @@
     const sendButton = $("#sendButton");
     const stopButton = $("#stopButton");
     const modeTitles = { stream: ["Agent 流式对话", "边生成边接收消息和工具事件"], agent: ["Agent 对话", "多轮上下文会保存在当前 thread"], llm: ["LangChain 单轮调用", "每次请求独立，不会读取之前的消息"] };
-    const state = { mode: "stream", agent: "learning-agent", userId: "local-user", threadId: null, runId: null, busy: false, pendingApproval: null, isComposing: false };
+    const state = { mode: "stream", agent: "learning-agent", agentDefinitions: {}, userId: "local-user", threadId: null, runId: null, busy: false, pendingApproval: null, isComposing: false };
     const welcomeTemplate = $("#welcome").cloneNode(true);
 
     function toast(message) {
@@ -244,6 +278,73 @@
       box.textContent = message;
       box.classList.add("show");
       window.setTimeout(() => box.classList.remove("show"), 2600);
+    }
+
+    function renderAgentDefinition() {
+      const definition = state.agentDefinitions[state.agent];
+      if (!definition) return;
+      $("#agentDefinitionTitle").textContent = `${definition.name} · v${definition.version}`;
+      const body = $("#agentDefinitionBody");
+      body.replaceChildren();
+
+      const grid = document.createElement("div");
+      grid.className = "definition-grid";
+      for (const [label, value] of [
+        ["Runtime", definition.runtime_type],
+        ["模型", definition.model],
+        ["版本", definition.version],
+      ]) {
+        const field = document.createElement("div");
+        field.className = "definition-field";
+        const fieldLabel = document.createElement("div");
+        fieldLabel.className = "definition-label";
+        fieldLabel.textContent = label;
+        const fieldValue = document.createElement("div");
+        fieldValue.className = "definition-value";
+        fieldValue.textContent = value;
+        field.append(fieldLabel, fieldValue);
+        grid.append(field);
+      }
+      body.append(grid);
+
+      const promptSection = document.createElement("section");
+      promptSection.className = "definition-section";
+      const promptTitle = document.createElement("h3");
+      promptTitle.textContent = "系统提示词";
+      const prompt = document.createElement("pre");
+      prompt.className = "definition-prompt";
+      prompt.textContent = definition.system_prompt;
+      promptSection.append(promptTitle, prompt);
+      body.append(promptSection);
+
+      appendDefinitionList(body, "授权工具", definition.tool_names);
+      appendDefinitionList(body, "已选 Skills", definition.skill_names);
+      appendDefinitionList(body, "调用前需审批", definition.approval_required_tools);
+    }
+
+    function appendDefinitionList(parent, title, values) {
+      const section = document.createElement("section");
+      section.className = "definition-section";
+      const heading = document.createElement("h3");
+      heading.textContent = title;
+      section.append(heading);
+      if (!values?.length) {
+        const empty = document.createElement("div");
+        empty.className = "definition-empty";
+        empty.textContent = "未配置";
+        section.append(empty);
+      } else {
+        const chips = document.createElement("div");
+        chips.className = "definition-chips";
+        for (const value of values) {
+          const chip = document.createElement("span");
+          chip.className = "definition-chip";
+          chip.textContent = value;
+          chips.append(chip);
+        }
+        section.append(chips);
+      }
+      parent.append(section);
     }
 
     async function checkHealth() {
@@ -265,6 +366,9 @@
         const response = await fetch("/api/v1/agents");
         if (!response.ok) throw new Error("读取 Agent 列表失败");
         const catalog = await response.json();
+        state.agentDefinitions = Object.fromEntries(
+          (catalog.definitions || []).map((definition) => [definition.name, definition])
+        );
         agentSelect.replaceChildren();
         for (const name of catalog.agents) {
           const option = document.createElement("option");
@@ -276,6 +380,7 @@
         const savedAgent = sessionStorage.getItem("mercury.agentName");
         if (savedAgent && catalog.agents.includes(savedAgent)) state.agent = savedAgent;
         if (state.agent) agentSelect.value = state.agent;
+        $("#viewAgentConfig").disabled = !state.agentDefinitions[state.agent];
         if (!state.agent) throw new Error("当前服务没有可用 Agent");
         await loadUsers();
         await loadConversations();
@@ -1008,6 +1113,14 @@
     });
     stopButton.addEventListener("click", stopRun);
     $("#newChat").addEventListener("click", clearConversation);
+    $("#viewAgentConfig").addEventListener("click", () => {
+      renderAgentDefinition();
+      $("#agentDefinitionDialog").showModal();
+    });
+    $("#closeAgentDefinition").addEventListener("click", () => $("#agentDefinitionDialog").close());
+    $("#agentDefinitionDialog").addEventListener("click", (event) => {
+      if (event.target === $("#agentDefinitionDialog")) $("#agentDefinitionDialog").close();
+    });
     $("#addUser").addEventListener("click", createUser);
     $("#userSelect").addEventListener("change", () => {
       state.userId = $("#userSelect").value;
@@ -1016,7 +1129,11 @@
       loadConversations().catch((error) => toast(error.message));
     });
     agentSelect.addEventListener("change", () => {
-      if (state.agent !== agentSelect.value) { state.agent = agentSelect.value; clearConversation(); }
+      if (state.agent !== agentSelect.value) {
+        state.agent = agentSelect.value;
+        $("#viewAgentConfig").disabled = !state.agentDefinitions[state.agent];
+        clearConversation();
+      }
     });
     document.querySelectorAll('input[name="mode"]').forEach((radio) => radio.addEventListener("change", () => setMode(radio.value)));
     document.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {

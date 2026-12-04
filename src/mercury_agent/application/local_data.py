@@ -79,14 +79,160 @@ class LocalDataService:
                 );
                 CREATE INDEX IF NOT EXISTS ix_messages_conversation_created
                     ON conversation_messages(conversation_id, created_at);
+                CREATE TABLE IF NOT EXISTS managed_skills (
+                    name TEXT PRIMARY KEY,
+                    version TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    object_key TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS agent_skill_bindings (
+                    agent_name TEXT NOT NULL,
+                    skill_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (agent_name, skill_name)
+                );
+                CREATE TABLE IF NOT EXISTS agent_skill_binding_sets (
+                    agent_name TEXT PRIMARY KEY,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
+            binding_foreign_keys = connection.execute(
+                "PRAGMA foreign_key_list(agent_skill_bindings)"
+            ).fetchall()
+            if binding_foreign_keys:
+                # Skill 既可来自 TOS，也可来自本地 TOML；绑定表不应把来源限制为托管表。
+                connection.execute("DROP TABLE agent_skill_bindings")
+                connection.execute(
+                    """CREATE TABLE agent_skill_bindings (
+                        agent_name TEXT NOT NULL,
+                        skill_name TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        PRIMARY KEY (agent_name, skill_name)
+                    )"""
+                )
             now = _now()
             connection.execute(
                 """INSERT OR IGNORE INTO users (id, username, display_name, created_at, updated_at)
                    VALUES (?, ?, ?, ?, ?)""",
                 ("local-user", "local-user", "本地学习用户", now, now),
             )
+
+    async def upsert_managed_skill(
+        self, *, name: str, version: str, description: str, object_key: str
+    ) -> dict[str, Any]:
+        return await asyncio.to_thread(
+            self._upsert_managed_skill, name, version, description, object_key
+        )
+
+    def _upsert_managed_skill(
+        self, name: str, version: str, description: str, object_key: str
+    ) -> dict[str, Any]:
+        now = _now()
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO managed_skills VALUES (?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(name) DO UPDATE SET version=excluded.version,
+                     description=excluded.description, object_key=excluded.object_key,
+                     updated_at=excluded.updated_at""",
+                (name, version, description, object_key, now, now),
+            )
+            row = connection.execute(
+                "SELECT * FROM managed_skills WHERE name = ?", (name,)
+            ).fetchone()
+        return dict(row)
+
+    async def list_managed_skills(self) -> list[dict[str, Any]]:
+        return await asyncio.to_thread(self._list_managed_skills)
+
+    def _list_managed_skills(self) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT * FROM managed_skills ORDER BY name"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    async def get_managed_skill(self, name: str) -> dict[str, Any]:
+        return await asyncio.to_thread(self._get_managed_skill, name)
+
+    def _get_managed_skill(self, name: str) -> dict[str, Any]:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT * FROM managed_skills WHERE name = ?", (name,)
+            ).fetchone()
+        if row is None:
+            raise ResourceNotFoundError("skill_not_found")
+        return dict(row)
+
+    async def replace_agent_skill_bindings(
+        self, agent_name: str, skill_names: list[str]
+    ) -> None:
+        await asyncio.to_thread(self._replace_agent_skill_bindings, agent_name, skill_names)
+
+    def _replace_agent_skill_bindings(self, agent_name: str, skill_names: list[str]) -> None:
+        now = _now()
+        with self._connection() as connection:
+            connection.execute(
+                "INSERT INTO agent_skill_binding_sets VALUES (?, ?) "
+                "ON CONFLICT(agent_name) DO UPDATE SET updated_at=excluded.updated_at",
+                (agent_name, now),
+            )
+            connection.execute(
+                "DELETE FROM agent_skill_bindings WHERE agent_name = ?", (agent_name,)
+            )
+            connection.executemany(
+                "INSERT INTO agent_skill_bindings VALUES (?, ?, ?)",
+                [(agent_name, name, now) for name in skill_names],
+            )
+
+    async def get_agent_skill_bindings(self, agent_name: str) -> list[str]:
+        return await asyncio.to_thread(self._get_agent_skill_bindings, agent_name)
+
+    async def has_agent_skill_binding_set(self, agent_name: str) -> bool:
+        return await asyncio.to_thread(self._has_agent_skill_binding_set, agent_name)
+
+    async def list_agent_skill_binding_sets(self) -> dict[str, list[str]]:
+        return await asyncio.to_thread(self._list_agent_skill_binding_sets)
+
+    def _list_agent_skill_binding_sets(self) -> dict[str, list[str]]:
+        with self._connection() as connection:
+            agents = connection.execute(
+                "SELECT agent_name FROM agent_skill_binding_sets"
+            ).fetchall()
+            bindings = connection.execute(
+                "SELECT agent_name, skill_name FROM agent_skill_bindings ORDER BY skill_name"
+            ).fetchall()
+        result = {row["agent_name"]: [] for row in agents}
+        for row in bindings:
+            result.setdefault(row["agent_name"], []).append(row["skill_name"])
+        return result
+
+    def _has_agent_skill_binding_set(self, agent_name: str) -> bool:
+        with self._connection() as connection:
+            return connection.execute(
+                "SELECT 1 FROM agent_skill_binding_sets WHERE agent_name = ?",
+                (agent_name,),
+            ).fetchone() is not None
+
+    def _get_agent_skill_bindings(self, agent_name: str) -> list[str]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT skill_name FROM agent_skill_bindings "
+                "WHERE agent_name = ? ORDER BY skill_name",
+                (agent_name,),
+            ).fetchall()
+        return [row["skill_name"] for row in rows]
+
+    async def remove_managed_skill(self, name: str) -> None:
+        await asyncio.to_thread(self._remove_managed_skill, name)
+
+    def _remove_managed_skill(self, name: str) -> None:
+        with self._connection() as connection:
+            cursor = connection.execute("DELETE FROM managed_skills WHERE name = ?", (name,))
+        if cursor.rowcount == 0:
+            raise ResourceNotFoundError("skill_not_found")
 
     async def create_user(self, *, username: str, display_name: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._create_user, username, display_name)

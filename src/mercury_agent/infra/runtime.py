@@ -1,7 +1,7 @@
 """创建外部模型客户端和应用服务。"""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -39,6 +39,10 @@ def build_application_services(
     mcp_tools: Sequence[BaseTool] = (),
     mcp_server_names: Sequence[str] = (),
     memory_service: MemoryService | None = None,
+    skills_root: Path | None = None,
+    managed_skills: Sequence[Mapping[str, Any]] = (),
+    skill_bindings: Mapping[str, Sequence[str]] | None = None,
+    skill_registry: SkillRegistry | None = None,
 ) -> ApplicationServices:
     """在 FastAPI 启动时加载 Agent 定义并创建进程级应用服务。"""
     api_key = settings.openai_api_key.get_secret_value()
@@ -52,17 +56,25 @@ def build_application_services(
     chain = prompt | model | StrOutputParser()
 
     project_root = Path(__file__).resolve().parents[3]
-    skills_root = project_root / "skills"
+    skills_root = skills_root or project_root / "skills"
     skill_definitions_root = project_root / "skill_definitions"
     definitions_root = Path(settings.agent_definitions_dir).expanduser()
     if not definitions_root.is_absolute():
         definitions_root = project_root / definitions_root
 
     definitions = load_agent_definitions(definitions_root)
-    skill_registry = SkillRegistry.load(
-        skill_definitions_root,
-        skills_root=skills_root,
-    )
+    if skill_registry is None:
+        skill_registry = SkillRegistry.load(
+            skill_definitions_root,
+            skills_root=skills_root,
+        )
+        for item in managed_skills:
+            skill_registry.register_external(
+                name=str(item["name"]),
+                version=str(item["version"]),
+                source="tos",
+                source_path=skills_root / str(item["name"]),
+            )
     logger.info(
         "Skill Registry 初始化完成: %s",
         [f"{item.name} ({item.source})" for item in skill_registry.describe()],
@@ -97,6 +109,8 @@ def build_application_services(
         }
     )
     agent_services: dict[str, AgentRuntimeService] = {}
+    effective_definitions: dict[str, Any] = {}
+    runtime_builders: dict[str, Any] = {}
     for definition in definitions.values():
         if len(set(definition.approval_required_tools)) != len(definition.approval_required_tools):
             raise AgentDefinitionLoadError(
@@ -117,29 +131,43 @@ def build_application_services(
             )
         except ToolRegistryError as exc:
             raise AgentDefinitionLoadError(str(exc)) from exc
-        skill_sources = skill_registry.resolve_sources(
-            definition.skill_names,
-            agent_name=definition.name,
-        )
-        agent_model = _create_chat_model(settings, definition.model)
-        runtime = runtime_factories.create(
-            runtime_type=definition.runtime_type,
-            definition=definition,
-            model=agent_model,
-            tools=selected_tools,
-            skill_sources=skill_sources,
-            approval_required_tools=definition.approval_required_tools,
-            checkpointer=checkpointer,
-            skills_root=skills_root,
-        )
+        skill_names = list((skill_bindings or {}).get(definition.name, definition.skill_names))
+        effective_definition = definition.model_copy(update={"skill_names": skill_names})
+        effective_definitions[definition.name] = effective_definition
+
+        def make_runtime(current: Any, selected_tools: Sequence[BaseTool] = selected_tools) -> Any:
+            sources = skill_registry.resolve_sources(
+                current.skill_names,
+                agent_name=current.name,
+            )
+            current_model = _create_chat_model(settings, current.model)
+            return runtime_factories.create(
+                runtime_type=current.runtime_type,
+                definition=current,
+                model=current_model,
+                tools=selected_tools,
+                skill_sources=sources,
+                approval_required_tools=current.approval_required_tools,
+                checkpointer=checkpointer,
+                skills_root=skills_root,
+            )
+
+        runtime_builders[definition.name] = make_runtime
+        runtime = make_runtime(effective_definition)
         agent_services[definition.name] = AgentRuntimeService(runtime)
 
     logger.info("Agent 定义加载完成: %s", sorted(agent_services))
     return ApplicationServices(
         langchain=LangChainService(chain),
-        agent=AgentService(agent_services, memory=memory_service),
+        agent=AgentService(
+            agent_services,
+            memory=memory_service,
+            definitions=effective_definitions,
+            runtime_builder=lambda current: runtime_builders[current.name](current),
+        ),
         tool_registry=tool_registry,
         memory=memory_service,
+        skill_registry=skill_registry,
     )
 
 

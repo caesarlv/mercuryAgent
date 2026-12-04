@@ -97,9 +97,23 @@ class AgentStopResponse(BaseModel):
     )
 
 
+class AgentDefinitionView(BaseModel):
+    """供本地页面只读展示的 Agent 声明。"""
+
+    name: str
+    version: str
+    runtime_type: str
+    system_prompt: str
+    model: str
+    tool_names: list[str]
+    skill_names: list[str]
+    approval_required_tools: list[str] = Field(default_factory=list)
+
+
 class AgentCatalogResponse(BaseModel):
     agents: list[str]
     default_agent: str = DEFAULT_AGENT_NAME
+    definitions: list[AgentDefinitionView] = Field(default_factory=list)
 
 
 class ToolCatalogItem(BaseModel):
@@ -111,6 +125,32 @@ class ToolCatalogItem(BaseModel):
     upstream_name: str | None = None
     description: str
     parameters: dict[str, Any]
+
+
+class SkillCatalogItem(BaseModel):
+    name: str
+    version: str
+    description: str
+    source: str
+    managed: bool
+    bound_agents: list[str] = Field(default_factory=list)
+
+
+class AgentSkillBindingRequest(StrictRequest):
+    skill_names: list[str] = Field(max_length=50)
+
+
+class AgentSkillBindingResponse(BaseModel):
+    agent_name: str
+    skill_names: list[str]
+
+
+class SkillUploadResponse(BaseModel):
+    name: str
+    version: str
+    description: str
+    source: str
+    object_key: str
 
 
 class MemoryAddRequest(StrictRequest):

@@ -1,0 +1,48 @@
+# MercuryAgent FastAPI 服务 systemd unit
+# 安装路径约定：/opt/mercuryAgent（见部署文档第 2 节）。
+# 安装步骤：sudo cp deploy/mercury-agent.service /etc/systemd/system/ && sudo systemctl daemon-reload
+
+[Unit]
+Description=MercuryAgent FastAPI service (LangChain + DeepAgents)
+Documentation=file:///opt/mercuryAgent/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=mercury
+Group=mercury
+WorkingDirectory=/opt/mercuryAgent
+
+# 生产模式启动：单进程。SQLite checkpointer 与 Milvus Lite 均为嵌入式文件库，
+# 多 worker 会并发写同一文件导致数据损坏，因此必须保持 --workers 1。
+ExecStart=/opt/mercuryAgent/.venv/bin/fastapi run \
+    --host 0.0.0.0 \
+    --port 8000 \
+    --workers 1 \
+    src/mercury_agent/main.py
+
+# 崩溃自动拉起（常态退出不重启，避免误停后被强行拉起）
+Restart=on-failure
+RestartSec=3
+
+# 优雅停机：uvicorn 收到 SIGTERM 后执行 lifespan finally 段（关闭 SQLite 连接），
+# 默认 90s 偏长，30s 足够单机撤流量。
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+# 基础安全加固
+NoNewPrivileges=true
+PrivateTmp=true
+# 以下为更严格的加固项，首次部署验证通过后再逐项取消注释：
+#ProtectSystem=full
+#ReadWritePaths=/opt/mercuryAgent/data /opt/mercuryAgent/mcp_workspace
+#ProtectHome=true
+#ProtectKernelTunables=true
+
+# 日志走 journald，用 journalctl -u mercury-agent 查看
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

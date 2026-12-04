@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     openai_base_url: str | None = None
     openai_model: str = "gpt-4o-mini"
     volcengine_search_api_key: SecretStr | None = None
+    # TOS 为 Skill 正文提供对象存储；endpoint 不包含 bucket 名。
+    tos_access_key: SecretStr | None = None
+    tos_secret_key: SecretStr | None = None
+    tos_endpoint: str = "https://tos-cn-beijing.volces.com"
+    tos_region: str = "cn-beijing"
+    tos_skill_bucket: str = "skill-container"
     sqlite_db_path: str = "./data/mercury_agent.sqlite3"
     memory_enabled: bool = True
     memory_milvus_uri: str = "./data/mem0_milvus.db"
