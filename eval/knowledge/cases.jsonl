@@ -1,0 +1,23 @@
+{"query":"ＥＲＲ‑４２ 握手失败怎么重试","gold":["err42"],"avoid":["err420"]}
+{"query":"ERR-420 握手失败","gold":["err420"],"avoid":["err42"]}
+{"query":"v2.6.27 增量导出","gold":["v227"],"avoid":["v2270"]}
+{"query":"v2.6.270 如何配置增量导出","gold":["v2270"],"avoid":["v227"]}
+{"query":"HTTP 429 重试","gold":["429"],"avoid":["4290"]}
+{"query":"C++ 编译器 符号表","gold":["cpp"],"avoid":["csharp"]}
+{"query":"C# 编译器 符号表","gold":["csharp"],"avoid":["cpp"]}
+{"query":"cache invalidation","gold":["english"],"avoid":["scatter"]}
+{"query":"如何轮换服务密钥","gold":["rotate"]}
+{"query":"快照保留多久","gold":["backup"],"avoid":["recycle"]}
+{"query":"遗失口令怎么办","gold":["reset"]}
+{"query":"删掉的资料能找回来吗","gold":["recycle"]}
+{"query":"令牌设备不见了","gold":["mfa"]}
+{"query":"业务凭据换新","gold":["rotate"]}
+{"query":"中文索引如何切词","gold":["fts"]}
+{"query":"全文检索","gold":["query","fts"]}
+{"query":"限流后怎样重试","gold":["429"]}
+{"query":"绝对星等怎么转换为光度","gold":[]}
+{"query":"ERR-421 握手失败","gold":[]}
+{"query":"v2.6.28 是否支持增量导出","gold":[]}
+{"query":"请问如何配置光学显微镜","gold":[]}
+{"query":"HTTP 431 的重试流程","gold":[]}
+{"query":"为什么没有回收站权限","gold":[]}

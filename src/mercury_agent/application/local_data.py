@@ -79,6 +79,16 @@ class LocalDataService:
                 );
                 CREATE INDEX IF NOT EXISTS ix_messages_conversation_created
                     ON conversation_messages(conversation_id, created_at);
+                CREATE TABLE IF NOT EXISTS frontier_editions (
+                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                    run_id TEXT NOT NULL UNIQUE,
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    question TEXT NOT NULL,
+                    cards_json TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_frontier_editions_user_seq
+                    ON frontier_editions(user_id, seq DESC);
                 CREATE TABLE IF NOT EXISTS managed_skills (
                     name TEXT PRIMARY KEY,
                     version TEXT NOT NULL,
@@ -97,6 +107,29 @@ class LocalDataService:
                     agent_name TEXT PRIMARY KEY,
                     updated_at TEXT NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS eval_runs (
+                    run_id TEXT PRIMARY KEY,
+                    started_at TEXT NOT NULL,
+                    finished_at TEXT,
+                    total_cases INTEGER NOT NULL DEFAULT 0,
+                    config_json TEXT NOT NULL DEFAULT '{}'
+                );
+                CREATE TABLE IF NOT EXISTS eval_results (
+                    id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL,
+                    case_id TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    answer TEXT NOT NULL,
+                    trap INTEGER NOT NULL DEFAULT 0,
+                    tool_calls_json TEXT NOT NULL DEFAULT '[]',
+                    token_usage_json TEXT NOT NULL DEFAULT '{}',
+                    scores_json TEXT NOT NULL DEFAULT '{}',
+                    latency_ms INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS ix_eval_results_run
+                    ON eval_results(run_id, created_at);
                 """
             )
             binding_foreign_keys = connection.execute(
@@ -149,9 +182,7 @@ class LocalDataService:
 
     def _list_managed_skills(self) -> list[dict[str, Any]]:
         with self._connection() as connection:
-            rows = connection.execute(
-                "SELECT * FROM managed_skills ORDER BY name"
-            ).fetchall()
+            rows = connection.execute("SELECT * FROM managed_skills ORDER BY name").fetchall()
         return [dict(row) for row in rows]
 
     async def get_managed_skill(self, name: str) -> dict[str, Any]:
@@ -166,9 +197,7 @@ class LocalDataService:
             raise ResourceNotFoundError("skill_not_found")
         return dict(row)
 
-    async def replace_agent_skill_bindings(
-        self, agent_name: str, skill_names: list[str]
-    ) -> None:
+    async def replace_agent_skill_bindings(self, agent_name: str, skill_names: list[str]) -> None:
         await asyncio.to_thread(self._replace_agent_skill_bindings, agent_name, skill_names)
 
     def _replace_agent_skill_bindings(self, agent_name: str, skill_names: list[str]) -> None:
@@ -211,10 +240,13 @@ class LocalDataService:
 
     def _has_agent_skill_binding_set(self, agent_name: str) -> bool:
         with self._connection() as connection:
-            return connection.execute(
-                "SELECT 1 FROM agent_skill_binding_sets WHERE agent_name = ?",
-                (agent_name,),
-            ).fetchone() is not None
+            return (
+                connection.execute(
+                    "SELECT 1 FROM agent_skill_binding_sets WHERE agent_name = ?",
+                    (agent_name,),
+                ).fetchone()
+                is not None
+            )
 
     def _get_agent_skill_bindings(self, agent_name: str) -> list[str]:
         with self._connection() as connection:
@@ -233,6 +265,19 @@ class LocalDataService:
             cursor = connection.execute("DELETE FROM managed_skills WHERE name = ?", (name,))
         if cursor.rowcount == 0:
             raise ResourceNotFoundError("skill_not_found")
+
+    async def ensure_user(self, user_id: str, display_name: str) -> None:
+        """按固定 id 幂等确保用户存在；INSERT OR IGNORE 同启动引导的写法。"""
+        await asyncio.to_thread(self._ensure_user, user_id, display_name)
+
+    def _ensure_user(self, user_id: str, display_name: str) -> None:
+        now = _now()
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT OR IGNORE INTO users (id, username, display_name, created_at, updated_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (user_id, user_id, display_name, now, now),
+            )
 
     async def create_user(self, *, username: str, display_name: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._create_user, username, display_name)
@@ -355,6 +400,42 @@ class LocalDataService:
                 (str(uuid4()), conversation_id, user_id, message, now),
             )
 
+    async def save_knowledge_turn(
+        self, *, user_id: str, thread_id: str | None, query: str, answer: str, metadata: dict
+    ) -> str:
+        """成对写入问题和引用回答，不把检索片段写入工具 Agent 的 checkpoint。"""
+        def save() -> str:
+            stamp = _now()
+            thread = thread_id or str(uuid4())
+            with self._connection() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                if thread_id:
+                    row = conn.execute(
+                        """SELECT metadata_json FROM conversation_messages
+                        WHERE conversation_id=? AND user_id=? AND role='assistant'
+                        ORDER BY rowid DESC LIMIT 1""", (thread,user_id)
+                    ).fetchone()
+                    if not row or json.loads(row[0]).get("kb_id") != metadata["kb_id"]:
+                        raise ResourceConflictError("knowledge_thread_mismatch")
+                    conn.execute("UPDATE conversations SET updated_at=? WHERE id=?",
+                                 (stamp,thread))
+                else:
+                    conn.execute(
+                        "INSERT INTO conversations VALUES (?, ?, ?, 'learning-agent', ?, ?)",
+                        (thread, user_id, " ".join(query.split())[:48], stamp, stamp),
+                    )
+                for role,content,meta in [("user",query,{"kb_id":metadata["kb_id"]}),
+                                          ("assistant",answer,metadata)]:
+                    conn.execute(
+                        """INSERT INTO conversation_messages
+                           (id,conversation_id,user_id,role,content,status,metadata_json,created_at)
+                           VALUES (?,?,?,?,?,'completed',?,?)""",
+                        (str(uuid4()),thread,user_id,role,content,
+                         json.dumps(meta,ensure_ascii=False),stamp),
+                    )
+            return thread
+        return await asyncio.to_thread(save)
+
     async def save_assistant_message(
         self,
         *,
@@ -363,6 +444,7 @@ class LocalDataService:
         content: str,
         status: str = "completed",
         metadata: dict[str, Any] | None = None,
+        edition: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         return await asyncio.to_thread(
             self._save_assistant_message,
@@ -371,6 +453,7 @@ class LocalDataService:
             content,
             status,
             metadata or {},
+            edition,
         )
 
     def _save_assistant_message(
@@ -380,6 +463,7 @@ class LocalDataService:
         content: str,
         status: str,
         metadata: dict[str, Any],
+        edition: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = _now()
         with self._connection() as connection:
@@ -395,7 +479,7 @@ class LocalDataService:
             pending = None
             if status != "waiting_approval":
                 pending = connection.execute(
-                    """SELECT id FROM conversation_messages
+                    """SELECT id, metadata_json FROM conversation_messages
                        WHERE conversation_id = ? AND user_id = ? AND role = 'assistant'
                          AND status = 'waiting_approval'
                        ORDER BY created_at DESC LIMIT 1""",
@@ -420,11 +504,27 @@ class LocalDataService:
                 )
             else:
                 message_id = pending["id"]
+                saved = json.loads(pending["metadata_json"])
+                serialized_metadata = json.dumps({**saved, **metadata}, ensure_ascii=False)
                 connection.execute(
                     """UPDATE conversation_messages
                        SET content = ?, status = ?, metadata_json = ?, created_at = ?
                        WHERE id = ?""",
                     (content, status, serialized_metadata, now, message_id),
+                )
+            if status == "completed" and edition and edition["cards"]:
+                # 与消息同事务落盘。重复消费同一轮结束事件不会新增另一份手记。
+                connection.execute(
+                    """INSERT INTO frontier_editions
+                       (run_id, user_id, question, cards_json, created_at)
+                       VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_id) DO NOTHING""",
+                    (
+                        edition["run_id"],
+                        user_id,
+                        edition["question"][:140],
+                        json.dumps(edition["cards"], ensure_ascii=False),
+                        now,
+                    ),
                 )
             connection.execute(
                 "UPDATE conversations SET updated_at = ? WHERE id = ?",
@@ -434,6 +534,39 @@ class LocalDataService:
                 "SELECT * FROM conversation_messages WHERE id = ?", (message_id,)
             ).fetchone()
         return self._message_dict(row)
+
+    async def read_activity(self, user_id: str, run_id: str) -> list[dict]:
+        def load():
+            with self._connection() as db:
+                row = db.execute(
+                    """SELECT metadata_json FROM conversation_messages
+                        WHERE role='assistant' AND user_id=?
+                        AND json_extract(metadata_json, '$.run_id')=? LIMIT 1""",
+                    (user_id, run_id),
+                ).fetchone()
+            return json.loads(row[0]).get("activity", []) if row else []
+
+        return await asyncio.to_thread(load)
+
+    async def list_editions(
+        self, user_id: str, before: int | None = None, limit: int = 25
+    ) -> list[dict[str, Any]]:
+        """用稳定序号分页，新查到的内容不会打乱正在浏览的旧页。"""
+
+        def load() -> list[dict[str, Any]]:
+            with self._connection() as connection:
+                rows = connection.execute(
+                    """SELECT seq, run_id, question, cards_json, created_at
+                       FROM frontier_editions WHERE user_id = ? AND (? IS NULL OR seq < ?)
+                       ORDER BY seq DESC LIMIT ?""",
+                    (user_id, before, before, limit),
+                ).fetchall()
+            entries = [dict(row) for row in rows]
+            for item in entries:
+                item["cards"] = json.loads(item.pop("cards_json"))
+            return entries
+
+        return await asyncio.to_thread(load)
 
     async def list_conversations(
         self, *, user_id: str, limit: int = 50, offset: int = 0
@@ -522,6 +655,80 @@ class LocalDataService:
             )
         if cursor.rowcount == 0:
             raise ResourceNotFoundError("message_not_found")
+
+    async def start_eval_run(self, run_id: str, total_cases: int) -> None:
+        """登记一次评估 run 的开始。"""
+        await asyncio.to_thread(self._start_eval_run, run_id, total_cases)
+
+    def _start_eval_run(self, run_id: str, total_cases: int) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "INSERT INTO eval_runs VALUES (?, ?, ?, ?, ?)",
+                (run_id, _now(), None, total_cases, "{}"),
+            )
+
+    async def finish_eval_run(self, run_id: str, total_cases: int) -> None:
+        """补齐 run 的结束时间与实际 case 数。"""
+        await asyncio.to_thread(self._finish_eval_run, run_id, total_cases)
+
+    def _finish_eval_run(self, run_id: str, total_cases: int) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                "UPDATE eval_runs SET finished_at = ?, total_cases = ? WHERE run_id = ?",
+                (_now(), total_cases, run_id),
+            )
+
+    async def insert_eval_result(self, record: dict[str, Any]) -> None:
+        """写入单条评估结果；每条 case 完成即写，进程中断不丢已跑数据。"""
+        await asyncio.to_thread(self._insert_eval_result, record)
+
+    def _insert_eval_result(self, record: dict[str, Any]) -> None:
+        with self._connection() as connection:
+            connection.execute(
+                """INSERT INTO eval_results
+                   (id, run_id, case_id, question, answer, trap, tool_calls_json,
+                    token_usage_json, scores_json, latency_ms, status, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                (
+                    record["id"],
+                    record["run_id"],
+                    record["case_id"],
+                    record["question"],
+                    record["answer"],
+                    int(record["trap"]),
+                    json.dumps(record["tool_calls"], ensure_ascii=False),
+                    json.dumps(record["token_usage"], ensure_ascii=False),
+                    json.dumps(record["scores"], ensure_ascii=False),
+                    record["latency_ms"],
+                    record["status"],
+                    _now(),
+                ),
+            )
+
+    async def list_eval_run_ids(self, limit: int = 10) -> list[str]:
+        """按开始时间倒序返回最近的评估 run ID。"""
+        return await asyncio.to_thread(self._list_eval_run_ids, limit)
+
+    def _list_eval_run_ids(self, limit: int) -> list[str]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT run_id FROM eval_runs ORDER BY started_at DESC, run_id LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [row["run_id"] for row in rows]
+
+    async def list_eval_results(self, run_id: str) -> list[dict[str, Any]]:
+        """查询单次 run 的全部结果；单表查询不联表。"""
+        return await asyncio.to_thread(self._list_eval_results, run_id)
+
+    def _list_eval_results(self, run_id: str) -> list[dict[str, Any]]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                """SELECT * FROM eval_results WHERE run_id = ?
+                   ORDER BY created_at, rowid""",
+                (run_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
 
     @staticmethod
     def _message_dict(row: sqlite3.Row) -> dict[str, Any]:

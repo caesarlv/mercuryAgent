@@ -42,3 +42,7 @@ class Settings(BaseSettings):
     ark_api_key: SecretStr | None = None
     mcp_filesystem_root: str = "./mcp_workspace"
     agent_definitions_dir: str = "./agent_definitions"
+    # 评估基线（P0）：黄金集路径、judge 模型与单条超时。
+    eval_golden_set_path: str = "./eval/golden_set.jsonl"
+    eval_judge_model: str | None = None
+    eval_case_timeout_seconds: int = 120

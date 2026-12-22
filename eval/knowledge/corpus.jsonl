@@ -1,0 +1,18 @@
+{"id":"err42","doc":"socket","section":"故障排除","text":"ERR-42 表示握手失败，先对齐节点时钟，再重试。"}
+{"id":"err420","doc":"socket","section":"故障排除","text":"ERR-420 表示握手失败，只有重签证书才能恢复。握手失败时禁止重试。"}
+{"id":"v227","doc":"export","section":"导出兼容性","text":"v2.6.27 版本支持增量导出，配置 delta=true 后生效。"}
+{"id":"v2270","doc":"export","section":"导出兼容性","text":"v2.6.270 不支持增量导出。该版本禁止配置增量导出选项。"}
+{"id":"429","doc":"gateway","section":"调用限流","text":"HTTP 429 表示调用频率超过配额，等待 Retry-After 指定的秒数后重试。"}
+{"id":"4290","doc":"gateway","section":"调用限流","text":"HTTP 4290 表示调用端权限不足，不应重试。"}
+{"id":"cpp","doc":"build","section":"编译工具","text":"C++ 编译器生成的符号表保存在 symbols 目录。"}
+{"id":"csharp","doc":"build","section":"编译工具","text":"C# 编译器的符号表保存在 mod 目录。"}
+{"id":"rotate","doc":"vault","section":"密钥轮换","text":"先创建第二把服务密钥，待业务完全迁移后再禁用原密钥。"}
+{"id":"reset","doc":"account","section":"密码重置","text":"忘记密码时，通过已验证的邮箱发送一次性恢复链接。"}
+{"id":"mfa","doc":"account","section":"双因素验证","text":"手机丢失后可使用备用验证码重新绑定认证器。"}
+{"id":"english","doc":"cache","section":"缓存一致性","text":"Cache invalidation broadcasts an event to every replica."}
+{"id":"scatter","doc":"cache","section":"异步刷新","text":"Invalidation queue for a cache. Cache keys have a separate invalidation queue."}
+{"id":"recycle","doc":"files","section":"误删恢复","text":"回收站里的文件保留七天，期间可以还原。"}
+{"id":"backup","doc":"files","section":"快照管理","text":"快照保留三十天，之后自动归档。"}
+{"id":"rate","doc":"budget","section":"流量配额","text":"项目每天可以使用一万次调用，午夜重置计数器。"}
+{"id":"query","doc":"index","section":"检索策略","text":"向量检索负责匹配同义改写，全文检索保留完整故障码。"}
+{"id":"fts","doc":"ingest","section":"检索策略","text":"全文检索的中文索引使用相邻二元组，拉丁字母先转小写。"}
