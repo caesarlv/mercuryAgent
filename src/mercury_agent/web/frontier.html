@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 前沿手记 · Mercury</title>
+<style>
+:root,:host{color-scheme:light;--ink:#1d1d1f;--muted:#6c6c74;--line:#dedfe5;--teal:#0071e3;--bg:#fbfbfd}
+body,:host{display:block;margin:0;color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;background:radial-gradient(ellipse 600px 360px at 55% 14%,#edf5ff99,transparent),linear-gradient(180deg,#fbfbfd,#fff 90vh);min-height:calc(100dvh - 71px)}
+*{box-sizing:border-box}
+[hidden],:host header,#status:empty,#toast:empty,#back{display:none!important}
+button,input,textarea,select{font:inherit;color:inherit}
+button,select,a{cursor:pointer}
+button{border:0;background:none;padding:0;transition:background .15s,transform .15s}
+button:active{transform:scale(.98)}
+:focus-visible{outline:3px solid #0071e34d;outline-offset:3px}
+a{color:#0066cc;text-decoration:none}
+a:hover{text-decoration:underline}
+p,h1,h2,h3{margin:0}
+small,.muted,.meta{font-size:13px;color:var(--muted)}
+header{background:#fbfbfd;border-bottom:1px solid #10162c0f}
+.bar,main{max-width:1320px;margin:auto;padding-inline:4%}
+.bar,.brand,.hero,.row,.box,.meta,.tabs,.actions,nav,#controls,#archiveRow{display:flex;align-items:center;gap:12px}
+.bar,.row,#controls,.hero{justify-content:space-between}
+.bar{height:70px}
+.brand{font-size:20px;font-weight:670;letter-spacing:-.85px}
+.brand small{font-size:11px;letter-spacing:1px}
+.mark{padding:6px;border-radius:10px;background:linear-gradient(145deg,#61ccff,#2153e8)}
+nav{font-size:14px}
+.hero{padding:34px 0 27px}
+h1{font-size:clamp(32px,3.25vw,43px);line-height:1.25;letter-spacing:-.045em;font-weight:680}
+.hero p{margin-top:7px;font-size:14px}
+.box,#use,.entry.active,article{border:1px solid #17172814;box-shadow:0 8px 32px #252c5709,0 2px 7px #00000004;background:white}
+.box{gap:10px;width:min(49%,476px);border-radius:27px;padding:7px 8px 7px 18px}
+.box:focus-within,#use:focus-within{border-color:#0071e345;box-shadow:0 0 0 3px #0071e314}
+.box svg{stroke:#737680;flex:none}
+.box input{flex:1;min-width:0;border:0;background:none;outline:0;font-size:15px}
+input::placeholder{color:#85858c}
+.primary,.light,nav button{border-radius:22px;padding:9px 16px;font-size:14px;font-weight:540;white-space:nowrap;line-height:1.4}
+.primary{color:#fff;background:var(--teal)}
+.primary:hover{background:#0066cc}
+.light,nav button{color:#36363d;background:#f3f4f6}
+.light:hover,nav button:hover{background:#e9e9ef}
+.light.on,nav button.on{color:#0066cc;background:#eaf3ff}
+#status{margin:0 0 18px;background:#eef5ff;color:#215486;padding:11px 17px;border-radius:15px;font-size:14px}
+.cols{display:grid;grid-template-columns:minmax(334px,34%) minmax(0,1fr);gap:30px;align-items:start}
+aside{position:sticky;top:88px;display:flex;flex-direction:column;max-height:calc(100dvh - 108px);min-width:0}
+.tabs{padding:4px;background:#e9e9ed;border:1px solid #00000004;gap:2px;border-radius:23px;margin-bottom:14px}
+.tabs button{flex:auto;padding:7px 2px;color:#57575f;font-size:13px;line-height:1.5;font-weight:510;border-radius:22px;white-space:nowrap}
+.tabs button.on{background:#fff;color:#1d1d1f;font-weight:620;box-shadow:0 1px 4px #0000001c,0 0 0 .5px #00000005}
+.tabs button:hover{color:#0066cc}
+#archiveRow{margin:0 0 12px;gap:5px}
+#archiveRow select,#versions{background:#f2f3f7;color:#4f5059;border:0;border-radius:12px;padding:9px 12px;font-size:13px;min-width:0;max-width:100%}
+#archiveRow select{flex:1}
+#versions{margin-top:12px}
+#list{overflow:auto;padding-bottom:12px;scrollbar-width:thin;scrollbar-color:#d9d9df transparent}
+.entry{display:block;width:100%;text-align:left;padding:18px 19px;border-radius:19px;border:1px solid transparent;margin-bottom:6px;overflow-wrap:anywhere}
+.entry:hover{background:#f1f3f8}
+.entry.active{background:#edf5ff;border-color:#cfe5ff;box-shadow:none}
+.entry .byline{display:flex;gap:9px;align-items:center;margin-bottom:9px;color:var(--muted);font-size:12px}
+.entry .byline b{font-weight:600;color:#0066cc}
+.entry .byline time{font-variant-numeric:tabular-nums}
+.entry strong{font-size:17px;line-height:1.48;letter-spacing:-.02em;font-weight:640;display:block;text-wrap:pretty}
+.digest{display:block;font-size:14px;line-height:1.7;color:#575961;margin-top:7px}
+.glyph{display:grid;place-items:center;width:23px;height:23px;border-radius:7px}
+.glyph svg{width:17px;height:17px}
+.pin{margin-left:auto;color:var(--teal)}
+#none{padding:22px;color:var(--muted)}
+article{border-radius:27px;padding:clamp(24px,3.2vw,48px);margin-bottom:54px;overflow-wrap:anywhere}
+.meta{flex-wrap:wrap;gap:10px}
+.origin{color:#0066cc;font-weight:620}
+#star{color:#0066cc;font-size:13px;padding:8px 14px}
+h2{font-size:clamp(28px,2.65vw,38px);line-height:1.27;letter-spacing:-.035em;text-wrap:balance;margin:20px 0 18px;font-weight:675}
+#fact{font-size:18px;line-height:1.78;font-weight:510;letter-spacing:-.012em}
+#story{margin-top:16px;color:#45454d;font-size:16px;line-height:1.9}
+.source{font-size:14px;font-weight:510}
+.badge{color:#147444;background:#e9f8ed;font-size:12px;padding:4px 11px;border-radius:14px;white-space:nowrap;font-weight:580}
+.badge.care{color:#805119;background:#fff4e1}
+details{margin-top:12px;color:#626269;font-size:13px}
+summary{cursor:pointer}
+#quote{padding:12px 0}
+.take{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:23px;background:#f5f5f7;border-radius:20px;margin:26px 0 30px;font-size:15px;line-height:1.72;color:#393940}
+.take b{font-size:15px;display:block;margin-bottom:7px;color:#0066cc}
+.take div+div{border-left:1px solid #dedfe5;padding-left:23px}
+.take div+div b{color:#945115}
+h3{font-size:21px;line-height:1.4;font-weight:640;letter-spacing:-.025em;margin-bottom:12px}
+ol{list-style:none;counter-reset:procedure;margin:8px 0 29px;padding:0}
+li{display:flex;align-items:baseline;gap:11px;font-size:15px;line-height:1.75;margin:12px 0;counter-increment:procedure}
+li:before{content:counter(procedure);display:grid;place-items:center;width:23px;height:23px;border-radius:50%;background:#eaf3ff;color:#0066cc;flex:none;font-weight:620;font-size:13px}
+#use{border-radius:22px;padding:22px}
+#task,textarea{width:100%;border:0;border-radius:13px;background:#f5f5f7;padding:12px 14px;font-size:15px}
+#template{white-space:pre-wrap;color:#3b3b40;margin:16px 0;line-height:1.75}
+#controls,.actions{flex-wrap:wrap;gap:7px}
+#controls{justify-content:flex-end}
+#controls small{margin-right:auto}
+#feedback{border-top:1px solid var(--line);margin-top:29px;padding-top:18px}
+#feedback small{display:block;margin-top:10px}
+#note{margin-top:14px}
+#toast{position:fixed;z-index:7;bottom:22px;left:50%;transform:translateX(-50%);background:#1d1d1fe8;border-radius:18px;padding:11px 18px;color:#fff;font-size:14px;width:max-content;max-width:92%}
+@media(max-width:980px){
+ .cols{grid-template-columns:minmax(280px,35%) minmax(0,1fr);gap:17px}
+ .entry{padding:14px}
+ .take{display:block;padding:18px}
+ .take div+div{border:0;border-top:1px solid #dedfe5;padding:13px 0 0;margin-top:13px}
+ #controls small{width:100%;margin-bottom:7px}
+}
+@media(max-width:720px){
+ .bar{height:61px}
+ .brand small{display:none}
+ .hero{align-items:stretch;flex-direction:column;padding:23px 0 20px;gap:16px}
+ .hero p{font-size:13px}
+ .cols{display:block}
+ .box{width:100%}
+ .box input,#task,textarea{font-size:16px}
+ aside{position:static;max-height:none;display:block}
+ .entry{background:#fff;border-color:#0000000c;margin-bottom:10px;padding:17px}
+ .entry.active{background:white;border-color:#0000000c}
+ main:not(.reading) article,main.reading aside,main.reading .hero{display:none}
+ main.reading #back{display:block!important;margin:14px 0}
+ article{padding:20px 17px;border-radius:21px}
+ h2{font-size:26px}
+ #fact{font-size:17px}
+ #story{font-size:16px}
+ #use{padding:14px}
+ .bar{gap:5px}
+ nav{gap:6px}
+ .light,.primary,nav button{font-size:13px;padding:9px 12px}
+ .brand{font-size:16px}
+}
+</style></head>
+<body>
+<header><div class="bar"><div class="brand"><svg class="mark" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.6"><path d="M3 19V5l9 10 9-10v14"/><circle cx="12" cy="5" r="2" fill="#cdf076" stroke="none"/></svg>Mercury <small>FIELD NOTES</small></div><nav><button id="stars">我的收藏</button><a id="chat" href="/">对话工作台 ↗</a></nav></div></header>
+<main id="reader">
+<div class="hero"><div><h1>前沿手记</h1><p class="muted" id="edition">精选 10 篇　·　2026 年 12 月 22 日编选</p></div><form class="box" id="search"><svg viewBox="0 0 24 24" width="19" fill="none" stroke="#567269" stroke-width="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg><input id="query" aria-label="搜索前沿技术" maxlength="300"><button class="primary" id="submit">查新</button></form></div>
+<div id="activitySlot"></div><div id="status" role="status"></div>
+<button id="back" class="light">← 返回手记</button>
+<div class="cols">
+<aside><div class="tabs" id="tabs"></div><div id="archiveRow" hidden><select id="archive" aria-label="按查新时间查看"><option>查新记录</option></select><button id="older" class="light" hidden>更早记录</button></div><div id="list"></div><p class="muted" id="none" hidden>当前没有内容，换个筛选条件试试。</p></aside>
+<article id="detail">
+<div class="row"><div class="meta"><span class="origin" id="category"></span><span id="published"></span><span id="kind"></span></div><button class="light" id="star">☆ 收藏</button></div>
+<h2 id="title"></h2>
+<p id="fact"></p><p id="story"></p><select id="versions" hidden aria-label="同一来源的其他版本"></select>
+<div class="row" style="margin-top:13px"><a class="source" id="original" target="_blank" rel="noopener noreferrer"></a><span class="badge" id="verdict"></span></div>
+<details id="evidence"><summary>查看原文摘录</summary><p id="quote"></p></details>
+<div class="take"><div><b>建议先试</b><p id="benefit"></p></div><div><b>容易踩的坑</b><p id="risk"></p></div></div>
+<h3>上手三步</h3><ol id="steps"></ol>
+<section id="use"><h3>换成你的任务</h3><input id="task" maxlength="500" placeholder="例如：把每周的研发进展整理成给老板的周报" aria-label="我的实际任务"><div id="template"></div><div id="controls"><small>替换任务后再使用</small><button class="light" id="copy">复制提示词</button><button id="draft" class="primary" hidden>带入对话 →</button></div></section>
+<section id="feedback"><div class="row" style="flex-wrap:wrap"><b>这条对你有用吗？</b><div class="actions"><button class="light" id="yes">有用</button><button class="light" id="no">不适合我</button><button class="light" id="comment">写点评</button></div></div><textarea rows="3" maxlength="1000" aria-label="我的点评" id="note" placeholder="哪一步好用？有什么限制？下次会怎么改？" hidden></textarea><small id="local">收藏与点评只存在当前浏览器。</small></section>
+</article></div>
+</main><div id="toast" role="status"></div>
+<script>
+(() => {
+const host=document.getElementById("frontierHost");
+const root=host?host.attachShadow({mode:"open"}):document;
+if(host)root.append(document.getElementById("readerTemplate").content.cloneNode(true));
+const view=root.getElementById("reader");
+const seeds=[
+{category:"模型",title:"Sonnet 5.6 单价没涨，为什么用 Claude Code 写代码却贵了约 10%？",date:"2026-12-21",freshness:"模型发布",verdict:"值得试",
+url:"https://www.anthropic.com/claude-opus-5-6-and-sonnet-5-6",
+fact:"同样一份改代码的活，模型读了多少东西，也会改变账单。Anthropic 测得，Claude Code 在默认设置下用 Sonnet 5.6 完成任务，成本比 5.5 高约 10%。",
+story:"原因藏在工具里。为了把改动查得更仔细，5.6 会把更多工具信息读进上下文。每个 token 的价格没变，一次任务用掉的 token 却可能更多。Anthropic 还试了另一档设置，把推理强度调到 Low 后，成本降了下来，测试表现仍好于 5.5。",
+benefit:"如果团队每天改几十处小问题，我会先在 Low 档试修一类重复缺陷，把默认档留给需要跨文件追查的问题。",
+risk:"这是厂商对特定任务的统计。免费版 Claude 也默认使用 Sonnet 5.6，不能据此推算订阅费会上涨。",
+steps:["挑一个能稳定复现的缺陷，留好失败测试和两份相同的代码副本。", "在 Claude Code 中选 Sonnet 5.6，分别以 Low 和默认强度执行相同任务。", "只比较通过测试的结果。把重试、额外改动和实际用量一起算进去。"],
+prompt:"请修复{{任务}}。先跑失败用例，定位原因，只改必要文件，然后复跑。交付修改清单、测试输出和未解决项。逐项解释额外改动，拿不到用量时留空。",example:"设置页切换语言后，保存按钮仍显示旧语言"},
+{category:"模型",title:"只让 AI 修一处，它却重写半个文件？Google 用 Gemini Helium 测了这个问题",date:"2026-12-18",freshness:"模型发布",verdict:"值得试",
+url:"https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-helium/",
+fact:"Google 在内部测试中发现，换用 Gemini Helium 后，模型擅自多做的操作比上一代 Hydrogen 少了一半以上。对每天审查 AI 代码的人，这比生成速度更值得看。",
+story:"比如你只要它修复日期显示，结果它顺手换了日期库，连无关页面都得跟着回归。Google 还在实际编码测试中统计了开发者取消或撤销修改的频率，Helium 比 Hydrogen 低了 40%。这两项指标分开看，才能分清模型有没有越界，以及人愿不愿意留下它的修改。",
+benefit:"先试那些修改范围一眼能划清的工作，例如修正文案、字段校验或单个组件的交互。",
+risk:"改得少也可能是漏改。跨模块升级时，先检查调用方和回归结果，再看改动行数。",
+steps:["选一条只需修改一个组件的历史需求，事先写下允许触碰的文件。", "让 Helium 和当前模型分别在同一版本上提交补丁，用同一组测试验收。", "把测试通过但需要人工撤销的改动单列出来，看看谁给评审者留下的工作更少。"],
+prompt:"请完成{{任务}}。先列出最小修改范围，再给出补丁。若需要更换依赖、改公共接口或改其他组件，请停下说明原因。最后按文件解释每一处改动与需求的关系。",example:"日期筛选器清空后仍显示上次选中的日期"},
+{category:"模型",title:"手机设置找不到？GPT‑Live‑1.2 可以看着你的屏幕一步步指路",date:"2026-12-18",freshness:"模型发布",verdict:"按需用",
+url:"https://openai.com/index/introducing-gpt-live-1-2/",
+fact:"以前要问下一步点哪里，你得截一张图、等回复，再截下一张。现在用手机和 ChatGPT 语音通话时，可以把屏幕共享给 GPT‑Live‑1.2。你翻到下一页，它能跟着新画面继续讲。",
+story:"OpenAI 把听、说和看放进同一段实时通话。比如设置项换了位置，你可以边滑动边问“是这个吗”，让它根据当前画面确认。实际点击仍由你完成。发布时，iOS 和 Android 上的 Plus、Pro、Business 和 Enterprise 用户可用这个版本，免费版和 Go 默认用的是 Quip。",
+benefit:"帮家人熟悉新应用时，先让它陪着找一个菜单。你很快就能判断它有没有跟上页面变化。",
+risk:"共享前关掉通知预览，避开验证码、聊天记录和付款页面。涉及授权或支付时先停止共享。",
+steps:["选一个不含隐私的演示页面，开启语音和屏幕共享。","每次只问下一步，切换页面后让它读出当前标题。","比对它说的按钮和你看到的界面，找不到就停止共享。"],
+prompt:"我想完成{{任务}}。先读出当前页面标题和能看到的按钮。每次只说一步，等我操作后再继续。看不清请让我停下来，不猜按钮，不要求我展示账号信息。",example:"在阅读应用里打开深色模式"},
+{category:"模型",title:"给一份旧 PPT，DeepSeek V4.1 Flash 能自己换图、改版、加动画了",date:"2026-12-14",freshness:"版本更新",verdict:"值得试",
+url:"https://api-docs.deepseek.com/news/news261214/",
+fact:"DeepSeek 在 1214 版演示里交出了一份改好的幻灯片。模型拿到原文件后，自己找配图、替换素材，再逐页加动画。要复现这一步，得给它能操作电脑的工具。",
+story:"这里有两次升级，很容易只做了第一次。DeepSeek 官方 API 已切到新模型，原来的调用方式照旧。要让它真正打开文件、操作软件，还得接好电脑操作工具并授权。官方演示用的是 DeepSeek Harness，发布说明要求升级到 0.3.0-rc2。只换聊天窗口里的模型，PPT 不会自己变。",
+benefit:"最值得先试的是旧稿换模板。挑一页带图表的和一页带脚注的，比做一张新封面更能看出它会不会误改内容。",
+risk:"演示没有证明它能保住每个数字。只给脱敏副本和必要目录权限，逐页核对数据、出处和可编辑性。",
+steps:["确认助手已接入电脑操作工具，准备两页不含敏感信息的幻灯片副本。", "让它只换版式和已有配图，另存新文件，保留原件。", "把两版并排，核对图表单位、脚注和文本框，尝试编辑其中一个数字。"],
+prompt:"请处理{{任务}}。只操作我授权的副本，只用现有素材，保留数字、图表数据和脚注。先改两页，另存新文件并列出逐页差异。不要覆盖原稿、联网下载或上传文件。缺少工具时请明确告知。",example:"把两页旧季度汇报改成统一的浅色模板"},
+{category:"工具",title:"文件明明在仓库里，Agent 却搜不到？先看 DeepAgents 0.7.54 修了什么",date:"2026-12-21",freshness:"版本更新",verdict:"按需用",
+url:"https://github.com/langchain-ai/deepagents/releases/tag/deepagents%3D%3D0.7.54",
+fact:"同一个文件，让助手按路径打开能读到，让它搜关键词却消失了。碰上这种情况，先检查文件名是否以点开头，以及当前搜索工具怎样处理忽略规则。",
+story:"LangChain 在 0.7.54 里调整了本地 grep 对隐藏文件和目录的处理，也改了沙箱里的文件匹配行为。mercuryAgent 当前锁定 0.7.37。排查时要先分清是哪个文件后端在执行搜索，否则升级了本地依赖，问题可能还留在沙箱里。",
+benefit:"助手能读指定文件，却经常漏搜隐藏目录里的项目约定。先查匹配规则，能少走很多调整提示词的弯路。",
+risk:"纯网页检索不会因此更准。升级还会牵动相关依赖，别在主分支上直接替换版本。",
+steps:["选一个没有私密数据的测试目录，放入普通文件和点开头的示例文件。","在同一后端用相同关键词检索，核对忽略规则与预期清单。","只在隔离分支比较新旧版本。没有解决漏检或引入权限回归，就保留原版。"],
+prompt:"针对{{任务}}，只读检查项目锁文件与实际文件后端。列出哪些搜索结果可能受隐藏文件、忽略规则或后端差异影响。用无敏感信息的示例给出预期结果表和最小回归清单。不要打开密钥文件，不要改依赖。",example:"排查 Agent 漏掉项目约定的原因"},
+{category:"模型",title:"GPT‑6.3 Astra 能为一个请求工作一整天。哪种 Bug 值得这样查？",date:"2026-12-11",freshness:"模型发布",verdict:"按需用",
+url:"https://openai.com/index/introducing-gpt-6-3-astra/",
+fact:"OpenAI 给 Codex 和 Responses API 加了持续工作模式。Astra 可以围绕同一个问题反复尝试数小时，有时超过一天。决定要不要用它，先看你能否告诉它怎样才算修好。",
+story:"假设导出报表偶尔少一行。只说“帮我排查”，模型很容易花一晚读遍所有导出代码。如果有一份能复现问题的输入和准确行数，每次改动后它都可以再跑一遍，马上淘汰错误猜测。多出来的时间，才有机会换成更多有效尝试。",
+benefit:"跨模块改造或疑难回归有明确的失败样例和验收命令时，可以把排查、修改与复查都交代清楚。",
+risk:"目标模糊时，更多运行时间也可能带来更多无用改动。普通摘要不值得等。先确认账户可用性和成本上限。",
+steps:["准备一个稳定可复现的问题，写下允许修改的文件范围。","把验收命令、停止条件和时间预算放在同一条请求中。","先看失败证据和最终差异，再决定是否采纳。没有运行测试的结论单独列出。"],
+prompt:"请处理{{任务}}。先复现并记录基线，只改与问题直接相关的代码。每轮用同一组检查验证，连续两轮没有改善就停止。交付改动摘要、测试结果、未验证项和回滚办法。缺少权限时不要自行扩大访问范围。",example:"修复流式对话偶发的文本重复"},
+{category:"方法",title:"方案里写了“支持回滚”，真出事谁来按按钮？让第二个 AI 专门挑错",date:"2026-03-24",freshness:"经典方法",verdict:"值得试",
+url:"https://www.anthropic.com/research/harness-design-long-running-apps",
+fact:"让写方案的助手再检查一遍，它很可能仍觉得“支持回滚”已经交代清楚。换一个没看过讨论过程的助手，只给它方案和验收标准，看看它能否说出谁在什么条件下执行回滚。",
+story:"Anthropic 做网页生成时，把创作和评审分给两个 Agent，还给评审者看了带评分理由的样例。用在方案评审里，最有用的一步是给出一条反例。比如“必要时回滚”缺少触发条件、责任人和操作入口，评审者就知道该找哪类缺口。",
+benefit:"写技术方案、审核发布计划、检查需求覆盖时，独立评审更容易指出作者默认成立的假设。",
+risk:"没有判据时，两份回答只会多出两套偏好。篇幅很短、返工成本很低的任务，直接人工复读更快。",
+steps:["先让助手产出初稿，并列出需求、限制与验收标准。","新建会话，只给原任务、标准和初稿，粘贴下面的评审提示词。","把有证据的问题交回原会话逐条修订，检查每条问题是否关闭。"],
+prompt:"作为独立评审，请审查{{任务}}。不要重写整份材料。先列出 3 条可验收标准，再按严重度给出问题、原文依据、失败场景和最小修正。把个人偏好与阻断问题分开。没有证据就标待确认。\n待评材料：[粘贴初稿]",example:"一份服务灰度上线方案"},
+{category:"模型",title:"Claude Haiku 5.5 有两档输入价，分界线在 10 万 token",date:"2026-10-07",freshness:"模型发布",verdict:"按需用",
+url:"https://www.anthropic.com/news/claude-haiku-5-5",
+fact:"在 Anthropic 的发布价目表里，Haiku 5.5 每百万输入 token 有 0.10 美元和 0.50 美元两档。估算一批任务要花多少钱，先查单次请求有多长。",
+story:"一张客服工单本身可能只有两句话。把历史记录、产品手册和所有工具说明一起发给模型，才是把请求撑大的原因。先从日志里抽几条看完整输入，再决定要不要把整份手册换成检索到的几段。别只拿工单字数去乘最低单价。",
+benefit:"工单分类、检索去重和长文分段摘要有稳定输入格式，容易发现不符合要求的输出。",
+risk:"需要跨文件推理或存在重大歧义时，不要只看单次调用价格。错分后的返工可能更贵。",
+steps:["选择短、中、长三组脱敏工单，分别记录加上工具和手册后的完整输入长度。","每条分别用整本手册和检索片段分类，记下用量及适用价格。","把有歧义的样例交回人工或主模型，记录错分率与总耗时。"],
+prompt:"请将{{任务}}分成低风险的重复步骤和需要判断的步骤。为重复步骤设计简短的输入输出格式，并给出三个容易误判的反例。明确哪些条件下必须交回人工或主模型。",example:"处理用户反馈并归类为缺陷、需求或咨询"},
+{category:"工具",title:"Agent 还没干活，50 多个工具的说明就占了约 7.2 万 token",date:"2025-11-24",freshness:"工具用法",verdict:"先观望",
+url:"https://www.anthropic.com/research/advanced-tool-use",
+fact:"Anthropic 举了一个接入 50 多个工具的例子。一次性塞进全部说明要用约 7.2 万 token。改成先搜工具再用，每次只取回三五个相关工具，说明只占约 3000 token。",
+story:"假设用户只问昨天哪个版本出了错，助手先从目录查找发布记录和错误监控工具，就不用同时读完日历、邮件和工单系统的每个参数。代价是多了一次检索。若把“查日志”和“删日志”写成相似的描述，缩小范围也救不了误选。",
+benefit:"当工具名称相似、参数复杂，而且日志里能看到选错工具时，候选筛选值得优先尝试。",
+risk:"3000 token 只算取回的定义，搜索工具自身也占空间。只有三五个工具时通常不值得。工具被搜到也不代表获得调用权限。",
+steps:["把现有工具按用户目标分组，标注只读和写入权限。","为易混淆的两个工具各写一个正确示例和一个反例。","拿最近选错的请求复查，确保候选减少后正确工具仍然在名单里。"],
+prompt:"根据{{任务}}，把下面的工具目录按用户意图分组。每组只推荐必要工具，列出权限边界、易混淆的反例和缺参时该问的问题。只给建议，不调用任何工具。\n工具目录：[粘贴脱敏的名称与说明]",example:"减少客服 Agent 误选工具"},
+{category:"方法",title:"换个对话，AI 又把排除过的原因查了一遍。交接时漏了哪一行？",date:"2025-09-29",freshness:"经典方法",verdict:"值得试",
+url:"https://www.anthropic.com/research/effective-context-engineering-for-ai-agents",
+fact:"一句“正在排查超时”留住了目标，却丢掉了最值钱的信息。下一位助手并不知道你已经绕过缓存复测过三次，结果依旧超时。它很可能从缓存重新查起。",
+story:"Anthropic 介绍过让 Agent 定期把进度写进独立笔记的做法。最值得抄的是把“排除了什么”和“凭什么排除”放在一起。交接里补上实验条件、结果和日志位置，下一轮既能跳过重复工作，也知道条件变了时该重新验证什么。",
+benefit:"多轮排查、写文档或跨天开发时，能避免重复讲背景，也能减少旧工具输出占用的上下文。",
+risk:"压缩容易漏掉例外条件。关键版本号、用户原话和验收结果应保留原始出处。",
+steps:["在旧会话里粘贴下面的交接模板。","检查目标、已否决方案与未解决项，补上遗漏的限制。","发到新会话，先让它复述下一步和禁止事项，核对后继续。"],
+prompt:"把{{任务}}整理成交接笔记，限制在 400 字内。依次写目标、已确认的决策、不可变约束、已尝试但无效的方法、关键出处和下一步。区分亲自验证与推测，保留版本号和失败命令。不要包含密钥。",example:"本轮 Agent 开发与排查过程"}
+];
+const $=s=>root.getElementById(s), online=location.protocol!=="file:";
+let account=online?(localStorage.getItem("mercury.userId")||"local-user"):"offline";
+let key,results=[],editions=[],cursor=null,loaded=false,version=null,selectedRun=null;
+let data,tab="全部",term="",current,controller,timer,revision=0,request=0;
+function restore(){
+ key="mercury.frontier.v1."+account;
+ data={notes:{},live:[]};
+ try{
+  const saved=JSON.parse(localStorage.getItem(key));
+  if(saved?.notes&&Array.isArray(saved.live))data=saved;
+ }catch{}
+}
+restore();
+const stamp=iso=>new Date(iso).toLocaleString("zh-CN",{month:"numeric",day:"numeric",year:"numeric",hour:"2-digit",minute:"2-digit"});
+function updateArchive(){
+ const menu=$("archive");
+ menu.replaceChildren(new Option("查新记录 · "+editions.length+" 次",""));
+ for(const entry of editions)menu.add(new Option(stamp(entry.created_at)+"　"+entry.question,entry.run_id));
+ menu.value=selectedRun||"";
+ $("older").hidden=!cursor;
+ $("archiveRow").hidden=!online||(!editions.length&&!cursor);
+}
+function addEdition(entry){
+ if(!entry.cards?.length||editions.some(x=>x.run_id===entry.run_id))return;
+ editions.unshift(entry);
+ updateArchive();
+}
+async function historyPage(older=false){
+ if(!online)return;
+ const serial=++request;
+ try{
+  const res=await fetch("/api/v1/users/"+encodeURIComponent(account)+"/frontier?limit=25"+(older&&cursor?"&before="+cursor:""),{cache:"no-store"});
+  if(!res.ok)throw Error();
+  const page=await res.json();
+  if(serial!==request)return;
+  const known=new Set(editions.map(e=>e.run_id));
+  const batch=page.items.filter(e=>!known.has(e.run_id)).map(e=>({...e,cards:e.cards.filter(valid)}));
+  if(older)editions.push(...batch);else editions.unshift(...batch);
+  if(older||!loaded)cursor=page.next;
+  loaded=true;
+  updateArchive();
+  if(!controller)render();
+ }catch{
+  if(serial===request)toast("暂时无法读取历史手记，当前内容仍可用");
+ }
+}
+$("older").onclick=()=>historyPage(true);
+function newActivity(){
+ $("activitySlot").replaceChildren();
+ return host && createActivity($("activitySlot"));
+}
+function describe(cards){
+ const curated=cards.filter(c=>c.curated).length,live=cards.length-curated;
+ if(!live)return "本次仅展示 "+curated+" 条编辑选读";
+ return ["本次核实 "+live+" 条",curated?"编辑选读 "+curated+" 条":""].filter(Boolean).join(" · ");
+}
+$("archive").onchange=async()=>{
+ const item=editions.find(e=>e.run_id===$("archive").value);
+ if(!item){changeTab("全部");return}
+ selectedRun=item.run_id;term="";tab="历史";version=null;current=null;
+ $("query").value=item.question;
+ $("status").textContent=stamp(item.created_at)+" · "+describe(item.cards);
+ view.classList.remove("reading");render();$("list").scrollTop=0;
+ const trace=newActivity();
+ if(!trace)return;
+ try{
+  const res=await fetch("/api/v1/users/"+encodeURIComponent(account)+"/frontier/"+encodeURIComponent(item.run_id)+"/activity",{cache:"no-store"});
+  if(!res.ok)throw Error();
+  for(const e of (await res.json()).activity||[])trace.push(e.type,e.data);
+  trace.finish();
+ }catch{if(selectedRun===item.run_id)toast("暂时无法读取查新过程")}
+
+};
+if(host){
+ $("draft").hidden=false;
+ $("draft").onclick=()=>host.dispatchEvent(new CustomEvent("mercury-draft",{detail:$("template").textContent}));
+ host.addEventListener("mercury-user",e=>{
+  if(!e.detail||e.detail===account)return;
+  revision++;request++;controller?.abort();controller=null;account=e.detail;
+  results=[];editions=[];loaded=false;cursor=null;restore();updateArchive();
+  $("task").value="";$("submit").textContent="查新";$("note").value="";
+  $("archive").disabled=false;changeTab("全部");historyPage();
+ });
+ host.addEventListener("mercury-edition",e=>{
+  if(controller)return toast("请等当前查新结束后再打开手记");
+  const entry=e.detail;
+  addEdition({...entry,cards:entry.cards.filter(valid)});
+  $("archive").value=entry.run_id;
+  $("archive").onchange();
+  window.scrollTo({top:0});
+ });
+ host.addEventListener("mercury-refresh",()=>historyPage());
+}
+function persist(){try{localStorage.setItem(key,JSON.stringify(data));return true}catch{$("local").textContent="无法保存到浏览器，刷新后会清空。";return false}}
+const note=c=>data.notes[c.url]??={}, esc=s=>String(s).replace(/[&<>"']/g,t=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[t]));
+const icons={工具:["#ece8ff","#604397",'<rect x="4" y="4" width="9" height="9" rx="2"/><rect x="15" y="15" width="9" height="9" rx="2"/><path d="M16 8h8m-4-4v8M4 20h8"/>'],模型:["#dcecff","#0066cc",'<ellipse cx="14" cy="14" rx="12" ry="5" transform="rotate(40 14 14)"/><ellipse cx="14" cy="14" rx="12" ry="5" transform="rotate(-40 14 14)"/><circle cx="14" cy="14" r="1.5"/>'],方法:["#e4f1da","#416628",'<path d="M3 9l11-6 11 6-11 6zM3 14l11 6 11-6M3 19l11 6 11-6"/>']};
+function glyph(c){const [bg,fg,path]=icons[c.category];return '<span aria-hidden="true" class="glyph" style="background:'+bg+';color:'+fg+'"><svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">'+path+'</svg></span>'}
+function toast(t){$("toast").textContent=t;clearTimeout(timer);timer=setTimeout(()=>$("toast").textContent="",2200)}
+
+function changeTab(value){if(!controller)$("activitySlot").replaceChildren();selectedRun=null;version=null;$("archive").value="";tab=value;term="";$("query").value="";$("status").textContent="";view.classList.remove("reading");current=null;render()}
+function render(){
+ const all=editions.flatMap(e=>e.cards);
+ const unique=new Map();
+ for(const c of [...all,...seeds,...data.live])if(valid(c)&&!unique.has(c.url))unique.set(c.url,c);
+ const cards=Array.from(unique.values());
+ const past=editions.find(e=>e.run_id===selectedRun);
+ $("edition").textContent=online?"精选与历次查新　·　"+cards.length+" 篇":"精选 10 篇　·　2026 年 12 月 22 日编选";
+ const list=tab==="历史"&&past?past.cards:tab==="本次"?results:cards.filter(c=>(tab==="全部"||tab===c.category||(tab==="收藏"&&note(c).star))&&(!term||[c.title,c.fact,c.story,c.benefit,c.risk,c.category,c.url].join(" ").toLowerCase().includes(term)));
+ if(tab==="模型")list.sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+ $("stars").textContent="☆ 收藏 "+cards.filter(c=>note(c).star).length;$("stars").classList.toggle("on",tab==="收藏");
+ $("tabs").replaceChildren(...[...(results.length?["本次"]:[]),"全部","模型","工具","方法",...(host?["收藏"]:[])].map(label=>{const b=document.createElement("button");b.textContent=label;b.classList.toggle("on",label===tab);b.onclick=()=>changeTab(label);return b}));
+ if(!list.includes(current)){current=list.find(c=>c.url===current?.url)||list[0];version=null}
+ $("none").hidden=!!current;$("detail").hidden=!current;
+ $("list").replaceChildren(...list.map(c=>{const b=document.createElement("button");b.className="entry"+(current===c?" active":"");b.innerHTML='<span class="byline">'+glyph(c)+'<b>'+esc(c.category)+'</b><time>'+esc(c.date||"日期待核")+'</time><span>·</span>'+esc(c.curated?"编辑选读":c.verdict)+(note(c).star?'<span class="pin">★</span>':'')+'</span><strong>'+esc(c.title)+'</strong><span class="digest">'+esc(c.fact)+'</span>' ;b.onclick=()=>{current=c;version=null;render();view.classList.add("reading");if(!host?.hidden)window.scrollTo({top:0})};return b}));
+ if(!current){view.classList.remove("reading");return}
+ const choices=[],fingerprints=new Set();
+ function addVersion(item,label){
+  if(item.url!==current.url)return;
+  const id=JSON.stringify([item.title,item.fact,item.story,item.benefit,item.risk,item.steps,item.prompt,item.verdict]);
+  if(!fingerprints.has(id)){choices.push({item,label});fingerprints.add(id)}
+ }
+ addVersion(current,tab==="历史"?"这一期":tab==="本次"?"本次结果":"当前版本");
+ for(const e of editions)for(const item of e.cards)addVersion(item,stamp(e.created_at)+" · "+item.title);
+ for(const item of seeds)addVersion(item,"编辑精选");
+ for(const item of data.live)addVersion(item,"早期记录");
+ $("versions").hidden=choices.length<2;
+ $("versions").replaceChildren(...choices.map((v,i)=>new Option(v.label,String(i))));
+ const idx=Math.max(0,choices.findIndex(v=>v.item===version));
+ $("versions").value=String(idx);
+ $("versions").onchange=()=>{version=choices[Number($("versions").value)].item;render()};
+ const c=choices[idx].item,n=note(c);
+ $("story").hidden=!c.story;$("story").textContent=c.story||"";
+ for(const field of ["title","category","fact","risk","benefit","verdict"])$(field).textContent=c[field];
+ $("kind").textContent=c.curated&&c.freshness==="背景资料"?"编辑选读 · 背景资料":c.freshness;$("published").textContent=c.date;
+ $("verdict").classList.toggle("care",c.verdict!=="值得试");
+ $("original").textContent=new URL(c.url).hostname.replace(/^www\./,"")+" · 阅读原文 ↗";$("original").href=c.url;
+ $("evidence").hidden=!c.quote;$("evidence").open=false;$("quote").textContent=c.quote||"";
+ $("steps").previousElementSibling.textContent=c.steps.length===3?"上手三步":"上手指南";
+ $("steps").replaceChildren(...c.steps.map(t=>{const li=document.createElement("li");li.textContent=t;return li}));
+ $("star").textContent=n.star?"★ 已收藏":"☆ 收藏";$("star").classList.toggle("on",!!n.star);
+ $("note").value=n.note||"";$("note").hidden=!n.note;updateVote();customize();
+}
+function customize(){if(!current)return;const task=$("task").value.trim()||current.example||"[填入你的具体任务]";$("task").placeholder=current.example?"例如："+current.example:"输入你的具体任务";$("template").textContent=current.prompt.replaceAll("{{任务}}",()=>task)}
+function updateVote(){for(const k of ["yes","no"]){const on=note(current).vote===k;$(k).classList.toggle("on",on);$(k).setAttribute("aria-pressed",on)}}
+$("stars").onclick=()=>changeTab(tab==="收藏"?"全部":"收藏");
+$("star").onclick=()=>{const n=note(current);n.star=!n.star;persist();render()};
+$("back").onclick=()=>{view.classList.remove("reading");if(!host?.hidden)window.scrollTo({top:0})};
+$("task").oninput=customize;
+$("copy").onclick=async()=>{const text=$("template").textContent;try{await navigator.clipboard.writeText(text);toast("已复制提示词")}catch{const r=document.createRange();r.selectNodeContents($("template"));getSelection().removeAllRanges();getSelection().addRange(r);toast(document.execCommand("copy")?"已复制提示词":"已选中文本，请手动复制")}};
+for(const k of ["yes","no"])$(k).onclick=()=>{const n=note(current);n.vote=n.vote===k?null:k;updateVote();if(persist())toast(n.vote?"已记录评价":"已撤销评价")};
+$("comment").onclick=()=>{$("note").hidden=false;$("note").focus()};
+$("note").oninput=()=>{note(current).note=$("note").value;if(persist())$("local").textContent="点评已保存在此浏览器，仅自己可见。"};
+$("chat").href=online?"/":"http://127.0.0.1:8000/frontier";
+$("query").placeholder=online?"问 Agent，比如最近有啥新模型？":"搜索精选，比如上下文、代码、评审";
+if(!online){$("chat").textContent="打开在线版 ↗";$("submit").textContent="搜索";$("query").oninput=()=>{term=$("query").value.trim().toLowerCase();render()}}
+function valid(c){try{return Object.hasOwn(icons,c.category)&&new URL(c.url).protocol==="https:"&&Array.isArray(c.steps)&&["title","fact","benefit","risk","prompt","verdict"].every(k=>typeof c[k]==="string")}catch{return false}}
+function showResults(cards,first){
+ const selected=current?.url;
+ results=cards;
+ if(first){selectedRun=null;version=null;$("archive").value="";tab="本次";term="";$("list").scrollTop=0;view.classList.remove("reading")}
+ if(tab==="本次")current=(!first&&cards.find(c=>c.url===selected))||cards[0];
+ render();
+}
+async function discover(question){
+ const generation=revision,trace=newActivity();
+ $("archive").disabled=true;
+ results=[];if(tab==="本次")tab="全部";render();
+ const abort=new AbortController();controller=abort;$("submit").textContent="停止";$("status").textContent="正在查找一手来源…";
+ let run,done=false,added=0,pending=[],period="",emptyReason="",previewing=false;
+ try{
+ const res=await fetch("/api/v1/agent/chat/stream",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({agent_name:"web-search-agent",user_id:account,message:question}),signal:abort.signal});
+ if(!res.ok)throw Error("服务暂不可用，已保留精选手记。");
+ run=res.headers.get("X-Agent-Run-ID");
+ const reader=res.body.pipeThrough(new TextDecoderStream()).getReader();let buf="";
+ while(true){
+ const chunk=await reader.read();if(generation!==revision)return;if(chunk.done)break;buf+=chunk.value;let cut;
+ while((cut=buf.indexOf("\n\n"))>=0){
+ const raw=buf.slice(0,cut).split("\n").find(x=>x.startsWith("data: "));buf=buf.slice(cut+2);if(!raw)continue;
+ const e=JSON.parse(raw.slice(6)),info=e.data;run=e.run_id;
+ if(trace?.push(e.type,info)&&!previewing)$("status").textContent="";
+ if(e.type==="frontier_cards"){
+  pending=info.cards.filter(valid);
+  emptyReason=info.empty_reason||"";
+  if(info.start&&info.end)period=info.start+" 至 "+info.end+" · ";
+  if(info.preview&&pending.length){
+   showResults(pending,!previewing);previewing=true;
+   $("status").textContent="已核实 "+pending.length+" 条，可先阅读。正在核对其他来源…";
+  }
+ }
+ if(e.type==="turn_failed")throw Error("本次查新失败，请检查模型和搜索服务。");
+ if(e.type==="turn_cancelled")throw Error("本次查新已停止。");
+ if(e.type==="turn_finished"){
+ done=true;added=pending.length;
+ if(!added){
+  const reason=emptyReason||info.answer.split("\n").find(t=>/^(本轮未能|未获得|本轮没有|尚无)/.test(t));
+  $("status").textContent=period+(reason||"本轮未找到可核对的新内容。")+" 以下是往期内容。";continue
+ }
+ addEdition({run_id:run,created_at:new Date().toISOString(),cards:pending,question});
+ showResults(pending,!previewing);
+ $("status").textContent=period+describe(pending)+" · 已保存至查新记录";
+ }
+ }}
+ if(!done)throw Error("连接提前中断，本次内容未保存。");
+ }catch(error){if(generation!==revision)return;$("status").textContent=abort.signal.aborted?"已停止查新。":error.message}
+ finally{trace?.finish();if(generation===revision)$("archive").disabled=false;if(abort.signal.aborted&&run)fetch("/api/v1/agent/stop",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({run_id:run})}).catch(()=>{});if(generation===revision){controller=null;$("submit").textContent="查新"}}
+}
+$("search").onsubmit=e=>{e.preventDefault();if(controller)return controller.abort();const q=$("query").value.trim();if(online)discover(q||"最近30天有哪些值得上手的 Agent 新模型、工具和提效方法？各找一条，给出取舍与可复制的模板。");else{term=q.toLowerCase();render()}};
+function openModels(){if(location.hash==="#models"){tab="模型";current=null;term="";render()}}
+window.addEventListener("hashchange",openModels);openModels();
+render();
+if(online)historyPage();
+})();
+</script></body></html>

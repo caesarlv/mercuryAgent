@@ -3,109 +3,173 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f7fb">
+  <meta name="theme-color" content="#f5f5f7">
   <title>Mercury Agent · 对话工作台</title>
   <style>
     :root {
-      color-scheme: light;
-      --ink: #172033;
-      --muted: #738097;
-      --line: #e7eaf1;
-      --paper: #fff;
-      --canvas: #f6f7fb;
-      --accent: #6558e8;
-      --accent-dark: #5145d0;
-      --accent-soft: #efedff;
-      --green: #16976d;
-      --shadow: 0 18px 50px rgba(31, 38, 68, .08);
+      color-scheme:light;--ink:#1d1d1f;--muted:#6c6c74;--line:#dedfe5;--paper:white;
+      --canvas:#f5f5f7;--accent:#0071e3;--accent-dark:#0066cc;--accent-soft:#eaf3ff;
+      --shadow:0 15px 50px #10162c0c,0 1px 3px #10162c0a;
+      font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
+      -webkit-font-smoothing:antialiased;
     }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--canvas);
-      color: var(--ink);
-      font-family: Inter, -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
-      min-height: 100vh;
-    }
-    button, textarea, select { font: inherit; }
-    button { cursor: pointer; }
-    .shell { max-width: 1120px; min-height: 100vh; margin: 0 auto; padding: 22px 26px 28px; display: flex; flex-direction: column; }
-    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
-    .brand { display: flex; align-items: center; gap: 12px; }
-    .brand-mark { width: 38px; height: 38px; border-radius: 13px; display: grid; place-items: center; color: white; font-size: 20px; background: linear-gradient(145deg, #8175ff, #5145d0); box-shadow: 0 6px 14px #6558e844; }
-    .brand-name { font-weight: 750; letter-spacing: -.03em; font-size: 16px; }
-    .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
-    .health { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 12px; }
-    .health-dot { width: 7px; height: 7px; background: #b8c0cc; border-radius: 50%; }
-    .health.ready .health-dot { background: #18a678; box-shadow: 0 0 0 3px #18a67820; }
-    .layout { flex: 1; min-height: 650px; display: grid; grid-template-columns: 250px minmax(0, 1fr); background: var(--paper); border: 1px solid var(--line); border-radius: 20px; overflow: hidden; box-shadow: var(--shadow); }
-    .side { padding: 22px 17px; background: #fbfbfe; border-right: 1px solid var(--line); display: flex; flex-direction: column; }
-    .side-label { margin: 2px 0 10px 5px; text-transform: uppercase; color: #929bad; letter-spacing: .09em; font-size: 10px; font-weight: 700; }
-    .new-chat { width: 100%; padding: 11px 12px; border: 1px solid #dddafc; border-radius: 11px; background: var(--accent-soft); color: var(--accent-dark); text-align: left; font-weight: 650; }
-    .new-chat:hover { background: #e8e5ff; }
-    .user-row { display: flex; gap: 6px; margin: 9px 0 12px; }
-    .user-select { min-width: 0; flex: 1; padding: 8px 9px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font-size: 11px; }
-    .user-add { padding: 0 10px; border: 1px solid var(--line); border-radius: 9px; color: #59657a; background: #fff; font-size: 11px; }
-    .conversation-list { display: grid; gap: 5px; max-height: 230px; overflow: auto; margin: 0 0 16px; }
-    .conversation-item { display: flex; align-items: center; gap: 4px; }
-    .conversation-open { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; padding: 9px 10px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: #566176; font-size: 11px; }
-    .conversation-open:hover, .conversation-open.active { background: #f1efff; border-color: #e5e1ff; color: var(--accent-dark); }
-    .conversation-action { flex: 0 0 26px; height: 26px; border: 0; border-radius: 7px; background: transparent; color: #929bad; }
-    .conversation-action:hover { background: #f0f1f6; color: #4e596d; }
-    .empty-conversations { padding: 8px 10px; color: #9aa2b1; font-size: 10px; }
-    .mode-list { display: grid; gap: 7px; margin: 8px 0 23px; }
-    .mode-option { padding: 10px 11px; display: flex; gap: 10px; align-items: flex-start; border-radius: 10px; border: 1px solid transparent; color: #556176; cursor: pointer; }
-    .mode-option.active { color: var(--accent-dark); border-color: #e1defe; background: #f4f2ff; }
-    .mode-option input { accent-color: var(--accent); margin: 3px 0 0; }
-    .mode-title { display: block; color: var(--ink); font-size: 12px; font-weight: 650; }
-    .mode-desc { display: block; color: var(--muted); font-size: 10px; line-height: 1.45; margin-top: 3px; }
-    .field-label { color: var(--muted); font-weight: 650; font-size: 11px; margin: 0 0 7px 3px; }
-    .agent-select { width: 100%; padding: 10px 11px; border: 1px solid var(--line); background: white; border-radius: 10px; color: var(--ink); outline: none; }
-    .agent-select:focus { border-color: #a8a1f4; box-shadow: 0 0 0 3px #6558e81a; }
-    .config-actions { display: flex; justify-content: flex-end; margin-top: 7px; }
-    .view-agent-config { border: 0; padding: 4px 2px; color: var(--accent-dark); background: transparent; font-size: 11px; font-weight: 650; }
-    .view-agent-config:disabled { color: #aab1be; cursor: not-allowed; }
-    .agent-dialog { width: min(720px, calc(100vw - 28px)); max-height: min(82vh, 760px); padding: 0; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); box-shadow: 0 24px 80px #17203335; }
-    .agent-dialog::backdrop { background: #17203380; backdrop-filter: blur(3px); }
+    *{box-sizing:border-box}
+    body{margin:0;color:var(--ink);background:var(--canvas)}
+    [hidden]{display:none!important}
+    button,textarea,select,input{font:inherit;color:inherit}
+    select,button{cursor:pointer}
+    button{border:0;background:none;padding:0;transition:background .15s,transform .15s}
+    button:active:not(:disabled){transform:scale(.98)}
+    :focus-visible{outline:3px solid #0071e352;outline-offset:3px}
+    button:disabled{opacity:.45;cursor:default}
+    .icon{display:block;flex:none;width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+    .masthead{position:sticky;top:0;z-index:5;background:#fbfbfdcf;backdrop-filter:blur(28px) saturate(170%);border-bottom:1px solid #10162c0f}
+    .topbar{height:70px;max-width:1470px;margin:auto;padding-inline:4%;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+    .brand,.account,.health,.switch,.switch a,.work-head,.quiet,.tools,.user-row,.panel-title,.suggestions,.suggestion,.agent-label,.mode-option{display:flex;align-items:center}
+    .brand{gap:10px;font-size:20px;font-weight:670;letter-spacing:-.85px}
+    .brand-mark{filter:drop-shadow(0 2px 3px #0068ff18)}
+    .switch{gap:2px;padding:4px;border-radius:24px;background:#e9e9ed;border:1px solid #00000004}
+    .switch a{justify-content:center;gap:7px;color:#57575f;text-decoration:none;border-radius:21px;font-weight:510;font-size:14px;padding:7px 18px;min-width:100px}
+    .switch svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+    .switch a[aria-current]{color:var(--ink);font-weight:620;background:#fff;box-shadow:0 1px 4px #0000001c,0 0 0 .5px #00000005}
+    .switch a:hover{color:var(--accent)}
+    .account{justify-self:end;gap:21px}
+    .health{gap:8px;color:var(--muted);font-size:12px}
+    .health-dot{width:7px;height:7px;border-radius:50%;background:#ff9500}
+    .ready .health-dot{background:#34c759}
+    .milvus-menu{display:flex;align-items:center;gap:6px;color:#46464e;font-size:13px;font-weight:550;border:1px solid #00000012;border-radius:20px;padding:7px 11px;background:white}
+    .milvus-menu:hover{background:var(--accent-soft);color:var(--accent-dark)}
+    .milvus-menu .icon{width:16px;height:16px;color:var(--accent)}
+    .milvus-menu[data-state="stopped"] .icon{color:var(--muted)}
+    .milvus-menu[data-state="stopped"] .icon path{stroke-dasharray:2 2}
+    .milvus-row{display:flex;align-items:center;gap:9px;font-size:14px;font-weight:550}
+    .milvus-row .health-dot{width:9px;height:9px;background:#a1a1aa}
+    .milvus-row[data-state="running"] .health-dot{background:#30b968}
+    .milvus-row[data-state="starting"] .health-dot,.milvus-row[data-state="stopping"] .health-dot{background:#ff9500}
+    #milvusAction{width:100%;display:flex;align-items:center;justify-content:center;gap:7px;padding:11px;border-radius:13px;font-weight:560;font-size:14px;color:white;background:var(--accent)}
+    #milvusAction[data-action="stop"]{background:#fce8e7;color:#b52920}
+    #milvusAction:hover:not(:disabled){filter:brightness(.96)}
+    #milvusAction .icon{width:17px;height:17px}
+    #milvusError{color:#b52920}
+    @media(max-width:700px){.milvus-menu{padding:6px 9px;font-size:12px;gap:4px}.milvus-menu .icon{display:none}}
+    .round{border-radius:50%;width:35px;height:35px;display:grid;place-items:center;background:#00000009}
+    .round:hover,.quiet:hover,.suggestion:hover{background:#0000000e}
+    .shell{background:#fff}
+    .work{height:calc(100dvh - 71px);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+    .work:has(.welcome){background:radial-gradient(ellipse 560px 300px at 50% 35%,#edf5ff99,transparent),linear-gradient(180deg,#fbfbfd 0%,white 85%);overflow:auto}
+    .work-head{padding:17px 4%;justify-content:space-between;flex:none;max-width:1470px;width:100%;margin:0 auto}
+    .quiet{gap:7px;padding:8px 13px;border-radius:20px;font-size:14px;font-weight:520;color:#414148}
+    .quiet .icon{color:#50515a}
+    .messages{flex:1;overflow-y:auto;padding:18px max(5vw,calc((100vw - 800px)/2));scroll-behavior:smooth}
+    .messages:has(.welcome){flex:none;padding:0 16px;overflow:visible;margin:auto 0 30px}
+    .welcome{text-align:center;isolation:isolate}
+    .art{width:clamp(126px,20vh,198px);height:auto;display:block;margin:0 auto 10px;filter:drop-shadow(0 15px 20px #5f7ef126)}
+    .welcome h1{font-size:clamp(30px,3.8vw,48px);line-height:1.23;letter-spacing:-.045em;margin:0;font-weight:680}
+    .welcome p{color:var(--muted);font-size:16px;margin:12px 0 0}
+    .composer-wrap{width:min(92%,780px);margin:0 auto;flex:none;padding:12px 0 22px}
+    .work:has(.welcome) .composer-wrap{margin-bottom:auto;padding-top:0;padding-bottom:clamp(40px,11vh,120px)}
+    .composer{background:white;border:1px solid #17172819;border-radius:27px;padding:16px 17px 13px;box-shadow:0 8px 32px #252c570a,0 2px 7px #00000006;transition:box-shadow .2s}
+    .composer:focus-within{box-shadow:0 10px 35px #005fbc10,0 0 0 3px #0071e314;border-color:#0071e345}
+    textarea{display:block;resize:none;width:100%;padding:3px 5px;line-height:1.5;min-height:42px;max-height:150px;border:0;background:none;font-size:17px;outline:none!important}
+    .work:has(.welcome) textarea{min-height:62px}
+    textarea::placeholder{color:#919197}
+    .tools{gap:10px}
+    .agent-label{position:relative;gap:8px;background:#f3f4f6;border-radius:24px;padding:7px 12px;font-size:13px;font-weight:550}
+    .agent-label .icon{width:16px;height:16px;color:#0071e3}
+    .agent-label .icon:last-of-type{width:13px;color:#686870}
+    .agent-label select{position:absolute;inset:0;opacity:0;width:100%}
+    .agent-label:focus-within{outline:3px solid #0071e34d}
+    .agent-label:has(:disabled){opacity:.6}
+    .tools .agent-label{min-width:0}
+    .kb-picker{max-width:42%}
+    #kbName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .composer.linked .kb-picker{color:var(--accent-dark);background:var(--accent-soft)}
+    .composer.linked .kb-picker .icon{color:inherit}
+    .kb-scope{font-size:13px;white-space:nowrap;color:var(--accent-dark);font-weight:550}
+    .kb-note{margin:10px 4px 0;padding-top:9px;border-top:1px solid #0000000e;font-size:12px;color:var(--muted)}
+    .kb-note a,.kb-sources a{color:var(--accent-dark);text-decoration:none}
+    .kb-note a:hover,.kb-sources a:hover{text-decoration:underline}
+    .kb-warning{margin-top:12px;padding:8px 12px;background:#fff8e9;color:#835217;border-radius:10px;font-size:13px;overflow-wrap:anywhere}
+    .kb-sources{margin-top:14px;border:1px solid #e8eaf0;border-radius:14px;background:#fafbfd;padding:0 13px;font-size:13px}
+    .kb-sources details+details{border-top:1px solid #e8eaf0}
+    .kb-sources summary{display:flex;align-items:center;gap:8px;padding:10px 0;cursor:pointer;list-style:none}
+    .kb-sources summary::-webkit-details-marker{display:none}
+    .kb-sources summary::after{content:"";margin:0 3px;width:6px;height:6px;flex:none;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+    .kb-sources details[open] summary::after{transform:rotate(45deg)}
+    .kb-sources summary span{flex:1;min-width:0;overflow-wrap:anywhere;font-weight:550}
+    .kb-sources small{color:var(--muted);font-size:12px}
+    .kb-sources summary:hover,.kb-sources b{color:var(--accent-dark)}
+    .kb-sources article{padding:0 0 12px 1.7em;overflow-wrap:anywhere}
+    .kb-sources p{line-height:1.7;margin:6px 0 8px;white-space:pre-wrap;max-height:38vh;overflow:auto}
+    .kb-ref{display:inline-block;font-size:.8em;line-height:1.45;padding:0 5px;border-radius:5px;margin:0 2px;color:var(--accent-dark);background:var(--accent-soft)}
+    .kb-ref:hover{color:white;background:var(--accent)}
+    .tools .quiet{color:var(--muted);font-size:13px;padding:7px 10px}
+    .tools .quiet .icon{width:16px;height:16px}
+    .send,.stop{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:50%;background:var(--accent);color:white;margin-left:auto}
+    .send .icon{height:22px;width:22px;stroke-width:2.3}
+    .send:disabled{background:#cdced4;opacity:1}
+    .stop{display:none;background:#1d1d1f}
+    .stop.visible{display:grid}
+    .stop.visible+.send{display:none}
+    .composer-hint{display:flex;justify-content:space-between;color:var(--muted);font-size:12px;padding:10px 13px 0}
+    .work:has(.welcome) .composer-hint,.work:not(:has(.welcome)) .suggestions{display:none}
+    .suggestions{margin:20px auto 0;gap:10px;justify-content:center;flex-wrap:wrap}
+    .suggestion{gap:7px;color:#44444b;background:#f5f5f7;border:1px solid #00000004;border-radius:24px;font-size:13px;padding:10px 16px}
+    .suggestion .icon{width:17px;height:17px;color:#0066cc}
+    .suggestion:nth-child(2) .icon{color:#8953cf}
+    .suggestion:nth-child(3) .icon{color:#00896d}
+    .panel{padding:22px;width:min(400px,92vw);border-radius:24px;border:1px solid #ffffffaf;color:var(--ink);background:#fcfcfef5;box-shadow:0 30px 100px #030f3230}
+    .panel::backdrop,.agent-dialog::backdrop{background:#12172c30;backdrop-filter:blur(7px)}
+    .panel-title{justify-content:space-between;font-weight:650;font-size:20px;margin-bottom:18px;letter-spacing:-.6px}
+    .panel-title .round{height:29px;width:29px;font-size:20px;color:var(--muted)}
+    .panel p,.session{color:var(--muted);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
+    .panel select{min-width:0;background:white;border:1px solid var(--line);border-radius:12px;padding:11px 13px;flex:1;font-size:14px}
+    .user-row{gap:12px}
+    .user-add,.view-agent-config{color:var(--accent);font-weight:510;font-size:14px}
+    .conversation-list{max-height:60dvh;overflow:auto}
+    .conversation-item{display:flex;align-items:center;border-bottom:1px solid #0000000b;gap:5px}
+    .conversation-open{flex:1;min-width:0;white-space:nowrap;text-align:left;text-overflow:ellipsis;overflow:hidden;border-radius:10px;padding:12px 8px;font-size:14px}
+    .conversation-open.active,.conversation-open:hover,.mode-option.active{background:var(--accent-soft);color:var(--accent-dark)}
+    .conversation-action{color:var(--muted);font-size:19px;padding:8px}
+    .conversation-action:hover{color:var(--accent)}
+    .empty-conversations{text-align:center;padding:50px 0;color:var(--muted)}
+    .mode-list{display:grid;gap:6px;margin-bottom:18px}
+    .mode-option{padding:12px;border-radius:14px;cursor:pointer;gap:10px}
+    .mode-title,.mode-desc{display:block}
+    .mode-title{font-weight:600;font-size:15px}
+    .mode-desc{font-size:13px;color:var(--muted);margin-top:3px}
+    .session{font-size:11px;margin-top:12px}
+    .message-row{display:flex;gap:14px;margin:0 0 28px}
+    .message-row.user{justify-content:flex-end}
+    .avatar{display:grid;place-items:center;border-radius:50%;width:30px;height:30px;flex:none;background:var(--accent);font-size:15px;font-weight:690;color:white}
+    .user .avatar,.user .message-meta{display:none}
+    .message-content{min-width:0}
+    .assistant .message-content{flex:1}
+    .message-meta:empty,.bubble:empty{display:none}
+    .assistant .message-meta{font-size:12px;color:#74747d;margin:10px 0 0}
+    .retry-search{display:block;margin:10px 0;border-radius:14px;background:#eef5ff;color:#06c;padding:8px 14px;font-size:14px}
+    .bubble{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
+    .user .message-content{max-width:85%}
+    .user .bubble{padding:10px 17px;background:#f2f2f7;border-radius:19px}
+    .bubble.markdown{white-space:normal}
+    .agent-dialog { width: min(720px, calc(100vw - 28px)); max-height: min(82vh, 760px); padding: 0; border: 1px solid var(--line); border-radius: 18px; color: var(--ink); box-shadow: 0 24px 80px #18282935; }
+    .agent-dialog::backdrop { background: #18282980; backdrop-filter: blur(3px); }
     .agent-dialog-inner { display: flex; flex-direction: column; max-height: min(82vh, 760px); }
     .agent-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 22px 15px; border-bottom: 1px solid var(--line); }
     .agent-dialog-title { margin: 0; font-size: 17px; }
-    .agent-dialog-subtitle { margin-top: 5px; color: var(--muted); font-size: 11px; }
-    .agent-dialog-close { flex: 0 0 32px; height: 32px; border: 1px solid var(--line); border-radius: 9px; color: #59657a; background: white; }
+    .agent-dialog-subtitle { margin-top: 5px; color: var(--muted); font-size: 12px; }
+    .agent-dialog-close { flex: 0 0 32px; height: 32px; border: 1px solid var(--line); border-radius: 9px; color: #435953; background: white; }
     .agent-dialog-body { overflow: auto; padding: 17px 22px 22px; }
     .definition-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; }
     .definition-field { min-width: 0; padding: 11px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd; }
-    .definition-label { color: var(--muted); font-size: 10px; }
+    .definition-label { color: var(--muted); font-size: 11px; }
     .definition-value { margin-top: 5px; overflow-wrap: anywhere; font-size: 12px; font-weight: 650; }
     .definition-section { margin-top: 17px; }
     .definition-section h3 { margin: 0 0 8px; font-size: 12px; }
-    .definition-prompt { max-height: 230px; overflow: auto; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd; color: #455167; font: 11px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .definition-prompt { flex:1; align-content:start; min-height:90px; overflow:auto; margin: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #fbfbfd; color: #455167; font: 11px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
     .definition-chips { display: flex; flex-wrap: wrap; gap: 6px; }
     .definition-chip { max-width: 100%; padding: 5px 8px; border: 1px solid #e2e4ec; border-radius: 999px; background: #f8f8fb; color: #525e73; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
-    .definition-empty { color: #929bad; font-size: 11px; }
-    .side-note { margin-top: auto; padding: 13px 12px; color: var(--muted); background: white; border: 1px solid var(--line); border-radius: 11px; font-size: 11px; line-height: 1.65; }
-    .side-note strong { color: #4e596d; }
-    .work { min-width: 0; display: flex; flex-direction: column; }
-    .work-head { min-height: 66px; padding: 14px 21px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-    .work-title { font-size: 14px; font-weight: 700; }
-    .work-caption { color: var(--muted); font-size: 11px; margin-top: 4px; }
-    .session { color: var(--muted); font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
-    .messages { flex: 1; overflow: auto; padding: 26px clamp(18px, 5vw, 62px); scroll-behavior: smooth; }
-    .welcome { max-width: 530px; margin: 8vh auto 0; text-align: center; }
-    .welcome-icon { margin: 0 auto 16px; width: 57px; height: 57px; display: grid; place-items: center; background: var(--accent-soft); border-radius: 19px; color: var(--accent); font-size: 26px; }
-    .welcome h1 { margin: 0; font-size: clamp(23px, 3vw, 30px); letter-spacing: -.04em; }
-    .welcome p { color: var(--muted); font-size: 13px; line-height: 1.7; margin: 10px auto 21px; }
-    .suggestions { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
-    .suggestion { border: 1px solid var(--line); background: #fff; color: #59657a; padding: 8px 11px; border-radius: 999px; font-size: 11px; }
-    .suggestion:hover { border-color: #c9c4fb; color: var(--accent-dark); }
-    .message-row { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 21px; }
-    .message-row.user { flex-direction: row-reverse; }
-    .avatar { flex: 0 0 29px; width: 29px; height: 29px; border-radius: 10px; display: grid; place-items: center; color: white; font-size: 12px; font-weight: 700; background: linear-gradient(145deg, #8277fa, #5145d0); }
-    .user .avatar { color: #586174; background: #edf0f5; }
-    .message-content { min-width: 0; max-width: min(78%, 650px); }
-    .bubble { white-space: pre-wrap; overflow-wrap: anywhere; padding: 11px 14px; line-height: 1.65; font-size: 13px; border: 1px solid var(--line); background: #fbfbfd; border-radius: 4px 14px 14px 14px; }
-    .user .bubble { background: #f0efff; border-color: #e6e3ff; border-radius: 14px 4px 14px 14px; }
-    .bubble.markdown { white-space: normal; }
+    .definition-empty { color: #63796e; font-size: 12px; }
     .markdown > :first-child { margin-top: 0; }
     .markdown > :last-child { margin-bottom: 0; }
     .markdown p { margin: 0 0 10px; }
@@ -116,141 +180,191 @@
     .markdown h4, .markdown h5, .markdown h6 { font-size: 1.05em; }
     .markdown ul, .markdown ol { margin: 4px 0 12px; padding-left: 23px; }
     .markdown li { padding-left: 3px; margin: 3px 0; }
-    .markdown blockquote { margin: 10px 0; padding: 7px 12px; border-left: 3px solid #c9c4fb; color: #58647a; background: #f5f4ff; border-radius: 0 8px 8px 0; }
+    .markdown blockquote { margin: 10px 0; padding: 7px 12px; border-left: 3px solid #a0c7b9; color: #58647a; background: #eff6f2; border-radius: 0 8px 8px 0; }
     .markdown blockquote p:last-child { margin-bottom: 0; }
     .markdown a { color: var(--accent-dark); text-decoration: underline; text-underline-offset: 2px; }
     .markdown code { padding: 2px 5px; border-radius: 5px; background: #eef0f5; color: #39445a; font: .92em ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
     .markdown .code-block { margin: 11px 0; overflow: hidden; border: 1px solid #252d40; border-radius: 9px; background: #161d2d; color: #e8ecf5; }
     .markdown .code-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; color: #aab4c8; background: #20283a; font: 10px ui-monospace, SFMono-Regular, Menlo, monospace; }
-    .markdown .copy-code { padding: 3px 7px; border: 1px solid #46516a; border-radius: 5px; color: #e8ecf5; background: transparent; font-size: 10px; }
+    .markdown .copy-code { padding: 3px 7px; border: 1px solid #46516a; border-radius: 5px; color: #e8ecf5; background: transparent; font-size: 11px; }
     .markdown .copy-code:hover { background: #323d53; }
     .markdown pre { margin: 0; padding: 12px; overflow-x: auto; white-space: pre; }
-    .markdown pre code { padding: 0; color: inherit; background: transparent; font-size: 11px; overflow-wrap: normal; }
+    .markdown pre code { padding: 0; color: inherit; background: transparent; font-size: 12px; overflow-wrap: normal; }
     .markdown table { display: block; max-width: 100%; margin: 10px 0 13px; overflow-x: auto; border-collapse: collapse; font-size: 12px; }
     .markdown th, .markdown td { min-width: 75px; padding: 7px 9px; border: 1px solid #e1e5ee; text-align: left; vertical-align: top; }
     .markdown th { background: #f1f2f7; font-weight: 700; }
     .markdown hr { margin: 14px 0; border: 0; border-top: 1px solid var(--line); }
-    .message-meta { margin: 5px 4px 0; color: #9aa2b1; font-size: 10px; }
-    .event-line { margin: 7px 0 0; padding: 7px 9px; border-left: 2px solid #d8d4ff; color: #737e91; font-size: 10px; line-height: 1.55; background: #faf9ff; border-radius: 0 7px 7px 0; overflow-wrap: anywhere; }
+    .message-meta { margin: 5px 4px 0; color: #657972; font-size: 11px; }
+    .event-line { margin: 7px 0 0; padding: 7px 9px; border-left: 2px solid #d8d4ff; color: #737e91; font-size: 11px; line-height: 1.55; background: #faf9ff; border-radius: 0 7px 7px 0; overflow-wrap: anywhere; }
     .approval-card { margin-top: 12px; padding: 13px; border: 1px solid #f0d39b; border-radius: 11px; background: #fffaf0; color: #594521; }
     .approval-title { font-size: 12px; font-weight: 750; }
-    .approval-detail { margin: 7px 0 10px; color: #75613e; font-size: 11px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .approval-detail { margin: 7px 0 10px; color: #75613e; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
     .approval-actions { display: flex; gap: 8px; }
-    .approval-actions button { padding: 7px 10px; border-radius: 8px; border: 1px solid #e8d9bb; background: white; color: #594521; font-size: 11px; font-weight: 700; }
+    .approval-actions button { padding: 7px 10px; border-radius: 8px; border: 1px solid #e8d9bb; background: white; color: #594521; font-size: 12px; font-weight: 700; }
     .approval-actions .approve { border-color: #16976d; background: #16976d; color: white; }
     .approval-actions button:disabled { opacity: .5; cursor: wait; }
-    .composer-wrap { padding: 14px clamp(15px, 4vw, 45px) 17px; border-top: 1px solid var(--line); background: #fff; }
-    .composer { display: flex; gap: 10px; align-items: flex-end; padding: 8px; border: 1px solid #dfe3ec; border-radius: 15px; box-shadow: 0 4px 16px #19223a0a; }
-    .composer:focus-within { border-color: #aaa4f4; box-shadow: 0 0 0 3px #6558e812; }
-    textarea { flex: 1; min-height: 43px; max-height: 150px; resize: none; border: 0; outline: 0; padding: 10px 9px; color: var(--ink); background: transparent; font-size: 13px; line-height: 1.5; }
-    textarea::placeholder { color: #a1a9b6; }
-    .send, .stop { border: 0; border-radius: 10px; padding: 10px 14px; min-height: 39px; font-size: 12px; font-weight: 700; }
-    .send { background: var(--accent); color: white; }
-    .send:hover { background: var(--accent-dark); }
-    .send:disabled { opacity: .45; cursor: not-allowed; }
-    .stop { display: none; background: #fff1f0; color: #c34b42; border: 1px solid #f7d6d2; }
-    .stop.visible { display: inline-block; }
-    .composer-hint { display: flex; justify-content: space-between; gap: 8px; color: #9aa2b1; font-size: 10px; margin: 8px 4px 0; }
     .toast { position: fixed; z-index: 2; left: 50%; bottom: 25px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none; padding: 10px 15px; border-radius: 10px; color: white; background: #20283a; font-size: 12px; transition: .2s; box-shadow: var(--shadow); }
     .toast.show { transform: translate(-50%, 0); opacity: 1; }
-    @media (max-width: 720px) {
-      .shell { padding: 12px 10px max(10px, env(safe-area-inset-bottom)); }
-      .topbar { margin: 1px 3px 12px; }
-      .layout { min-height: calc(100vh - 75px); min-height: calc(100dvh - 75px); grid-template-columns: 1fr; border-radius: 16px; }
-      .side { padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(130px, 1fr); gap: 8px 10px; align-items: center; }
-      .side-label, .side-note { display: none; }
-      .new-chat { width: auto; white-space: nowrap; padding: 9px 10px; font-size: 11px; }
-      .user-row { margin: 0; }
-      .conversation-list { grid-column: 1 / -1; grid-row: 3; display: flex; max-height: 78px; overflow-x: auto; overflow-y: hidden; margin: 0; }
-      .conversation-item { flex: 0 0 auto; max-width: 210px; }
-      .conversation-open { max-width: 150px; }
-      .mode-list { grid-column: 1 / -1; grid-row: 2; display: flex; margin: 0; gap: 5px; overflow-x: auto; }
-      .mode-option { flex: 1; min-width: max-content; padding: 7px 8px; gap: 6px; }
-      .mode-desc { display: none; }
-      .mode-title { font-size: 10px; }
-      .agent-select { padding: 9px; font-size: 11px; }
-      .definition-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .agent-dialog-head { padding: 16px 16px 13px; }
-      .agent-dialog-body { padding: 14px 16px 18px; }
-      .field-label { display: none; }
-      .work { min-height: 0; }
-      .work-head { min-height: 55px; padding: 10px 13px; }
-      .work-title { font-size: 12px; }
-      .work-caption { font-size: 10px; }
-      .session { max-width: 115px; font-size: 9px; }
-      .messages { padding: 18px 13px; }
-      .welcome { margin: 6vh auto 0; }
-      .welcome p { font-size: 12px; }
-      .message-content { max-width: 86%; }
-      .bubble { font-size: 12px; }
-      .composer-wrap { padding: 10px 10px 12px; }
-      .composer { gap: 6px; padding: 6px; }
-      textarea { font-size: 16px; }
-      .send, .stop { padding: 9px 11px; }
-      .composer-hint { font-size: 9px; }
+
+    .toast{z-index:12}
+    @media(max-width:936px){
+      .switch a{min-width:85px;padding-inline:12px}
+      .account:has(.milvus-menu:not([hidden])) .health{display:none}
     }
+    @media(max-width:700px){
+      .topbar{height:61px;padding:0 16px}
+      .brand{font-size:0;gap:0}
+      .brand-mark{width:29px}
+      .account{gap:9px}
+      .account .round{width:31px;height:31px}
+      #healthText,.switch svg,.composer-hint span+span{display:none}
+      .switch{padding:3px}
+      .switch a{min-width:0;padding:6px 10px;font-size:13px;white-space:nowrap}
+      .work{height:calc(100dvh - 62px)}
+      .work-head{padding:10px}
+      .welcome p{font-size:14px}
+      .messages:has(.welcome){margin-bottom:24px}
+      .work:has(.welcome) .composer-wrap{padding-bottom:36px}
+      .art{width:130px}
+      .suggestions{gap:7px;margin-top:15px}
+      .suggestion{font-size:12px;gap:5px;padding:8px 11px}
+      .suggestion .icon{height:15px;width:15px}
+      .tools{gap:4px}
+      .agent-label{max-width:47%}
+      #agentName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .tools .quiet{font-size:12px;padding:6px;gap:5px}
+      .composer-wrap{padding-bottom:max(12px,env(safe-area-inset-bottom))}
+      .composer{padding:12px}
+      .messages{padding:10px 4%}
+      .avatar{display:none}
+      .definition-grid{grid-template-columns:1fr}
+    }
+    @media(max-width:530px){
+      .topbar{grid-template-columns:auto 1fr auto;gap:6px;padding-inline:10px}
+      .switch{justify-self:center}
+      .tools .agent-label{padding:7px 9px;gap:5px;font-size:12px}
+      .tools .quiet #modeTitle{display:none}
+      .tools .quiet .icon{width:19px}
+      .tools .kb-picker{max-width:40%}
+      .kb-scope{font-size:12px}
+    }
+    @media(max-width:370px){
+      .brand-mark{width:23px}
+      .account{gap:5px}
+      .milvus-menu{padding-inline:6px}
+      .switch a{padding-inline:7px;font-size:12px}
+      .tools .kb-picker .icon:first-child{display:none}
+    }
+    @media(max-height:640px){.art{width:90px}.welcome p{display:none}.work:has(.welcome) .composer-wrap{padding-bottom:18px}}
   </style>
 </head>
 <body>
-  <div class="shell">
-    <header class="topbar">
-      <div class="brand">
-        <div class="brand-mark">✦</div>
-        <div><div class="brand-name">Mercury Agent</div><div class="brand-sub">学习型 Agent 对话工作台</div></div>
-      </div>
-      <div class="health" id="health"><span class="health-dot"></span><span id="healthText">连接服务中</span></div>
-    </header>
-
+  <header class="masthead">
+    <div class="topbar">
+      <div class="brand"><svg class="brand-mark" width="33" height="33" viewBox="0 0 40 40"><defs><linearGradient id="ice" x1="0" y1="1" x2=".87" y2="0"><stop stop-color="#2153e8"/><stop offset=".6" stop-color="#479bff"/><stop offset="1" stop-color="#76d9ff"/></linearGradient></defs><rect width="40" height="40" fill="url(#ice)" rx="12"/><path d="M9 28V13q0-4 3-1l8 11 8-11q3-3 3 1v15" stroke="white" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Mercury</div>
+      <nav class="switch" aria-label="工作区">
+        <a href="/" id="chatLink"><svg viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 012 2v10a2 2 0 01-2 2H9l-5 3V6a2 2 0 012-2Z"/><path d="M8 9h9M8 13h5"/></svg>对话</a>
+        <a href="/frontier" id="readerLink"><svg viewBox="0 0 24 24"><path d="M3 5q4-2 9 1 5-3 9-1v14q-4-2-9 1-5-3-9-1ZM12 6v14"/></svg>前沿手记</a>
+        <a href="/knowledge" id="knowledgeLink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.2"/><path d="M3 8h5M11 4v16M14 5l4-1 4 15-4 1zM17 16l4-1"/></svg>知识库</a>
+      </nav>
+      <div class="account"><div class="health" id="health"><span class="health-dot"></span><span id="healthText">连接服务中</span></div>
+        <button class="milvus-menu" id="milvusMenu" data-open="milvusDialog" aria-haspopup="dialog" hidden>
+          <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>
+          Milvus<svg width="11" height="7" viewBox="0 0 12 8" aria-hidden="true"><path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
+        </button>
+        <button class="round" aria-label="本地用户" data-open="accountDialog"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-1a8 6 0 0 1 16 0v1"/></svg></button></div>
+    </div>
+  </header>
+  <div id="frontierHost" hidden></div>
+  <div class="shell" id="chatHost">
     <main class="layout">
-      <aside class="side">
-        <div class="side-label">Conversation</div>
-        <button class="new-chat" id="newChat">＋ 新建对话</button>
-        <div class="user-row">
-          <select class="user-select" id="userSelect" aria-label="当前用户"><option value="local-user">本地学习用户</option></select>
-          <button class="user-add" id="addUser" type="button" title="创建本地用户">＋用户</button>
-        </div>
-        <div class="conversation-list" id="conversationList" aria-label="历史会话"><div class="empty-conversations">正在读取会话…</div></div>
-        <div class="mode-list" role="radiogroup" aria-label="调用模式">
-          <label class="mode-option active"><input type="radio" name="mode" value="stream" checked><span><span class="mode-title">Agent 流式</span><span class="mode-desc">实时事件，可停止和审批</span></span></label>
-          <label class="mode-option"><input type="radio" name="mode" value="agent"><span><span class="mode-title">Agent 普通</span><span class="mode-desc">等待完整回答</span></span></label>
-          <label class="mode-option"><input type="radio" name="mode" value="llm"><span><span class="mode-title">LangChain 单轮</span><span class="mode-desc">每条消息独立调用</span></span></label>
-        </div>
-        <div>
-          <div class="field-label">选择 Agent</div>
-          <select class="agent-select" id="agentSelect" aria-label="选择 Agent"><option>加载中…</option></select>
-          <div class="config-actions"><button class="view-agent-config" id="viewAgentConfig" type="button" disabled>查看 Agent 声明 ↗</button></div>
-        </div>
-        <div class="side-note"><strong>会话提示</strong><br>Agent 模式会延续同一 thread 的上下文。LangChain 单轮模式不保存历史；页面只显示本次打开期间的消息。</div>
-      </aside>
-
       <section class="work">
         <div class="work-head">
-          <div><div class="work-title" id="modeTitle">Agent 流式对话</div><div class="work-caption" id="modeCaption">边生成边接收消息和工具事件</div></div>
-          <div class="session" id="sessionLabel">新会话</div>
+          <button data-open="historyDialog" class="quiet"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2"/></svg>历史对话</button>
+          <button id="newChat" class="quiet"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7M10 14l1-4 8-8 3 3-8 8Z"/></svg>新建对话</button>
         </div>
         <div class="messages" id="messages" aria-live="polite">
           <div class="welcome" id="welcome">
-            <div class="welcome-icon">✦</div>
-            <h1>今天想一起探索什么？</h1>
-            <p>选择一个调用模式，输入问题开始对话。你可以观察 Agent 如何调用工具；修改本地文件前，Agent 会先请求你的批准。</p>
-            <div class="suggestions">
-              <button class="suggestion">解释一下 Skill 和 Tool 的区别</button>
-              <button class="suggestion">用简单例子讲 Python 生成器</button>
-              <button class="suggestion">帮我整理一个学习计划</button>
-            </div>
+<svg aria-hidden="true" class="art" viewBox="0 0 200 182" fill="none">
+  <defs>
+    <radialGradient id="sky" cx=".32" cy=".19" r=".82">
+      <stop stop-color="#fff"/><stop offset=".2" stop-color="#a6f5ff"/><stop offset=".49" stop-color="#45bfff"/><stop offset=".7" stop-color="#1764ff"/><stop offset=".89" stop-color="#865afb"/><stop offset="1" stop-color="#f1ddff"/>
+    </radialGradient>
+    <linearGradient id="silk" x2=".87" y2=".65"><stop stop-color="#effbff"/><stop offset=".23" stop-color="#90c6ff"/><stop offset=".46" stop-color="#3381fa"/><stop offset=".7" stop-color="#c5faff"/><stop offset="1" stop-color="#848aff"/></linearGradient>
+    <linearGradient id="rim" x2="1" y2=".35"><stop stop-color="#bfc6ff"/><stop offset=".32" stop-color="#6583f6"/><stop offset=".62" stop-color="white"/><stop offset=".9" stop-color="#77cdff"/></linearGradient>
+    <clipPath id="orb"><circle r="62" cx="100" cy="90"/></clipPath>
+  </defs>
+  <g transform="rotate(-29 100 90)">
+    <ellipse cx="100" cy="90" rx="92" ry="29" stroke="url(#rim)" stroke-width="6"/>
+    <circle r="62" cx="100" cy="90" fill="url(#sky)"/>
+    <g clip-path="url(#orb)">
+      <path d="M32 60C68 26 79 108 122 73S191 85 164 130Q103 171 47 135Z" fill="url(#silk)" opacity=".85"/>
+      <path d="M22 79C57 146 101 32 173 89C131 68 136 151 83 151Q40 149 22 79" fill="url(#sky)" opacity=".83"/>
+      <path d="M30 95C72 166 110 34 170 88C136 87 114 131 81 142Q36 137 30 95" fill="url(#silk)"/>
+      <path d="M38 83C77 125 100 35 166 86" stroke="white" opacity=".63" stroke-width="1.3"/>
+      <ellipse cx="88" cy="45" rx="29" ry="11" fill="white" opacity=".43" transform="rotate(-14 88 45)"/>
+      <circle r="61" cx="100" cy="90" stroke="#fff" stroke-width="2" opacity=".42"/>
+    </g>
+    <path d="M8 90a92 29 0 0 0 184 0" stroke="url(#rim)" stroke-width="6" stroke-linecap="round"/>
+    <path d="M8 88a92 29 0 0 0 184 0" stroke="white" stroke-width="1.2"/>
+  </g>
+  <circle cx="159" cy="32" r="7.5" fill="url(#sky)"/><circle cx="39" cy="140" r="4.5" fill="url(#sky)"/>
+</svg>
+            <h1>今天想探索什么？</h1>
+            <p>从一个问题开始，或把前沿手记里的方法带来试试。</p>
           </div>
         </div>
         <div class="composer-wrap">
           <form class="composer" id="composer">
-            <textarea id="messageInput" rows="1" placeholder="给 Mercury Agent 发消息…" aria-label="消息内容"></textarea>
-            <button class="stop" id="stopButton" type="button">停止</button>
-            <button class="send" id="sendButton" type="submit">发送 ↗</button>
+            <textarea id="messageInput" rows="1" placeholder="给 Mercury 发消息" aria-label="消息内容"></textarea>
+            <div class="tools">
+              <label class="agent-label"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z"/></svg><span id="agentName">学习助手</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>          <select class="agent-select" id="agentSelect" aria-label="选择 Agent"><option>加载中…</option></select>
+</label>
+              <button class="quiet" data-open="modeDialog" type="button" aria-label="对话设置"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg><span id="modeTitle">流式对话</span></button>
+              <label class="agent-label kb-picker">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.2"/><path d="M3 8h5M11 4v16M14 5l4-1 4 15-4 1zM17 16l4-1"/></svg>
+                <span id="kbName">知识库</span>
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+                <select id="kbSelect" aria-label="关联知识库" disabled><option value="">不关联知识库</option></select>
+              </label>
+              <span id="kbScope" class="kb-scope" hidden>仅根据资料回答</span>
+              <button class="stop" id="stopButton" type="button" aria-label="停止"><svg width="14" height="14"><rect fill="white" width="14" height="14" rx="3"/></svg></button>
+              <button class="send" id="sendButton" type="submit" aria-label="发送消息"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
+            </div>
+            <div class="kb-note" id="kbNote" hidden><span id="kbPrivacy"></span> <a id="kbManage" href="/knowledge">查看资料 ↗</a></div>
           </form>
-          <div class="composer-hint"><span id="hintText">Enter 发送 · Shift + Enter 换行</span><span>本地学习环境 · 结果由模型生成</span></div>
+          <div class="suggestions">
+            <button class="suggestion"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5v14h4M15 5h4v14h-4M13 8l-2 8"/></svg><span>理解一段代码</span></button>
+            <button class="suggestion"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 3h10l4 4v14H5ZM9 11h6m-6 4h4"/></svg><span>评审技术方案</span></button>
+            <button class="suggestion"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M6 3v6m12-6v6M4 6v15h16V6M8 14l3 3 5-5"/></svg><span>制定学习计划</span></button>
+          </div>
+          <div class="composer-hint"><span id="hintText">Enter 发送 · Shift + Enter 换行</span><span>重要信息请核实</span></div>
         </div>
       </section>
     </main>
   </div>
+<dialog class="panel" id="historyDialog" aria-label="历史对话"><div class="panel-title">历史对话<button class="round close" aria-label="关闭">×</button></div>        <div class="conversation-list" id="conversationList" aria-label="历史会话"><div class="empty-conversations">正在读取会话…</div></div>
+</dialog><dialog class="panel" id="accountDialog" aria-label="本地用户"><div class="panel-title">本地用户<button class="round close" aria-label="关闭">×</button></div>        <div class="user-row">
+          <select class="user-select" id="userSelect" aria-label="当前用户"><option value="local-user">本地学习用户</option></select>
+          <button class="user-add" id="addUser" type="button" title="创建本地用户">＋用户</button>
+        </div>
+<p>切换用户会同时切换对话历史、查新记录和收藏。</p></dialog><dialog class="panel" id="modeDialog" aria-label="对话设置"><div class="panel-title">对话设置<button class="round close" aria-label="关闭">×</button></div>        <div class="mode-list" role="radiogroup" aria-label="调用模式">
+          <label class="mode-option active"><input type="radio" name="mode" value="stream" checked><span><span class="mode-title">Agent 流式</span><span class="mode-desc">实时事件，可停止和审批</span></span></label>
+          <label class="mode-option"><input type="radio" name="mode" value="agent"><span><span class="mode-title">Agent 普通</span><span class="mode-desc">等待完整回答</span></span></label>
+          <label class="mode-option"><input type="radio" name="mode" value="llm"><span><span class="mode-title">LangChain 单轮</span><span class="mode-desc">每条消息独立调用</span></span></label>
+        </div>
+          <div class="config-actions"><button class="view-agent-config" id="viewAgentConfig" type="button" disabled>查看 Agent 声明 ↗</button></div>
+<p id="modeCaption">边生成边接收消息和工具事件</p><div class="session" id="sessionLabel">新会话</div></dialog>
+  <dialog class="panel" id="milvusDialog" aria-labelledby="milvusTitle">
+    <div class="panel-title"><span id="milvusTitle">本机 Milvus</span><button class="round close" aria-label="关闭">×</button></div>
+    <div class="milvus-row" id="milvusRow" role="status"><span class="health-dot"></span><span id="milvusState"></span></div>
+    <p id="milvusInfo"></p>
+    <p id="milvusError" role="alert" hidden></p>
+    <button type="button" id="milvusAction" disabled>
+      <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2v10M6 5.5a9 9 0 1 0 12 0"/></svg>
+      <span id="milvusLabel"></span>
+    </button>
+  </dialog>
   <dialog class="agent-dialog" id="agentDefinitionDialog" aria-labelledby="agentDefinitionTitle">
     <div class="agent-dialog-inner">
       <header class="agent-dialog-head">
@@ -263,16 +377,92 @@
   <div class="toast" id="toast" role="status"></div>
 
   <script>
+    /* MERCURY_ACTIVITY */
     const $ = (selector) => document.querySelector(selector);
     const messagesEl = $("#messages");
     const inputEl = $("#messageInput");
     const agentSelect = $("#agentSelect");
+    const kbSelect = $("#kbSelect");
     const sendButton = $("#sendButton");
     const stopButton = $("#stopButton");
-    const modeTitles = { stream: ["Agent 流式对话", "边生成边接收消息和工具事件"], agent: ["Agent 对话", "多轮上下文会保存在当前 thread"], llm: ["LangChain 单轮调用", "每次请求独立，不会读取之前的消息"] };
-    const state = { mode: "stream", agent: "learning-agent", agentDefinitions: {}, userId: "local-user", threadId: null, runId: null, busy: false, pendingApproval: null, isComposing: false };
+    const modeTitles = { stream: ["流式对话", "边生成边接收消息和工具事件"], agent: ["普通对话", "沿用当前对话的上下文"], llm: ["单轮对话", "每次请求独立，不会读取之前的消息"] };
+    const state = { mode: "stream", agent: "learning-agent", agentDefinitions: {}, userId: "local-user", threadId: null, runId: null, busy: false, pendingApproval: null, isComposing: false, kbId: "" };
+    const agentLabels = {"learning-agent":"学习助手","writing-coach":"写作教练","python-coach":"Python 教练","web-search-agent":"前沿查新"};
+    const suggestions = [
+      ["理解一段代码","请用一个输入输出示例解释下面这段代码，标出关键分支和可能的边界情况。\n"],
+      ["评审技术方案","请审阅以下技术方案，按风险排序，列出遗漏的场景、依据和最小修改建议。\n"],
+      ["制定学习计划","请为我制定一周的学习计划，每天包含一个例子和一个能自测的练习。我的学习目标是"]
+    ];
+    function syncAgent(){
+      $("#agentName").textContent = state.mode==="llm"?"基础模型":agentLabels[state.agent]||state.agent;
+      const research=state.agent==="web-search-agent"&&state.mode!=="llm";
+      const topics=state.kbId ? [
+        ["理解核心原理","请根据资料解释这个概念的定义和工作原理，并标出出处。\n"],
+        ["查实现细节","请从资料中找出关键步骤、配置参数和注意事项。\n"],
+        ["比较方案","请结合原文比较以下方案的适用条件和限制。\n"]
+      ] : research?[["最近的新模型","最近 7 天有哪些新模型？"],["实用工具","找一个适合 Python 开发的 Agent 工具。"],["效率方法","查找长任务交接的提效方法，给出实例。"]]:suggestions;
+      document.querySelectorAll(".suggestion").forEach((b,i)=>{
+        b.querySelector("span").textContent=topics[i][0];
+        b.onclick=()=>{inputEl.value=topics[i][1];inputEl.dispatchEvent(new Event("input"));inputEl.focus()};
+      });
+    }
+    for(const button of document.querySelectorAll("[data-open]")){
+      button.onclick=()=>document.getElementById(button.dataset.open).showModal();
+    }
+    for(const panel of document.querySelectorAll("dialog.panel")){
+      panel.querySelector(".close").onclick=()=>panel.close();
+      panel.onclick=e=>{if(e.target===panel){const r=panel.getBoundingClientRect();if(e.clientX<r.left||e.clientY<r.top||e.clientX>r.right||e.clientY>r.bottom)panel.close()}};
+    }
     const welcomeTemplate = $("#welcome").cloneNode(true);
 
+    const chatHost = $("#chatHost");
+    const readerHost = $("#frontierHost");
+    const scrollPositions = {chat:0, reader:0};
+    let workspace;
+    function showWorkspace() {
+      const reader = location.pathname === "/frontier";
+      if (workspace) scrollPositions[workspace] = window.scrollY;
+      workspace = reader ? "reader" : "chat";
+      chatHost.hidden = reader;
+      readerHost.hidden = !reader;
+      for (const link of document.querySelectorAll(".switch a")) {
+        if (link.id === workspace + "Link") link.setAttribute("aria-current","page");
+        else link.removeAttribute("aria-current");
+      }
+      document.title = reader ? "Agent 前沿手记 · Mercury" : "对话 · Mercury";
+      window.scrollTo(0, scrollPositions[workspace]);
+      if (readerHost.shadowRoot && reader) readerHost.dispatchEvent(new Event("mercury-refresh"));
+      if (readerHost.shadowRoot && !reader && !state.busy && !state.pendingApproval && state.userId) {
+        loadConversations().catch(() => {});
+      }
+    }
+    function navigate(path) {
+      if (location.pathname !== path) history.pushState(null, "", path);
+      showWorkspace();
+    }
+    for (const link of [$("#chatLink"), $("#readerLink")]) {
+      link.onclick = event => {
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        navigate(link.pathname);
+      };
+    }
+    window.addEventListener("popstate", showWorkspace);
+    readerHost.addEventListener("mercury-draft", event => {
+      if (state.busy || state.pendingApproval) {
+        toast("请先完成当前对话或审批，再带入提示词。");
+        return;
+      }
+      const draft = inputEl.value;
+      navigate("/");
+      inputEl.value = (draft.trim() ? draft + "\n\n" : "") + event.detail;
+      inputEl.dispatchEvent(new Event("input"));
+      inputEl.focus();
+      toast(draft.trim() ? "已追加到现有草稿，尚未发送" : "已填入当前对话，确认后发送");
+    });
+    function syncReaderUser() {
+      readerHost.dispatchEvent(new CustomEvent("mercury-user", {detail:state.userId}));
+    }
     function toast(message) {
       const box = $("#toast");
       box.textContent = message;
@@ -347,18 +537,180 @@
       parent.append(section);
     }
 
+    const milvusMenu = $("#milvusMenu");
+    const milvusButton = $("#milvusAction");
+    const milvusDialog = $("#milvusDialog");
+    const milvusPath = "/api/v1/local/milvus";
+    let milvusBusy = false;
+    let milvusRequest = 0;
+    function renderMilvus(status) {
+      milvusMenu.hidden = status === "unmanaged";
+      if (milvusMenu.hidden) {
+        milvusDialog.close();
+        return;
+      }
+      const states = {
+        running: ["运行中", "停止后，长期记忆会暂停读写，DBX 会断开连接。你仍可继续聊天，已有记忆会保留。知识库问答会改用关键词检索。", "停止 Milvus", "stop"],
+        stopped: ["已停止", "长期记忆已暂停，数据已保留。知识库仍可用关键词检索。你可以在这里启动 Milvus，也可以等下次启动 mercuryAgent 时自动恢复。", "启动 Milvus", "start"],
+        stopping: ["正在停止…", "正在安全关闭数据库并释放空闲资源。", "正在停止…"],
+        starting: ["正在启动…", "正在连接本机数据库，首次启动可能需要半分钟。", "正在启动…"],
+        unknown: ["暂时无法获取状态", "请确认 mercuryAgent 正在运行。", "重新检查", "refresh"]
+      };
+      const [title, hint, label, action] = states[status] || states.unknown;
+      milvusMenu.title = "本机 Milvus · " + title;
+      milvusMenu.dataset.state = $("#milvusRow").dataset.state = status;
+      $("#milvusState").textContent = title;
+      $("#milvusInfo").textContent = hint;
+      $("#milvusLabel").textContent = label;
+      milvusButton.dataset.action = action || "";
+      milvusButton.disabled = !action;
+    }
+    async function refreshMilvus() {
+      if (milvusBusy) return;
+      const request = ++milvusRequest;
+      try {
+        const response = await fetch(milvusPath, {cache: "no-store"});
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (request === milvusRequest) renderMilvus(result.status);
+      } catch {
+        if (request === milvusRequest && !milvusMenu.hidden) renderMilvus("unknown");
+      }
+    }
+    milvusMenu.onclick = () => {
+      $("#milvusError").hidden = true;
+      milvusDialog.showModal();
+      refreshMilvus();
+    };
+    milvusButton.onclick = async () => {
+      const action = milvusButton.dataset.action;
+      if (!action || milvusBusy) return;
+      const error = $("#milvusError");
+      error.hidden = true;
+      if (action === "refresh") return refreshMilvus();
+      if (action === "stop" && state.busy) {
+        error.textContent = "请等本轮对话完成后再停止 Milvus。";
+        error.hidden = false;
+        return;
+      }
+      milvusBusy = true;
+      ++milvusRequest;
+      renderMilvus(action === "stop" ? "stopping" : "starting");
+      try {
+        const response = await fetch(milvusPath + "/" + action, {
+          method: "POST", headers: {"X-Mercury-Control": "milvus"}
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "操作失败，请稍后重试。");
+        renderMilvus(result.status === "container_stopped" ? "stopped" : result.status);
+        if (!milvusDialog.open) toast(action === "stop" ? "Milvus 已停止" : "Milvus 已启动");
+      } catch (cause) {
+        error.textContent = cause.message || "操作没有完成，请稍后重试。";
+        error.hidden = false;
+        if (!milvusDialog.open) toast(error.textContent);
+      } finally {
+        milvusBusy = false;
+        refreshMilvus();
+      }
+    };
+    window.addEventListener("focus", refreshMilvus);
+
     async function checkHealth() {
+      refreshMilvus();
       const indicator = $("#health");
       try {
         const response = await fetch("/health/ready", { cache: "no-store" });
         const result = await response.json();
         const ready = response.ok && result.status === "ready";
         indicator.classList.toggle("ready", ready);
-        $("#healthText").textContent = ready ? "服务已就绪" : "服务未就绪";
+        $("#healthText").textContent = ready ? "已连接" : "服务未就绪";
       } catch (_) {
         indicator.classList.remove("ready");
         $("#healthText").textContent = "无法连接服务";
       }
+    }
+
+    // 知识库问答单独路由，不复用 Agent 的线程与审批状态。
+    let bases = new Map();
+    let baseRequest = 0;
+    let conversationRequest = 0;
+    let loadingBases = true;
+    let starting = true;
+    const requestedBase = new URLSearchParams(location.search).get("kb");
+    function knowledgeUnavailable() {
+      return Boolean(state.kbId && !bases.has(state.kbId));
+    }
+    function syncKnowledge() {
+      const linked = Boolean(state.kbId);
+      const base = bases.get(state.kbId);
+      const missing = knowledgeUnavailable();
+      const label = base?.name || (missing ? (loadingBases ? "读取资料中" : "知识库不可用") : "知识库");
+      $("#kbName").textContent = label;
+      kbSelect.title = linked ? label + " · 切换或取消关联会新建对话" : "选择知识库并新建资料问答";
+      kbSelect.replaceChildren(new Option(linked ? "不关联知识库 · 返回普通对话" : "不关联知识库", ""));
+      for (const item of bases.values()) kbSelect.add(new Option(item.name, item.id));
+      if (missing) kbSelect.add(new Option(label, state.kbId));
+      kbSelect.add(new Option("管理知识库 ↗", "__manage__"));
+      kbSelect.value = state.kbId;
+      kbSelect.disabled = loadingBases || state.busy || Boolean(state.pendingApproval);
+      agentSelect.closest("label").hidden = linked;
+      $('[data-open="modeDialog"]').hidden = linked;
+      $("#composer").classList.toggle("linked", linked);
+      $("#kbScope").hidden = $("#kbNote").hidden = !linked;
+      $("#kbPrivacy").textContent = missing
+        ? (loadingBases ? "正在读取知识库…" : "无法访问此知识库，请选择其他资料或取消关联。")
+        : (base?.semantic ? "语义检索会把检索词发送至火山方舟。" : "") +
+          "对话模型接收当前及近期问题和候选资料片段，不使用工具或长期记忆。";
+      $("#kbManage").href = base ? "/knowledge?" + new URLSearchParams({kb: base.id}) : "/knowledge";
+      inputEl.placeholder = linked ? "向这份资料提问，回答附原文出处" : "给 Mercury 发消息";
+      updateSendButton();
+    }
+    async function loadBases() {
+      const request = ++baseRequest;
+      const userId = state.userId;
+      loadingBases = true;
+      syncKnowledge();
+      try {
+        const query = new URLSearchParams({user_id: userId});
+        const response = await fetch("/api/v1/knowledge/bases?" + query, {cache: "no-store"});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (request === baseRequest && userId === state.userId) {
+          bases = new Map(data.bases.map(base => [base.id, base]));
+        }
+      } catch (_) {
+        if (request === baseRequest) toast("知识库列表暂时不可用");
+      } finally {
+        if (request === baseRequest) {
+          loadingBases = false;
+          syncKnowledge();
+        }
+      }
+    }
+    kbSelect.addEventListener("change", () => {
+      const id = kbSelect.value;
+      if (id === "__manage__") {
+        kbSelect.value = state.kbId;
+        location.assign($("#kbManage").href);
+        return;
+      }
+      if (state.busy || state.pendingApproval || state.kbId === id) return;
+      state.kbId = id;
+      clearConversation();
+    });
+    function switchUser(userId) {
+      state.userId = userId;
+      state.kbId = "";
+      bases.clear();
+      $("#accountDialog").close();
+      $("#conversationList").replaceChildren();
+      inputEl.value = "";
+      inputEl.dispatchEvent(new Event("input"));
+      localStorage.setItem("mercury.userId", userId);
+      syncReaderUser();
+      clearConversation();
+      loadBases();
+      loadConversations().catch(error => toast(error.message));
     }
 
     async function loadAgents() {
@@ -373,22 +725,37 @@
         for (const name of catalog.agents) {
           const option = document.createElement("option");
           option.value = name;
-          option.textContent = name;
+          option.textContent = (agentLabels[name] || name) + "  ·  " + name;
           agentSelect.append(option);
         }
         state.agent = catalog.agents.includes(catalog.default_agent) ? catalog.default_agent : catalog.agents[0];
         const savedAgent = sessionStorage.getItem("mercury.agentName");
         if (savedAgent && catalog.agents.includes(savedAgent)) state.agent = savedAgent;
         if (state.agent) agentSelect.value = state.agent;
+        syncAgent();
         $("#viewAgentConfig").disabled = !state.agentDefinitions[state.agent];
         if (!state.agent) throw new Error("当前服务没有可用 Agent");
         await loadUsers();
-        await loadConversations();
+        const userId = state.userId;
+        if (requestedBase) {
+          state.kbId = requestedBase;
+          clearConversation();
+          const url = new URL(location.href);
+          inputEl.value = url.searchParams.get("q") || "";
+          inputEl.dispatchEvent(new Event("input"));
+          url.searchParams.delete("kb");
+          url.searchParams.delete("q");
+          history.replaceState(history.state, "", url);
+        }
+        await Promise.all([loadBases(), loadConversations().catch(error => toast(error.message))]);
         const savedThread = sessionStorage.getItem("mercury.threadId");
-        if (savedThread) await openConversation(savedThread);
+        if (userId === state.userId && !requestedBase && savedThread) await openConversation(savedThread);
       } catch (error) {
         agentSelect.replaceChildren(new Option("Agent 列表不可用", ""));
         toast(error.message);
+      } finally {
+        starting = false;
+        updateSendButton();
       }
     }
 
@@ -405,15 +772,18 @@
       const savedUser = localStorage.getItem("mercury.userId") || "local-user";
       state.userId = result.users.some((user) => user.id === savedUser) ? savedUser : result.users[0]?.id;
       select.value = state.userId;
+      syncReaderUser();
     }
 
     async function loadConversations() {
       const list = $("#conversationList");
       if (!state.userId) { list.replaceChildren(); return; }
-      const query = new URLSearchParams({ user_id: state.userId, limit: "50" });
+      const userId = state.userId;
+      const query = new URLSearchParams({ user_id: userId, limit: "50" });
       const response = await fetch(`/api/v1/conversations?${query}`);
       if (!response.ok) throw new Error("读取会话列表失败");
       const result = await response.json();
+      if (userId !== state.userId) return;
       list.replaceChildren();
       if (!result.conversations.length) {
         list.append(Object.assign(document.createElement("div"), { className: "empty-conversations", textContent: "还没有历史会话" }));
@@ -427,7 +797,7 @@
         open.className = `conversation-open${conversation.id === state.threadId ? " active" : ""}`;
         open.textContent = conversation.title;
         open.title = conversation.title;
-        open.addEventListener("click", () => openConversation(conversation.id));
+        open.addEventListener("click", () => { $("#historyDialog").close(); openConversation(conversation.id); });
         const rename = document.createElement("button");
         rename.type = "button";
         rename.className = "conversation-action";
@@ -446,11 +816,13 @@
     }
 
     async function openConversation(threadId) {
+      const request = ++conversationRequest;
       const query = new URLSearchParams({ user_id: state.userId });
       const [conversationResponse, messagesResponse] = await Promise.all([
         fetch(`/api/v1/conversations/${encodeURIComponent(threadId)}?${query}`),
         fetch(`/api/v1/conversations/${encodeURIComponent(threadId)}/messages?${query}`),
       ]);
+      if (request !== conversationRequest) return;
       if (!conversationResponse.ok || !messagesResponse.ok) {
         if (state.threadId === threadId) setThreadId(null);
         toast("读取会话失败或当前用户无权访问");
@@ -458,27 +830,48 @@
       }
       const conversation = await conversationResponse.json();
       const result = await messagesResponse.json();
+      if (request !== conversationRequest) return;
+      state.kbId = result.messages.find(item => item.metadata?.kb_id)?.metadata.kb_id || "";
       state.agent = conversation.agent_name;
       agentSelect.value = state.agent;
       state.pendingApproval = null;
+      syncKnowledge();
+      syncAgent();
       setThreadId(conversation.id);
       messagesEl.replaceChildren();
+      let question = "";
       for (const saved of result.messages) {
+        if (saved.role === "user") question = saved.content;
         if (saved.role === "assistant" && saved.status === "waiting_approval" && !saved.content) continue;
-        const message = addMessage(saved.role, saved.content);
-        if (saved.status === "waiting_approval") message.meta.textContent = `${state.agent} · 等待审批`;
+        const legacy = saved.role === "assistant" && state.agent === "web-search-agent"
+          && saved.content?.includes("尚无可发布的原文证据");
+        const message = addMessage(saved.role, legacy
+          ? "上次查新没能核实原文，未生成可用的结论。旧记录没有保留检索过程。" : saved.content);
+        if (message.activity) {
+          for (const event of saved.metadata?.activity || []) message.activity.push(event.type, event.data);
+          message.activity.finish();
+          if (state.agent === "web-search-agent" &&
+              saved.content?.includes("本轮没有可核实的新内容。部分原文不可读") &&
+              message.activity.readCount) {
+            setAssistantMarkdown(message, "## 上次读到了 "+message.activity.readCount+" 篇原文，未形成建议\n\n这轮没有保存通过核对的结论。可以展开查看已读来源，或按原问题再查一次。");
+          }
+          if (legacy || needsRetry(saved.content)) offerRetry(message, question);
+        }
+        if (state.kbId && saved.role === "assistant") {
+          renderKnowledgeSources(message, saved.metadata || {});
+        } else if (saved.status === "waiting_approval") message.meta.textContent = `${state.agent} · 等待审批`;
         else if (saved.status === "failed") message.meta.textContent = `${state.agent} · 执行失败`;
         else if (saved.status === "cancelled") message.meta.textContent = `${state.agent} · 已停止`;
         else if (saved.role === "assistant") {
           const usageText = saved.metadata?.token_usage
             ? ` · ${formatTokenUsage(saved.metadata.token_usage)}`
             : "";
-          message.meta.textContent = `${state.agent}${usageText}`;
+          message.meta.textContent = `${agentLabel()}${usageText}`;
         }
       }
       $("#sessionLabel").textContent = `thread · ${conversation.id}`;
       await loadConversations();
-      await restorePendingApproval();
+      if (request === conversationRequest && !state.kbId) await restorePendingApproval();
     }
 
     async function renameConversation(conversation) {
@@ -515,24 +908,26 @@
       if (!response.ok) { toast(result.error?.message || "创建用户失败"); return; }
       localStorage.setItem("mercury.userId", result.id);
       await loadUsers();
-      state.userId = result.id;
-      $("#userSelect").value = result.id;
-      clearConversation();
-      await loadConversations();
+      switchUser(result.id);
     }
 
     function clearConversation() {
+      ++conversationRequest;
       setThreadId(null);
       state.runId = null;
       state.pendingApproval = null;
       messagesEl.replaceChildren(welcomeTemplate.cloneNode(true));
-      messagesEl.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
-        inputEl.value = button.textContent;
-        updateSendButton();
-        inputEl.focus();
-      }));
+      if (state.kbId) {
+        $("#welcome h1").textContent = "想从资料中了解什么？";
+        $("#welcome p").textContent = "点击回答里的引用编号，核对原文和出处。";
+      } else if (state.agent === "web-search-agent") {
+        $("#welcome h1").textContent = "最近有什么值得上手的？";
+        $("#welcome p").textContent = "查一手来源，看优缺点，拿到可以直接复制的使用模板。";
+      }
+      syncKnowledge();
+      syncAgent();
       $("#sessionLabel").textContent = "新会话";
-      inputEl.focus();
+      if(!chatHost.hidden)inputEl.focus();
     }
 
     function setThreadId(threadId) {
@@ -556,7 +951,7 @@
         const response = await fetch(`/api/v1/agent/pending-approval?${query}`);
         if (!response.ok) return;
         const result = await response.json();
-        if (result.status !== "waiting_approval" || !result.approval) return;
+        if (state.kbId || state.threadId !== threadId || result.status !== "waiting_approval" || !result.approval) return;
         const assistant = addMessage("assistant", "");
         addEventLine(assistant.content, "已从 checkpoint 找回待审批操作");
         showApproval(assistant, result.approval);
@@ -568,6 +963,8 @@
 
     function setMode(mode) {
       state.mode = mode;
+      syncAgent();
+      $("#modeDialog").close();
       document.querySelectorAll(".mode-option").forEach((label) => label.classList.toggle("active", label.querySelector("input").value === mode));
       $("#modeTitle").textContent = modeTitles[mode][0];
       $("#modeCaption").textContent = modeTitles[mode][1];
@@ -583,6 +980,18 @@
       if (force || isNearBottom()) messagesEl.scrollTop = messagesEl.scrollHeight;
     }
 
+    function followAnswer(assistant, shouldFollow) {
+      if (!shouldFollow || assistant.activity.open) return;
+      if (state.agent !== "web-search-agent" || !assistant.rawText) {
+        scrollToBottom(true);
+        return;
+      }
+      // 查新整篇到达。让提问和正文开头留在屏幕上，用户翻阅时不抢滚动位置。
+      const question = assistant.row.previousElementSibling || assistant.row;
+      const offset = question.getBoundingClientRect().top - messagesEl.getBoundingClientRect().top;
+      if (offset > 18) messagesEl.scrollTop += offset - 18;
+    }
+
     function addMessage(role, text = "") {
       $("#welcome")?.remove();
       const shouldFollow = role === "user" || isNearBottom();
@@ -595,7 +1004,7 @@
       content.className = "message-content";
       const bubble = document.createElement("div");
       bubble.className = "bubble";
-      if (role === "assistant") {
+      if (role === "assistant" && !state.kbId) {
         bubble.classList.add("markdown");
         renderMarkdown(bubble, text);
       } else {
@@ -608,12 +1017,126 @@
       row.append(avatar, content);
       messagesEl.append(row);
       scrollToBottom(shouldFollow);
-      return { row, bubble, content, meta, rawText: role === "assistant" ? text : "" };
+      const activity = role === "assistant" ? createActivity(content) : null;
+      return { row, bubble, content, meta, activity, rawText: role === "assistant" ? text : "" };
+    }
+
+    function needsRetry(answer) {
+      return state.agent === "web-search-agent" &&
+        /这次查找还没有形成结论|本轮没有可核实的新内容|本次无法确认更新|没有找到匹配的发布页/.test(answer || "");
+    }
+
+    function offerRetry(message, question) {
+      if (!question) return;
+      const retry = document.createElement("button");
+      retry.className = "retry-search";
+      retry.textContent = "重新查新";
+      retry.onclick = () => {
+        if (state.busy || state.pendingApproval) return toast("请先完成当前对话");
+        if (inputEl.value.trim()) return toast("请先处理输入框中的草稿");
+        sendMessage(question);
+      };
+      message.meta.before(retry);
     }
 
     function setAssistantMarkdown(message, markdown) {
       message.rawText = markdown;
       renderMarkdown(message.bubble, markdown);
+    }
+
+    function renderKnowledgeSources(message, result) {
+      const answer = result.answer ?? message.rawText;
+      message.bubble.textContent = answer;
+      const sources = Array.isArray(result.sources) ? result.sources : [];
+      message.meta.textContent = "知识库问答" + (sources.length ? " · " + sources.length + " 条来源" : "");
+      if (result.warning || result.grounded === false) {
+        const note = document.createElement("p");
+        note.className = "kb-warning";
+        note.textContent = result.warning || "资料中没有找到充分依据。";
+        message.meta.before(note);
+      }
+      if (!sources.length) return;
+      const list = document.createElement("div");
+      list.className = "kb-sources";
+      const entries = sources.map((source, i) => {
+        const details = document.createElement("details");
+        const summary = document.createElement("summary");
+        const number = document.createElement("b");
+        number.textContent = "[" + (i + 1) + "]";
+        const file = document.createElement("span");
+        file.textContent = source.filename || "文档片段";
+        const position = document.createElement("small");
+        position.textContent = [
+          source.version != null ? "v" + source.version : "",
+          source.page != null ? "第 " + source.page + " 页" : "",
+        ].filter(Boolean).join(" · ");
+        summary.append(number, file, position);
+        const excerpt = document.createElement("article");
+        if (source.section) {
+          const heading = document.createElement("small");
+          heading.textContent = source.section;
+          excerpt.append(heading);
+        }
+        const text = document.createElement("p");
+        text.textContent = source.text || "此条记录没有保存原文摘录。";
+        excerpt.append(text);
+        if (source.version_id && source.ordinal != null) {
+          const link = document.createElement("a");
+          link.href = "/knowledge?" + new URLSearchParams({
+            kb: state.kbId, version: source.version_id, ordinal: source.ordinal,
+          });
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = "定位原文 ↗";
+          excerpt.append(link);
+        }
+        details.append(summary, excerpt);
+        list.append(details);
+        return details;
+      });
+      message.meta.before(list);
+      // 原文摘录按纯文本展示，只将服务端追加的段尾编号转为出处按钮。
+      const fragment = document.createDocumentFragment();
+      let cursor = 0;
+      for (const match of answer.matchAll(/\[([1-9]\d*)\](?=\n\n|$)/g)) {
+        const entry = entries[Number(match[1]) - 1];
+        if (!entry) continue;
+        fragment.append(answer.slice(cursor, match.index));
+        const ref = document.createElement("button");
+        ref.className = "kb-ref";
+        ref.type = "button";
+        ref.textContent = match[0];
+        ref.setAttribute("aria-label", "查看来源 " + match[1]);
+        ref.onclick = () => {
+          entry.open = true;
+          entry.querySelector("summary").focus({preventScroll:true});
+          entry.scrollIntoView({block:"nearest"});
+        };
+        fragment.append(ref);
+        cursor = match.index + match[0].length;
+      }
+      fragment.append(answer.slice(cursor));
+      message.bubble.replaceChildren(fragment);
+    }
+
+    async function askKnowledge(query, assistant) {
+      assistant.meta.textContent = "正在检索资料…";
+      const params = new URLSearchParams({user_id: state.userId});
+      const response = await fetch("/api/v1/knowledge/bases/" + encodeURIComponent(state.kbId) + "/ask?" + params, {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({query, thread_id: state.threadId}),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        const detail = result.detail;
+        throw new Error((typeof detail === "string" ? detail : detail?.message || detail?.[0]?.msg)
+          || result.error?.message || "知识库问答失败");
+      }
+      const follow = isNearBottom();
+      setThreadId(result.thread_id);
+      $("#sessionLabel").textContent = "thread · " + state.threadId;
+      renderKnowledgeSources(assistant, result);
+      if (follow) assistant.row.scrollIntoView({block:"start"});
     }
 
     function addEventLine(content, text) {
@@ -625,12 +1148,14 @@
       scrollToBottom(shouldFollow);
     }
 
+    function agentLabel() {
+      return state.agent === "web-search-agent" ? "前沿查新" : state.agent;
+    }
+
     function formatTokenUsage(usage) {
-      if (!usage || !usage.reported_model_calls) return "Token 用量不可用";
-      const details = `Token 输入 ${usage.input_tokens ?? 0} · 输出 ${usage.output_tokens ?? 0} · 合计 ${usage.total_tokens ?? 0}`;
-      return usage.reported_model_calls < (usage.model_calls ?? 0)
-        ? `${details}（部分模型调用未返回用量）`
-        : details;
+      if (!usage?.reported_model_calls) return "用量未上报";
+      return (usage.total_tokens ?? 0).toLocaleString() + " tokens" +
+        (usage.reported_model_calls < usage.model_calls ? "（部分）" : "");
     }
 
     function renderInlineMarkdown(parent, text) {
@@ -703,16 +1228,17 @@
           const toolbar = document.createElement("div");
           toolbar.className = "code-head";
           const label = document.createElement("span");
-          label.textContent = language || "代码";
+          const prompt = language === "text" && state.agent === "web-search-agent";
+          label.textContent = prompt ? "可复制的提示词" : language || "代码";
           const copy = document.createElement("button");
           copy.type = "button";
           copy.className = "copy-code";
           copy.textContent = "复制";
-          copy.setAttribute("aria-label", "复制代码块");
+          copy.setAttribute("aria-label", prompt ? "复制提示词" : "复制代码块");
           copy.addEventListener("click", async () => {
             try {
               await navigator.clipboard.writeText(codeText);
-              toast("代码已复制");
+              toast(prompt ? "提示词已复制" : "代码已复制");
             } catch (_) {
               toast("复制失败，请手动选择代码");
             }
@@ -817,17 +1343,22 @@
     }
 
     function updateSendButton() {
-      sendButton.disabled = state.busy || Boolean(state.pendingApproval) || !inputEl.value.trim();
+      sendButton.disabled = starting || knowledgeUnavailable() || state.busy ||
+        Boolean(state.pendingApproval) || !inputEl.value.trim();
     }
 
     function setBusy(busy) {
       state.busy = busy;
       updateSendButton();
-      sendButton.textContent = busy ? "生成中…" : "发送 ↗";
+
       sendButton.setAttribute("aria-label", busy ? "正在生成回复" : "发送消息");
       const blocked = busy || Boolean(state.pendingApproval);
       inputEl.disabled = blocked;
+      kbSelect.disabled = blocked || loadingBases;
       $("#newChat").disabled = blocked;
+      $("#userSelect").disabled = blocked;
+      $("#addUser").disabled = blocked;
+      $('[data-open="historyDialog"]').disabled = busy;
       agentSelect.disabled = blocked || state.mode === "llm";
       document.querySelectorAll('input[name="mode"]').forEach((radio) => { radio.disabled = blocked; });
       stopButton.classList.toggle("visible", busy && state.mode === "stream" && Boolean(state.runId));
@@ -835,7 +1366,8 @@
     }
 
     async function sendMessage(message) {
-      if (!message.trim() || state.busy || state.pendingApproval) return;
+      if (!message.trim() || starting || knowledgeUnavailable() || state.busy || state.pendingApproval) return;
+      ++conversationRequest;
       addMessage("user", message);
       inputEl.value = "";
       inputEl.style.height = "auto";
@@ -844,7 +1376,9 @@
       assistant.meta.textContent = state.mode === "llm" ? "正在生成…" : "正在思考…";
       const startedAt = Date.now();
       try {
-        if (state.mode === "llm") {
+        if (state.kbId) {
+          await askKnowledge(message, assistant);
+        } else if (state.mode === "llm") {
           const response = await fetch("/api/v1/llm/invoke", {
             method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message }),
           });
@@ -868,29 +1402,34 @@
             assistant.meta.textContent = `${state.agent} · 等待你审批 · ${formatTokenUsage(result.token_usage)}`;
           } else {
             setAssistantMarkdown(assistant, result.answer || "");
-            assistant.meta.textContent = `${state.agent} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(result.token_usage)}`;
+            assistant.meta.textContent = `${agentLabel()} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(result.token_usage)}`;
           }
           $("#sessionLabel").textContent = `thread · ${state.threadId}`;
           await loadConversations();
-          scrollToBottom(shouldFollow);
+          followAnswer(assistant, shouldFollow);
         } else {
           const outcome = await streamAgent(message, assistant);
           assistant.meta.textContent = outcome === "cancelled"
             ? "已停止"
             : outcome === "waiting_approval"
               ? `${state.agent} · 等待你审批 · ${formatTokenUsage(assistant.tokenUsage)}`
-              : `${state.agent} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(assistant.tokenUsage)}`;
+              : `${agentLabel()} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(assistant.tokenUsage)}`;
         }
       } catch (error) {
         const shouldFollow = isNearBottom();
         assistant.bubble.textContent = error.message || "请求失败，请检查服务状态。";
         assistant.meta.textContent = "请求未完成";
+        if (state.kbId) {
+          inputEl.value = message;
+          inputEl.dispatchEvent(new Event("input"));
+        }
         scrollToBottom(shouldFollow);
         toast(error.message || "请求失败");
       } finally {
+        assistant.activity.finish();
         setBusy(false);
-        if (state.mode !== "llm") loadConversations().catch(() => {});
-        inputEl.focus();
+        if (state.kbId || state.mode !== "llm") loadConversations().catch(() => {});
+        if (!assistant.activity.open && !chatHost.hidden) inputEl.focus({preventScroll:true});
       }
     }
 
@@ -932,14 +1471,14 @@
             renderMarkdown(assistant.bubble, assistant.rawText);
           }
           if (event.type === "token_usage") assistant.tokenUsage = result.data;
-          if (event.type === "memory_retrieved") addEventLine(assistant.content, `长期记忆检索完成：${result.data?.count ?? 0} 条`);
-          if (event.type === "tool_started") addEventLine(assistant.content, `正在调用工具：${result.data?.tool_name || "工具"}`);
-          if (event.type === "tool_finished") addEventLine(assistant.content, `工具完成：${result.data?.tool_name || "工具"} · ${result.data?.status || "完成"}`);
-          if (event.type === "memory_saved") {
-            const count = result.data?.count ?? 0;
-            addEventLine(assistant.content, count ? `新增或更新长期记忆：${count} 条` : "本轮没有发现新的长期记忆");
+          if (event.type === "frontier_cards" && !result.data.preview) {
+            assistant.emptyReason = result.data.empty_reason;
           }
-          if (event.type === "memory_save_failed") addEventLine(assistant.content, "长期记忆保存失败，请查看服务日志；本轮回答不受影响");
+          if (event.type === "frontier_cards" && !result.data.preview && result.data.cards?.length) {
+            assistant.edition = {run_id:result.run_id, question:message, cards:result.data.cards,
+              created_at:new Date().toISOString()};
+          }
+          if (assistant.activity.push(event.type, result.data)) assistant.meta.textContent = "";
           if (event.type === "approval_required") {
             const approval = result.data?.approvals?.[0];
             if (approval) showApproval(assistant, approval);
@@ -950,9 +1489,20 @@
           if (event.type === "turn_waiting_approval") terminal = "waiting_approval";
           if (event.type === "turn_finished") {
             setAssistantMarkdown(assistant, result.data?.answer || assistant.rawText);
+            if (assistant.emptyReason || needsRetry(assistant.rawText)) offerRetry(assistant, message);
+            if (assistant.edition) {
+              const open = document.createElement("button");
+              open.className="retry-search";
+              open.textContent="在手记中查看步骤和提示词 →";
+              open.onclick=()=>{
+                navigate("/frontier");
+                readerHost.dispatchEvent(new CustomEvent("mercury-edition",{detail:assistant.edition}));
+              };
+              assistant.meta.before(open);
+            }
             terminal = "completed";
           }
-          scrollToBottom(shouldFollow);
+          followAnswer(assistant, shouldFollow);
         }
       }
       if (!terminal && !assistant.rawText) {
@@ -1122,12 +1672,7 @@
       if (event.target === $("#agentDefinitionDialog")) $("#agentDefinitionDialog").close();
     });
     $("#addUser").addEventListener("click", createUser);
-    $("#userSelect").addEventListener("change", () => {
-      state.userId = $("#userSelect").value;
-      localStorage.setItem("mercury.userId", state.userId);
-      clearConversation();
-      loadConversations().catch((error) => toast(error.message));
-    });
+    $("#userSelect").addEventListener("change", () => switchUser($("#userSelect").value));
     agentSelect.addEventListener("change", () => {
       if (state.agent !== agentSelect.value) {
         state.agent = agentSelect.value;
@@ -1136,15 +1681,13 @@
       }
     });
     document.querySelectorAll('input[name="mode"]').forEach((radio) => radio.addEventListener("change", () => setMode(radio.value)));
-    document.querySelectorAll(".suggestion").forEach((button) => button.addEventListener("click", () => {
-      inputEl.value = button.textContent;
-      updateSendButton();
-      inputEl.focus();
-    }));
+    syncAgent();
     updateSendButton();
+    showWorkspace();
     loadAgents();
     checkHealth();
     window.setInterval(checkHealth, 30000);
   </script>
+  <!-- MERCURY_READER -->
 </body>
 </html>

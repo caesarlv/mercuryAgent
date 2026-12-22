@@ -10,6 +10,7 @@ AgentEventType = Literal[
     "memory_saved",
     "memory_save_failed",
     "assistant_message",
+    "frontier_cards",
     "token_usage",
     "tool_started",
     "tool_finished",

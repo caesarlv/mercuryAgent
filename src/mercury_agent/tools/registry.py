@@ -1,6 +1,7 @@
 """进程内 Tool Registry：登记工具实现、来源说明和输入参数 schema。"""
 
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -139,14 +140,18 @@ class ToolRegistry:
                 f"{source_type}:{source_name}。"
             )
 
-        input_schema = tool.get_input_schema()
+        input_schema = tool.tool_call_schema
         metadata = ToolMetadata(
             name=tool.name,
             source_type=source_type,
             source_name=source_name,
             upstream_name=upstream_name,
             description=tool.description or "",
-            parameters=input_schema.model_json_schema(),
+            parameters=(
+                deepcopy(input_schema)
+                if isinstance(input_schema, dict)
+                else input_schema.model_json_schema()
+            ),
         )
         self._tools[tool.name] = RegisteredTool(
             metadata=metadata,

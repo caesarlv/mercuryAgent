@@ -48,6 +48,23 @@ async def get_user(user_id: str, services: ApplicationServicesDep) -> UserRecord
     return UserRecord(**await _records(services).get_user(user_id))
 
 
+@users_router.get("/{user_id}/frontier")
+async def list_frontier_editions(
+    user_id: str,
+    services: ApplicationServicesDep,
+    before: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> dict:
+    """读取当前本地用户历次查新，不返回其他用户的内容。"""
+    items = await _records(services).list_editions(user_id, before, limit + 1)
+    return {"items": items[:limit], "next": items[limit - 1]["seq"] if len(items) > limit else None}
+
+
+@users_router.get("/{user_id}/frontier/{run_id}/activity")
+async def get_activity(user_id: str, run_id: str, services: ApplicationServicesDep) -> dict:
+    return {"activity": await _records(services).read_activity(user_id, run_id)}
+
+
 @users_router.patch("/{user_id}", response_model=UserRecord)
 async def update_user(
     user_id: str, body: UserUpdateRequest, services: ApplicationServicesDep

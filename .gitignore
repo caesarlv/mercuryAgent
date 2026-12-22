@@ -16,3 +16,5 @@ dist/
 build/
 *.egg-info/
 .DS_Store
+data/migrations/
+*.sqlite3.lock

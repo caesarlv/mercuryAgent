@@ -18,10 +18,15 @@ from mercury_agent.application.memory import MemoryService
 from mercury_agent.application.services import ApplicationServices
 from mercury_agent.application.skills import SkillManagementService, prepare_managed_skills
 from mercury_agent.core.config import Settings
+from mercury_agent.infra.local_milvus import LocalMilvus, is_local_milvus
 from mercury_agent.infra.mcp import mcp_server_config
 from mercury_agent.infra.memory import create_mem0_client
-from mercury_agent.infra.runtime import build_application_services
+from mercury_agent.infra.runtime import _create_chat_model, build_application_services
 from mercury_agent.infra.tos import TosSkillStorage
+from mercury_agent.knowledge.config import Problem
+from mercury_agent.knowledge.routes import problem_handler
+from mercury_agent.knowledge.service import KnowledgeService
+from mercury_agent.knowledge.vectors import KnowledgeVectors
 from mercury_agent.middleware.request_id import RequestIdMiddleware
 from mercury_agent.skill_definitions import SkillRegistry
 
@@ -83,6 +88,7 @@ def create_app(
             filesystem_root = Path.cwd() / filesystem_root
         filesystem_root.mkdir(parents=True, exist_ok=True)
 
+        knowledge: KnowledgeService | None = None
         memory_service: MemoryService | None = None
         try:
             if app_settings.memory_enabled:
@@ -92,6 +98,9 @@ def create_app(
                     user_id=app_settings.memory_user_id,
                     app_id=app_settings.memory_app_id,
                     search_top_k=app_settings.memory_search_top_k,
+                    local_milvus=LocalMilvus()
+                    if is_local_milvus(app_settings.memory_milvus_uri)
+                    else None,
                 )
                 logger.info(
                     "Mem0 memory service initialized",
@@ -120,6 +129,13 @@ def create_app(
                         skill_bindings=persisted_skill_bindings,
                         skill_registry=skill_registry,
                     )
+                    knowledge = KnowledgeService(
+                        database_path.parent / "knowledge.sqlite3",
+                        KnowledgeVectors(app_settings),
+                        _create_chat_model(app_settings, app_settings.openai_model),
+                    )
+                    await asyncio.to_thread(knowledge.start)
+                    application.state.services.knowledge = knowledge
                     application.state.services.records = local_data
                     application.state.services.skills = SkillManagementService(
                         records=local_data,
@@ -145,6 +161,8 @@ def create_app(
                         application.state.services = None
                         logger.info("application_stopped")
         finally:
+            if knowledge is not None:
+                await asyncio.to_thread(knowledge.close)
             if memory_service is not None:
                 await memory_service.close()
 
@@ -157,6 +175,7 @@ def create_app(
     application.add_middleware(RequestIdMiddleware)
     application.include_router(api_router)
     register_error_handlers(application)
+    application.add_exception_handler(Problem, problem_handler)
     return application
 
 

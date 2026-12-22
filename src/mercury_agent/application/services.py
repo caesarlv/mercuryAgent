@@ -12,9 +12,11 @@ from langgraph.types import Command
 
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
 from mercury_agent.agent_definitions.models import AgentDefinition
+from mercury_agent.application.activity import Activity
 from mercury_agent.application.events import AgentEvent
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
+from mercury_agent.application.research import AGENT_NAME
 from mercury_agent.core.errors import (
     AgentNotFoundError,
     ApprovalNotFoundError,
@@ -30,6 +32,7 @@ _STREAM_END = object()
 
 if TYPE_CHECKING:
     from mercury_agent.application.skills import SkillManagementService
+    from mercury_agent.knowledge.service import KnowledgeService
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,6 +78,7 @@ class ApplicationServices:
     records: LocalDataService | None = None
     skills: "SkillManagementService | None" = None
     skill_registry: SkillRegistry | None = None
+    knowledge: "KnowledgeService | None" = None
 
 
 class LangChainService:
@@ -161,6 +165,7 @@ class AgentRuntimeService:
             if existing_approvals:
                 yield "approval_required", {"approvals": existing_approvals}
                 return
+            activity = Activity()
             async for event in self._runtime.astream_events(
                 {"messages": [HumanMessage(content=message)]},
                 config=config,
@@ -169,37 +174,15 @@ class AgentRuntimeService:
             ):
                 event_name = event.get("event")
                 event_data = event.get("data", {})
-                if event_name == "on_chat_model_stream":
+                if event_name == "on_custom_event" and event.get("name") == "frontier_cards":
+                    yield "frontier_cards", event_data
+                elif event_name == "on_chat_model_stream":
                     chunk = event_data.get("chunk")
                     delta = self._message_text(getattr(chunk, "content", ""))
                     if delta:
                         yield "assistant_message", {"delta": delta}
-                elif event_name == "on_tool_start":
-                    yield (
-                        "tool_started",
-                        {
-                            "tool_name": event.get("name", "unknown"),
-                            "input": event_data.get("input"),
-                        },
-                    )
-                elif event_name == "on_tool_end":
-                    yield (
-                        "tool_finished",
-                        {
-                            "tool_name": event.get("name", "unknown"),
-                            "status": "completed",
-                            "output": _display_tool_output(event_data.get("output")),
-                        },
-                    )
-                elif event_name == "on_tool_error":
-                    yield (
-                        "tool_finished",
-                        {
-                            "tool_name": event.get("name", "unknown"),
-                            "status": "failed",
-                            "error": str(event_data.get("error", "工具执行失败")),
-                        },
-                    )
+                elif event_name in {"on_tool_start", "on_tool_end", "on_tool_error"}:
+                    yield activity.event(event)
             approvals = await self.pending_approvals(config)
             if approvals:
                 yield "approval_required", {"approvals": approvals}
@@ -374,7 +357,7 @@ class AgentService:
         conversation_id = thread_id or str(uuid4())
         checkpoint_thread_id = f"{agent_name}:{conversation_id}"
         memory_context = ""
-        if self._memory is not None:
+        if agent_name != AGENT_NAME and self._memory is not None:
             _, memory_context = await self._memory.retrieve_for_turn(message, user_id=user_id)
         result = await agent.chat(
             message=message,
@@ -504,7 +487,7 @@ class AgentService:
                 run_id=run_id,
                 agent_name=agent_name,
                 thread_id=conversation_id,
-                memory_service=self._memory,
+                memory_service=None if agent_name == AGENT_NAME else self._memory,
                 user_id=user_id,
             ),
             name=f"agent-run-{run_id}",
@@ -636,7 +619,7 @@ class AgentService:
         thread_id: str,
         user_id: str | None = None,
     ) -> None:
-        if self._memory is None:
+        if self._memory is None or agent_name == AGENT_NAME:
             return
         await self._remember_turn_with(
             self._memory,
@@ -671,14 +654,6 @@ class AgentService:
                 extra={"agent_name": agent_name, "thread_id": thread_id},
             )
             return None
-
-
-def _display_tool_output(output: object, *, limit: int = 2000) -> str:
-    """将工具结果压缩成便于观察的文本，避免事件携带过大对象。"""
-    text = str(output)
-    if len(text) > limit:
-        return f"{text[:limit]}…（已截断）"
-    return text
 
 
 def _empty_token_usage() -> dict[str, int]:

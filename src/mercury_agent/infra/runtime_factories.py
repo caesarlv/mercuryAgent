@@ -21,6 +21,8 @@ from langchain_core.tools import BaseTool
 
 from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
+from mercury_agent.application.research import AGENT_NAME, SearchRun
+from mercury_agent.infra.research_runtime import ResearchGuard, ResearchRuntime
 from mercury_agent.runtime.contracts import AgentRuntime, RuntimeFactory
 
 
@@ -61,6 +63,7 @@ class CompiledGraphRuntime:
 class AgentRunContext(TypedDict, total=False):
     """单次运行上下文；不写入 LangGraph checkpoint。"""
 
+    research: SearchRun
     memory_context: str
     token_usage: dict[str, int]
 
@@ -162,6 +165,8 @@ class DeepAgentsRuntimeFactory:
             _memory_prompt_middleware(definition.system_prompt),
             TokenUsageMiddleware(),
         ]
+        if definition.name == AGENT_NAME:
+            middleware.insert(1, ResearchGuard(skill_sources))
         if approval_required_tools:
             middleware.append(_approval_middleware(approval_required_tools))
 
@@ -183,7 +188,10 @@ class DeepAgentsRuntimeFactory:
             checkpointer=checkpointer,
             name=definition.name,
         )
-        return CompiledGraphRuntime(graph)
+        runtime = CompiledGraphRuntime(graph)
+        if definition.name == AGENT_NAME:
+            return ResearchRuntime(runtime)
+        return runtime
 
 
 class ReActRuntimeFactory:

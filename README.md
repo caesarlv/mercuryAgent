@@ -1,11 +1,14 @@
 # mercuryAgent
 
-一个用于学习 **LangChain、DeepAgents、ReAct 和 FastAPI** 的小型 Python 项目。它提供两条相互独立的调用路径：
+一个用于学习 **LangChain、DeepAgents、ReAct 和 FastAPI** 的小型 Python 项目。启动一次即可使用三种对话方式。
 
 1. 单轮请求：用 LangChain PromptTemplate、ChatOpenAI 和输出解析器组成一个简单 chain。
 2. 多轮 Agent：用本地 Agent 定义和 RuntimeFactory 选择 DeepAgents 或 ReAct，并用 LangGraph SQLite checkpointer 按内部 checkpoint ID 保存对话状态。
+3. 知识库问答。在[知识库](http://127.0.0.1:8000/knowledge)上传资料、检查切片、切换版本和调试检索。在[工作台](http://127.0.0.1:8000/)选择知识库提问，点击引用可核对原文。索引和问答都由本进程处理。详见[知识库的索引、检索与评测](docs/learning/knowledge.md)。
 
 此外，项目提供本地用户、会话和消息管理：聊天记录保存在 SQLite 业务表，LangGraph checkpoint 继续只保存 Agent 图状态。H5 左侧可以切换本地用户、打开历史会话、重命名或删除会话。实现和边界见[用户、会话和消息管理说明](docs/learning/user-conversation-message-management.md)。
+
+从后端开发转向 AI 架构，可以先看 [AI 架构师知识体系与八周路线](docs/learning/ai-architect-knowledge-map.md)，再用[架构实战手册](docs/learning/ai-architect-practice.md)练习运行时选型、Aira 源码对照和连接器线索提取设计。
 
 想按步骤把本项目演进到平台级 Agent Runtime，可先阅读[对照 Aira Agent Platform 的迭代计划](docs/AGENTPLATFORM_EVOLUTION_PLAN.md)。计划按“会话 → Agent 定义 → Runtime 路由 → Tool/MCP → Skill → 事件流 → 插件 → 生产基础设施”递进，每一步都说明学习目标和完成标志。
 
@@ -29,6 +32,10 @@ UV_PYTHON_INSTALL_DIR="$HOME/.local/share/uv-python" python3 -m uv sync --python
 ./.venv/bin/python --version
 ./.venv/bin/fastapi dev src/mercury_agent/main.py
 ```
+
+在已配置 `mercury` 专用 Colima 环境的 Mac 上，将 `.env` 中的 `MEMORY_MILVUS_URI` 设为 `http://127.0.0.1:19530` 即可随应用启动 Milvus。启用长期记忆时，FastAPI 会调用 `deploy/milvus.sh`，等记忆集合可查后再连接。开发热重载会复用已有实例，退出应用后 Milvus 继续运行。
+
+在工作台右上角点击 **Milvus**，可以停止或重新启动本机向量库。停库期间可以继续聊天，长期记忆暂停读写，DBX 会断开连接。记忆数据会保留，专用虚拟机里没有其他容器运行时也会一起关闭。若已退出工作台，可在 Finder 中双击项目根目录的 **停止 Milvus.app**，确认后即可停库。
 
 项目要求 Python 3.12 或更高版本；`.python-version` 让 uv 选择 Python 3.12 系列，并创建/同步对应的 `.venv`。这里的 `python3 -m uv` 只运行 uv 包管理器；服务由 `./.venv/bin/fastapi` 使用项目虚拟环境的 Python。若 `uv` 命令已在 PATH，也可以用 `uv sync` 和 `uv run fastapi dev src/mercury_agent/main.py`。裸跑 `python3 --version` 可能仍显示系统 Python 3.9.6，这是正常的。
 
@@ -101,6 +108,12 @@ curl -X POST http://127.0.0.1:8000/api/v1/agent/chat \
 ```
 
 正常完成时响应包含 `thread_id` 和 `answer`。如果 Agent 要调用需审批的工具，响应会是 `status: "waiting_approval"`，并返回 `approval` 请求；批准或拒绝后调用下方审批接口。客户端复用同一个 `thread_id` 可接续同一个 Agent 的对话；服务会在内部 checkpoint ID 前加上 Agent 名称，确保不同 Agent 的状态相互隔离。所有响应会带有 `X-Request-ID`，请求可传入一个安全字符组成的 ID 用于关联日志；未传或格式不合法时由服务生成。
+
+### Agent 前沿手记
+
+在首页点「前沿手记」进入 `/frontier`，或打开[离线精选页](src/mercury_agent/web/frontier.html)。每条都有一手来源、适用场景、局限、上手步骤和可替换任务的提示词。在线查新完成后按用户累积到 SQLite，可从「查新记录」回看。展开「查看过程」能看到搜索词、用过的来源、耗时和未采用的原因。收藏、评价和笔记保存在当前浏览器，离线精选无需 API 密钥。
+
+在线查新复用 `POST /api/v1/agent/chat/stream`，也可以在聊天页选择 `web-search-agent`。例如询问“最近 7 天有哪些 Agent 工具值得 Python 团队试用？请给出限制与上手步骤”。启动条件、工具授权和四张时序图见[实现说明](docs/AGENT_FRONTIER.md)与[离线图文版](docs/AGENT_FRONTIER.html)。
 
 ### 工具调用人工审批（HITL）
 

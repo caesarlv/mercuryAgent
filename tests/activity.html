@@ -1,0 +1,64 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mercury · 工具进度回归测试</title>
+<script src="../src/mercury_agent/web/activity.js"></script>
+<main></main>
+<output>运行中</output>
+<script>
+const result = document.querySelector("output");
+function check(value, label) {
+  if (!value) {
+    result.textContent = "FAIL " + label;
+    throw Error(label);
+  }
+}
+const trace = createActivity(document.querySelector("main"));
+const panel = document.querySelector("main > div").shadowRoot;
+const calls = [
+  ["search_frontier", "coding agents"],
+  ["search_frontier", "并行开发"],
+  ["read_source", "案例一"],
+  ["read_source", "案例二"],
+];
+for (const [i, [name, label]] of calls.entries()) {
+  trace.push("tool_started", {
+    call_id: String(i), tool_name: name, input: {[i < 2 ? "关键词" : "文章"]: label}
+  });
+}
+check(!trace.open && panel.querySelector(".headline").textContent.includes("4 项并行"), "初始折叠");
+panel.querySelector("summary").click();
+panel.querySelector(".list summary").click();
+for (const i of [1, 3, 2, 0]) {
+  trace.push("tool_finished", {
+    call_id: String(i), tool_name: calls[i][0], duration_ms: 2000,
+    output: "结果" + i, error: i === 2 ? "页面被拒绝" : "", status: i === 2 ? "failed" : "completed",
+    sources: [{url:"https://example.org/" + (i % 2), title:"<img src=x>"},
+              {url:"javascript:alert(1)", title:"非法链接"}]
+  });
+}
+trace.finish();
+const list = panel.querySelector(".list");
+check(trace.open && list.querySelector("details").open, "保留展开状态");
+check(list.querySelectorAll("details").length === 4, "八个事件合为四行");
+check(list.querySelector("small").textContent === "结果0 · example.org", "并行乱序配对");
+check(list.querySelector(".failed small").textContent.includes("页面被拒绝"), "失败说明");
+check(list.querySelectorAll("a").length === 4 && !list.querySelector("img"), "链接与文本安全");
+check(!list.querySelector(".busy") && list.querySelector("time").textContent === "2.0 秒", "终态与耗时");
+const historyHost = document.createElement("div");
+const replay = createActivity(historyHost);
+const legacy = ["原文不可读，请查其他权威来源，不得以摘要代替。", "工具执行失败或超时。", ""];
+for (const [i, error] of legacy.entries()) {
+  replay.push("tool_finished", {
+    call_id: String(i), tool_name: "read_source", status: error ? "failed" : "completed", error,
+    sources: [{url: "https://example.org/" + i, title: "原文" + i}]
+  });
+}
+replay.finish();
+const historyList = historyHost.firstChild.shadowRoot.querySelector(".list");
+const group = historyList.querySelector(".skipped");
+check(replay.readCount === 1 && historyList.textContent.includes("未收录"), "已读未采用");
+check(group && !group.open && group.querySelectorAll("a").length === 2, "失败收起并保留原文");
+check(!/请查其他|不得以|工具执行/.test(group.textContent), "回放隐藏工具指令");
+check(group.textContent.includes("未能读取正文"), "回放解释失败原因");
+result.textContent = "PASS";
+</script>

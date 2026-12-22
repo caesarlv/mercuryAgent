@@ -13,6 +13,7 @@ from langchain_openai import ChatOpenAI
 from mercury_agent.agent_definitions import load_agent_definitions
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
 from mercury_agent.application.memory import MemoryService
+from mercury_agent.application.research import AGENT_NAME
 from mercury_agent.application.services import (
     AgentRuntimeService,
     AgentService,
@@ -26,8 +27,10 @@ from mercury_agent.infra.runtime_factories import (
     ReActRuntimeFactory,
     RuntimeFactoryRegistry,
 )
+from mercury_agent.infra.volcengine_search import MCP_NAME
 from mercury_agent.skill_definitions import SkillRegistry
 from mercury_agent.tools.registry import ToolRegistry, ToolRegistryError
+from mercury_agent.tools.research import research_tools
 from mercury_agent.tools.word_count import count_words
 
 logger = logging.getLogger(__name__)
@@ -91,6 +94,12 @@ def build_application_services(
                 tool,
                 server_names=mcp_server_names,
             )
+        if any(t.name == MCP_NAME for t in mcp_tools):
+            (provider,) = tool_registry.resolve([MCP_NAME], agent_name=AGENT_NAME)
+            for research_tool in research_tools(provider):
+                tool_registry.register_python(
+                    research_tool, source_name="mercury_agent.tools.research"
+                )
     except ToolRegistryError as exc:
         raise AgentDefinitionLoadError(f"Tool Registry 初始化失败：{exc}") from exc
 

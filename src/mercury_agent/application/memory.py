@@ -5,9 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from mercury_agent.core.errors import MemoryNotFoundError, MemoryUnavailableError
+
+if TYPE_CHECKING:
+    from mercury_agent.infra.local_milvus import LocalMilvus
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +25,9 @@ class MemoryService:
         user_id: str,
         app_id: str,
         search_top_k: int = 5,
+        local_milvus: LocalMilvus | None = None,
     ) -> None:
+        self.local_milvus = local_milvus
         self._client = client
         self.user_id = user_id
         self.app_id = app_id
@@ -34,11 +39,12 @@ class MemoryService:
         """语义检索本用户的长期记忆；故障时降级为空上下文。"""
         memory_user_id = user_id or self.user_id
         try:
-            response = await asyncio.to_thread(
+            response = await self._call(
                 self._client.search,
                 query,
                 filters={"user_id": memory_user_id},
                 top_k=self._search_top_k,
+                optional=True,
             )
             memories = _results(response)
             context = "\n".join(
@@ -47,8 +53,7 @@ class MemoryService:
                 if item.get("memory") or item.get("text")
             )
             return memories, context
-        except Exception:
-            logger.exception("memory_retrieval_failed", extra={"user_id": memory_user_id})
+        except MemoryUnavailableError:
             return [], ""
 
     async def remember_turn(
@@ -67,6 +72,7 @@ class MemoryService:
                 {"role": "user", "content": user_message},
                 {"role": "assistant", "content": assistant_message},
             ],
+            optional=True,
             user_id=user_id or self.user_id,
             metadata={
                 "app_id": self.app_id,
@@ -166,10 +172,14 @@ class MemoryService:
             raise MemoryNotFoundError
         return item
 
-    async def _call(self, method: Any, *args: Any, **kwargs: Any) -> Any:
+    async def _call(
+        self, method: Any, *args: Any, optional: bool = False, **kwargs: Any
+    ) -> Any:
         try:
+            if self.local_milvus:
+                return await self.local_milvus.call(method, *args, optional=optional, **kwargs)
             return await asyncio.to_thread(method, *args, **kwargs)
-        except MemoryNotFoundError:
+        except (MemoryNotFoundError, MemoryUnavailableError):
             raise
         except Exception as exc:
             logger.exception("memory_operation_failed", extra={"user_id": self.user_id})

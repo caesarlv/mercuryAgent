@@ -190,6 +190,8 @@ async def chat_stream(
         )
         sequence = 0
         last_token_usage = None
+        edition = None
+        activity = []
         next_event = asyncio.create_task(anext(events))
         try:
             while True:
@@ -201,17 +203,34 @@ async def chat_stream(
                     event = next_event.result()
                 except StopAsyncIteration:
                     break
+                if event.type in {
+                    "tool_started",
+                    "tool_finished",
+                    "memory_retrieved",
+                    "memory_saved",
+                    "memory_save_failed",
+                }:
+                    if len(activity) < 150:
+                        activity.append({"type": event.type, "data": event.data})
                 if event.type == "token_usage":
                     last_token_usage = event.data
+                if event.type == "frontier_cards" and not event.data.get("preview"):
+                    edition = {
+                        "run_id": run_id,
+                        "question": body.message,
+                        "cards": event.data["cards"],
+                    }
                 if services.records is not None:
+                    metadata = {"activity": activity, "run_id": run_id}
+                    if last_token_usage:
+                        metadata["token_usage"] = last_token_usage
                     if event.type == "turn_finished":
                         await services.records.save_assistant_message(
                             user_id=body.user_id,
                             conversation_id=event.thread_id,
                             content=str(event.data.get("answer", "")),
-                            metadata=(
-                                {"token_usage": last_token_usage} if last_token_usage else {}
-                            ),
+                            edition=edition,
+                            metadata=metadata,
                         )
                     elif event.type == "turn_waiting_approval":
                         await services.records.save_assistant_message(
@@ -219,9 +238,7 @@ async def chat_stream(
                             conversation_id=event.thread_id,
                             content="",
                             status="waiting_approval",
-                            metadata=(
-                                {"token_usage": last_token_usage} if last_token_usage else {}
-                            ),
+                            metadata=metadata,
                         )
                     elif event.type == "turn_failed":
                         await services.records.save_assistant_message(
@@ -229,7 +246,7 @@ async def chat_stream(
                             conversation_id=event.thread_id,
                             content=str(event.data.get("message", "Agent 执行失败。")),
                             status="failed",
-                            metadata={"error_code": event.data.get("code")},
+                            metadata={**metadata, "error_code": event.data.get("code")},
                         )
                     elif event.type == "turn_cancelled":
                         await services.records.save_assistant_message(
@@ -237,6 +254,7 @@ async def chat_stream(
                             conversation_id=event.thread_id,
                             content="本轮已停止。",
                             status="cancelled",
+                            metadata=metadata,
                         )
                 sequence += 1
                 yield _format_sse(event, sequence)

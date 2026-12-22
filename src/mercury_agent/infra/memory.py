@@ -1,4 +1,4 @@
-"""Mem0 OSS 与本地 Milvus Lite 的资源装配。"""
+"""Mem0 OSS 与 Milvus 服务或本地 Milvus Lite 的资源装配。"""
 
 import os
 from pathlib import Path
@@ -6,16 +6,24 @@ from typing import Any
 
 from langchain_core.embeddings import Embeddings
 
-from mercury_agent.core.config import Settings
+from mercury_agent.core.config import PROJECT_ROOT, Settings
+from mercury_agent.infra.local_milvus import is_local_milvus, start_local_milvus
+
+
+def _milvus_uri(value: str, project_root: Path) -> str:
+    """仅为 Lite 数据文件创建目录，服务地址直接交给 PyMilvus。"""
+    if value.startswith(("http://", "https://")):
+        return value
+    path = _absolute_path(value, project_root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return str(path)
 
 
 def create_mem0_client(settings: Settings) -> Any:
-    """创建 Mem0 SDK，并将其向量库、历史库放到可配置的本地路径。"""
-    project_root = Path(__file__).resolve().parents[3]
-    milvus_uri = _absolute_path(settings.memory_milvus_uri, project_root)
-    history_db_path = _absolute_path(settings.memory_history_db_path, project_root)
-    runtime_dir = _absolute_path(settings.memory_runtime_dir, project_root)
-    milvus_uri.parent.mkdir(parents=True, exist_ok=True)
+    """创建 Mem0 SDK，历史记录和运行文件仍保存在本地。"""
+    milvus_uri = _milvus_uri(settings.memory_milvus_uri, PROJECT_ROOT)
+    history_db_path = _absolute_path(settings.memory_history_db_path, PROJECT_ROOT)
+    runtime_dir = _absolute_path(settings.memory_runtime_dir, PROJECT_ROOT)
     history_db_path.parent.mkdir(parents=True, exist_ok=True)
     runtime_dir.mkdir(parents=True, exist_ok=True)
 
@@ -31,6 +39,9 @@ def create_mem0_client(settings: Settings) -> Any:
     ark_api_key = settings.ark_api_key.get_secret_value() if settings.ark_api_key else ""
     if not ark_api_key:
         raise ValueError("ARK_API_KEY is required when Mem0 uses the Volcano Ark embedder")
+
+    if is_local_milvus(milvus_uri):
+        start_local_milvus()
 
     llm_config: dict[str, Any] = {
         "model": settings.memory_llm_model or settings.openai_model,
@@ -54,7 +65,7 @@ def create_mem0_client(settings: Settings) -> Any:
             "config": {
                 "collection_name": "mercury_agent_memories",
                 "embedding_model_dims": settings.memory_embedding_dimensions,
-                "url": str(milvus_uri),
+                "url": milvus_uri,
             },
         },
         "history_db_path": str(history_db_path),
