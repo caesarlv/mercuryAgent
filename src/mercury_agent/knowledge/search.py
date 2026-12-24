@@ -1,32 +1,70 @@
-"""双路候选召回。向量计算不持有 SQLite 事务，使用发布代次检测跨库快照变化。"""
+"""优先使用 Milvus 原生混合召回。网络调用期间释放 SQLite，回表时再次校验发布代次。"""
 
+import logging
 import sqlite3
+from array import array
 from time import perf_counter
 
 from .config import Identity, Problem
 from .database import Database
-from .fulltext import recall
-from .ranking import fuse
+from .fulltext import document_filter, recall
+from .ranking import cosine, fuse
 from .vectors import KnowledgeVectors
+
+_log = logging.getLogger(__name__)
 
 
 def elapsed(start: float) -> float:
     return round(1000 * (perf_counter() - start), 2)
 
 
-def hydrate(conn: sqlite3.Connection, kb: str, ids: set[str]) -> dict[str, dict]:
+def hydrate(
+    conn: sqlite3.Connection,
+    kb: str,
+    ids: set[str],
+    *,
+    with_vector: bool = False,
+    allowed_docs: frozenset[str] | None = None,
+    excluded_chunks: frozenset[str] = frozenset(),
+) -> dict[str, dict]:
+    # 外部索引可能返回范围外的主键。只用再次核对过的 ID 回表取原文和向量。
+    if excluded_chunks:
+        ids = ids.difference(excluded_chunks)
     if not ids:
         return {}
     params = ",".join("?" for _ in ids)
+    projection = ",c.vector" if with_vector else ""
+    condition, doc_args = document_filter(allowed_docs)
     rows = conn.execute(
         f"""SELECT c.chunk_id,c.text,c.section,c.page,c.position-1 ordinal,
-        d.id doc_id,d.filename,v.version,v.job_id version_id,v.sha256
+        d.id doc_id,d.filename,v.version,v.job_id version_id,v.sha256{projection}
         FROM chunks c JOIN versions v ON c.job_id=v.job_id
         JOIN documents d ON d.id=v.document_id AND v.version=d.active_version
-        WHERE d.kb_id=? AND v.status='ready' AND c.chunk_id IN ({params})""",
-        (kb, *ids),
+        WHERE d.kb_id=? AND v.status='ready' AND c.chunk_id IN ({params}){condition}""",
+        (kb, *ids, *doc_args),
     )
     return {r["chunk_id"]: dict(r) for r in rows}
+
+
+def _snapshot(
+    db: Database, actor: Identity, kb: str, signature: str, allowed_docs: frozenset[str] | None
+):
+    with db.scope(actor, kb) as conn:
+        semantic, gen = conn.execute(
+            "SELECT semantic,generation FROM bases WHERE id=?", (kb,)
+        ).fetchone()
+        ready, missing = [], []
+        if semantic or allowed_docs is not None:
+            condition, doc_args = document_filter(allowed_docs)
+            for job, state, model, native in conn.execute(
+                f"""SELECT v.job_id,v.vector_state,v.embedding_model,v.native_ready FROM versions v
+                   JOIN documents d ON d.id=v.document_id AND d.active_version=v.version
+                   WHERE d.kb_id=? AND v.status='ready'{condition}""",
+                (kb, *doc_args),
+            ):
+                target = ready if native and state == "ready" and model == signature else missing
+                target.append(job)
+        return semantic, gen, ready, missing
 
 
 def search(
@@ -38,66 +76,135 @@ def search(
     *,
     mode: str = "hybrid",
     top_k: int = 5,
+    allowed_docs: frozenset[str] | None = None,
+    excluded_chunks: frozenset[str] = frozenset(),
 ) -> dict:
     start = perf_counter()
     limit = max(24, top_k * 6)
+    restrictions = {"excluded_chunks": excluded_chunks} if excluded_chunks else {}
     query_vector = None
     for _ in range(2):
         t = perf_counter()
-        with db.scope(actor, kb) as conn:
-            semantic, gen = conn.execute(
-                "SELECT semantic,generation FROM bases WHERE id=?", (kb,)
-            ).fetchone()
-            lexical = recall(conn, kb, query, limit) if mode != "dense" else []
-            active = []
-            if semantic and mode != "lexical":
-                active = conn.execute(
-                    """SELECT v.job_id,v.vector_state,v.embedding_model FROM versions v
-                 JOIN documents d ON d.id=v.document_id AND d.active_version=v.version
-                 WHERE d.kb_id=? AND v.status='ready'""",
-                    (kb,),
-                ).fetchall()
-        clocks = {"lexical": elapsed(t)}
-        dense = []
+        semantic, gen, ready, missing = _snapshot(db, actor, kb, vectors.fingerprint, allowed_docs)
+        # 空范围也必须先通过知识库授权，但所有模式都不需要访问向量服务。
+        if allowed_docs is not None and not (ready or missing):
+            return dict(
+                hits=[],
+                mode=mode,
+                backend="none",
+                warning="指定范围内没有可检索的生效版本。",
+                timings_ms=dict(retrieval=elapsed(t), rank=0.0, total=elapsed(start)),
+                generation=gen,
+                candidates=dict(lexical=0, dense=0, unique=0),
+            )
+        lexical, dense = [], []
+        native = None
+        backend = "sqlite_fts5"
         warning = None
-        t = perf_counter()
-        if mode != "lexical":
-            usable = [
-                job
-                for job, state, signature in active
-                if state == "ready" and signature == vectors.fingerprint
-            ]
-            if not semantic:
+        if not semantic:
+            if mode != "lexical":
                 warning = "此库仅启用了关键词检索。"
-            elif not usable:
-                warning = "暂无可用的向量索引，请检查文档状态并按需重建。"
-            else:
-                try:
-                    if query_vector is None:
+        elif not ready:
+            warning = "原生索引尚未就绪，请查看文档状态。"
+        elif mode == "lexical" and missing:
+            # BM25 依赖语料统计，不能直接比较两套索引算出的原始分数。
+            warning = "部分文档缺少原生索引，统一使用本地关键词索引。"
+        else:
+            try:
+                if mode != "lexical" and query_vector is None:
+                    try:
                         query_vector = vectors.embed(query, query=True)
-                    dense = vectors.search(kb, usable, query_vector, limit)
-                    if len(usable) < len(active):
-                        warning = "部分版本没有可用向量，语义召回仅覆盖已就绪的版本。"
-                except Exception:
-                    warning = "目前无法使用语义检索。"
-            if mode == "dense" and (not usable or (warning and not dense)):
-                raise Problem(503, "dense_unavailable", warning or "无法使用语义检索。")
-            if semantic and warning and mode == "hybrid" and not dense:
-                warning += " 本次使用关键词检索。"
-        clocks["dense"] = elapsed(t)
-        t = perf_counter()
+                    except Exception:
+                        if mode == "dense" or missing or not vectors.available():
+                            raise
+                        warning = "查询向量生成失败，本次使用 Milvus BM25。"
+                if mode == "lexical" or query_vector is None:
+                    lexical = vectors.bm25(kb, ready, query, limit, **restrictions)
+                    backend = "milvus_bm25"
+                elif mode == "dense":
+                    dense = vectors.search(kb, ready, query_vector, limit, **restrictions)
+                    backend = "milvus_dense"
+                    if missing:
+                        warning = "部分文档的语义索引未就绪，语义检索只覆盖已就绪的版本。"
+                else:
+                    native = vectors.hybrid(kb, ready, query, query_vector, limit, **restrictions)
+                    backend = "mixed" if missing else "milvus_hybrid"
+                    if missing:
+                        warning = "部分文档缺少原生索引，已为这些版本补充本地关键词检索。"
+            except Exception as exc:
+                _log.warning("原生检索暂不可用 (%s)", type(exc).__name__)
+                warning = "暂时无法使用原生检索。"
+
+        if mode == "dense" and backend != "milvus_dense":
+            raise Problem(503, "dense_unavailable", warning or "语义检索不可用。")
+
         with db.scope(actor, kb) as conn:
             if gen != conn.execute("SELECT generation FROM bases WHERE id=?", (kb,)).fetchone()[0]:
+                # 片段主键绑定具体版本，切换版本后需重新计算章节范围。
+                if excluded_chunks:
+                    raise Problem(409, "index_changed", "资料已变化，请重新检索。")
                 continue
-            chunks = hydrate(conn, kb, {cid for cid, _ in lexical + dense})
-        hits = fuse(query, lexical, dense, chunks, top_k=top_k, mode=mode)
-        clocks.update(rank=elapsed(t), total=elapsed(start))
+            if backend == "sqlite_fts5":
+                lexical = recall(conn, kb, query, limit, allowed_docs=allowed_docs, **restrictions)
+                if semantic and mode == "hybrid":
+                    warning = (warning or "") + " 本次使用本地关键词检索。"
+            elif backend == "mixed":
+                lexical = recall(
+                    conn,
+                    kb,
+                    query,
+                    limit,
+                    versions=missing,
+                    allowed_docs=allowed_docs,
+                    **restrictions,
+                )
+            ids = {cid for cid, _ in lexical + dense + (native or [])}
+            chunks = hydrate(
+                conn,
+                kb,
+                ids,
+                with_vector=native is not None,
+                allowed_docs=allowed_docs,
+                **restrictions,
+            )
+
+        retrieval = elapsed(t)
+        t = perf_counter()
+        if backend != "sqlite_fts5":
+            # 拒绝后端意外返回的其他版本，即使它也属于当前用户。
+            allowed = set(ready)
+            supplement = {cid for cid, _ in lexical} if backend == "mixed" else set()
+            chunks = {
+                cid: row
+                for cid, row in chunks.items()
+                if row["version_id"] in allowed or cid in supplement
+            }
+        if allowed_docs is not None or excluded_chunks:
+            # 即使外部索引返回了错误主键，限定检索的分数与统计也只计算校验通过的候选。
+            lexical = [pair for pair in lexical if pair[0] in chunks]
+            dense = [pair for pair in dense if pair[0] in chunks]
+            if native is not None:
+                native = [pair for pair in native if pair[0] in chunks]
+        if native is not None:
+            native = [(cid, score) for cid, score in native if cid not in supplement]
+            for cid, row in chunks.items():
+                packed = row.pop("vector")
+                if cid not in supplement and packed:
+                    dense.append((cid, cosine(query_vector, array("f", packed).tolist())))
+
+        hits = fuse(query, lexical, dense, chunks, top_k=top_k, mode=mode, native=native)
+        candidates = dict(lexical=len(lexical), dense=len(dense), unique=len(chunks))
+        if native is not None:
+            candidates.update(
+                lexical=None, dense=None, fused=len(native), supplemental=len(lexical)
+            )
         return dict(
             hits=hits,
             mode=mode,
+            backend=backend,
             warning=warning,
-            timings_ms=clocks,
+            timings_ms=dict(retrieval=retrieval, rank=elapsed(t), total=elapsed(start)),
             generation=gen,
-            candidates=dict(lexical=len(lexical), dense=len(dense), unique=len(chunks)),
+            candidates=candidates,
         )
     raise Problem(409, "index_changed", "索引正在切换，请稍后重试。")

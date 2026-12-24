@@ -1,0 +1,28 @@
+# 不依赖专属知识库。可用它测试工具检索、连接复用和用户撤权。
+name = "connector-demo"
+display_name = "连接器练习"
+version = "1.0.0"
+runtime_type = "deepagents"
+model = "deepseek-flash"
+managed = true
+shared = true
+system_prompt = """
+你是连接器练习助手。只查询用户指定的天气或工作目录。
+回答时说明实际调用了哪些工具。缺少参数就向用户确认，工具不可用或调用失败时如实说明。
+"""
+tool_names = [
+    "weather_check_service_status",
+    "weather_search_location",
+    "weather_get_weather_summary",
+    "weather_get_current_conditions",
+    "weather_get_forecast",
+    "weather_get_historical_weather",
+    "weather_get_alerts",
+    "weather_get_air_quality",
+    "weather_get_marine_conditions",
+    "local_filesystem_list_allowed_directories",
+    "local_filesystem_list_directory",
+    "local_filesystem_get_file_info",
+    "local_filesystem_read_text_file",
+]
+skill_names = []

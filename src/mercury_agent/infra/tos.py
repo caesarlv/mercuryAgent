@@ -45,6 +45,14 @@ class TosSkillStorage:
             self._region,
         )
 
+    def exists_prefix(self, prefix: str) -> bool:
+        """判断 bucket 中任意前缀路径下是否存在匹配对象，用于附件的 403/404 区分。"""
+        try:
+            response = self._client().list_objects(self._bucket, prefix=prefix)
+        except Exception as exc:
+            raise SkillStorageError("tos_list_failed") from exc
+        return bool(getattr(response, "contents", None))
+
     async def upload(self, object_key: str, content: bytes) -> None:
         await asyncio.to_thread(self._upload, object_key, content)
 

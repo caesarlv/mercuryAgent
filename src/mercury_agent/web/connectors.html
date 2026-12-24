@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>连接器 · Mercury</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink:#192234; --muted:#606e82; --line:#e3e7ee; --blue:#165ed1; --soft:#edf4ff;
+  font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;color:var(--ink);background:#f5f7fa}
+.page{width:min(1150px,92%);margin:auto}
+.row,.actions,.metrics{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+a{color:var(--blue);text-decoration:none}
+a:hover{text-decoration:underline}
+.push{margin-left:auto}
+main{padding:28px 0 50px}
+h1,h2,p,fieldset,form{margin:0}
+h1{font-size:28px;letter-spacing:-.6px}
+h2{font-size:17px;font-weight:640}
+p,small,.dim{font-size:13px;color:var(--muted);overflow-wrap:anywhere}
+small{display:block}
+button,input,select{font:inherit;border-radius:9px;padding:8px 12px;border:1px solid #d6dde7;background:white;color:inherit;min-width:0}
+button{font-weight:540;cursor:pointer;white-space:nowrap}
+button:hover{background:#f5f8fc}
+button:disabled{opacity:.55;cursor:wait}
+button.primary{background:var(--blue);border-color:transparent;color:white}
+button.primary:hover{background:#084ebd}
+button.danger,.error{color:#b33634}
+button:focus-visible,summary:focus-visible,input:focus,select:focus,a:focus-visible{outline:3px solid #7fb7fe80;outline-offset:2px}
+fieldset{border:0;min-width:0;padding:0}
+#identity>div{min-width:0;overflow-wrap:anywhere}
+#identity{margin:20px 0 16px;justify-content:space-between}
+#switchUser input{width:190px}
+#notice{position:sticky;top:calc(var(--mercury-header-height) + 8px);z-index:1;box-shadow:0 4px 15px #203b700b;padding:10px 14px;margin-bottom:12px;border:1px solid var(--line);border-radius:10px;background:white;overflow-wrap:anywhere}
+#notice:empty{display:none}
+#notice a{margin-left:8px;font-weight:600}
+.layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:18px;align-items:start}
+section,dialog{border-radius:17px;background:white;border:1px solid var(--line);box-shadow:0 3px 8px #1c345703;padding:20px;min-width:0}
+section + section, .history{margin-top:18px}
+section > p{margin:6px 0 16px}
+.service{padding:17px 0;border-top:1px solid var(--line)}
+.service:last-child{padding-bottom:0}
+.service strong{font-size:15px;overflow-wrap:anywhere}
+.service small{margin-top:4px}
+.badge{color:#566174;border-radius:6px;background:#f1f3f7;font-size:12px;padding:3px 8px}
+.good{color:#09694f;background:#e3f6ee}
+.warn{color:#995314;background:#fff3dc}
+.actions{margin-top:11px;gap:8px}
+.actions button{padding:6px 10px;font-size:13px}
+.actions button[disabled]{cursor:not-allowed}
+details{margin-top:8px}
+summary{cursor:pointer;color:var(--blue);font-size:13px}
+code{font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;overflow-wrap:anywhere}
+.tools{margin-top:8px;padding:9px 12px;border-radius:9px;background:#f6f8fb;max-height:210px;overflow:auto}
+.tools code{display:block;padding:3px 0}
+html{scroll-padding-top:calc(var(--mercury-header-height) + 64px)}
+#feishu{scroll-margin-top:10px}
+#feishu h3{font-size:14px;margin:16px 0 2px}
+.feishu-block{display:flex;align-items:start;gap:9px;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px}
+.feishu-group{flex:1;min-width:0;margin:0}
+#feishu input[type=checkbox]{accent-color:var(--blue);flex:none;width:16px;height:16px;margin:2px 0 0;cursor:pointer}
+.feishu-group summary{font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.feishu-group summary span{font-weight:450;margin-left:9px;font-size:12px;color:var(--muted)}
+.feishu-tool{padding:10px 0;font-size:13px}
+.feishu-tool .row{gap:6px}
+.feishu-tool label{display:flex;align-items:start;gap:7px;flex:1;cursor:pointer;overflow-wrap:anywhere}
+.feishu-tool + .feishu-tool{border-top:1px solid var(--line)}
+.feishu-tool code{display:block;color:var(--muted);margin-top:4px}
+.feishu-scopes{margin-top:9px;padding:10px;background:#f6f8fb;border-radius:8px;font-size:13px}
+.feishu-scopes code{display:block;white-space:pre-wrap;user-select:all;line-height:1.75;margin-top:5px}
+.feishu-scopes .row{gap:4px 8px;justify-content:space-between}
+.feishu-scopes button,.feishu-tool button{color:var(--blue);padding:4px 7px;font-size:12px}
+.feishu-guide{margin-top:12px;padding:10px 12px;border-radius:10px;background:#fff7e9;color:#71430f}
+.feishu-guide:empty,.feishu-help:empty{display:none}
+.feishu-help{margin:10px 0;padding:10px 12px;border-radius:10px;background:var(--soft);font-size:13px}
+.feishu-help summary{font-weight:600}
+.feishu-help a{font-weight:600}
+.feishu-help button{white-space:normal}
+.feishu-help small + a{display:inline-block;margin-top:7px}
+label{font-size:13px;font-weight:550}
+#previewForm{display:grid;gap:8px;margin-bottom:12px}
+#previewForm select,#previewForm input{width:100%}
+#previewForm .row{flex-wrap:nowrap}
+#previewInfo{margin-bottom:8px}
+#output:empty{display:none}
+.hit{display:grid;gap:5px;border-top:1px solid var(--line);padding:10px 0 5px}
+.hit code{font-size:13px;font-weight:550}
+.hit small{font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.metrics{gap:0;margin-bottom:12px}
+.metrics div{flex:1;padding-left:16px;border-left:1px solid var(--line)}
+.metrics div:first-child{padding:0;border:0}
+.metrics strong{display:block;font-size:22px;font-weight:590;font-variant-numeric:tabular-nums}
+.scroll{overflow:auto;max-height:410px}
+table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:10px 14px 10px 0}
+th{position:sticky;top:0;background:white;color:var(--muted);font-weight:500}
+dialog{width:min(420px,92vw);color:var(--ink)}
+dialog::backdrop{background:#20345145;backdrop-filter:blur(5px)}
+dialog p,dialog input{margin:13px 0}
+dialog input{width:100%}
+@media(max-width:860px){.layout{grid-template-columns:minmax(0,1fr)}main{padding-top:18px}}
+@media(max-width:540px){
+  h1{font-size:23px}
+  section{padding:16px}
+  #switchUser{display:grid;grid-template-columns:minmax(0,1fr) auto auto;width:100%}
+  #switchUser input{width:100%}
+  button,input,select{padding:8px 10px}
+  .metrics div{padding-left:10px}
+}
+</style>
+</head>
+<body>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main class="page">
+  <fieldset id="controls">
+    <div class="row"><h1>连接器</h1><a href="/docs">API 文档 ↗</a><button class="push" id="refresh">刷新状态</button></div>
+    <div id="identity" class="row">
+      <div><strong id="account">正在加载…</strong><small id="scope"></small></div>
+      <form id="switchUser" class="row" hidden>
+        <input id="target" aria-label="目标用户 ID" maxlength="128" placeholder="输入用户 ID" required>
+        <button type="submit">查看用户</button>
+        <button type="button" id="mine" hidden>返回本人</button>
+      </form>
+    </div>
+    <div id="notice" role="status" aria-live="polite"></div>
+    <div class="layout">
+      <section>
+        <div class="row"><h2>服务与授权</h2><span id="count" class="badge push"></span></div>
+        <p>展开查看已登记的工具。同步 MCP 目录会连接服务，并更新所有用户共享的工具清单。</p>
+        <div id="services"></div>
+      </section>
+      <div>
+        <section>
+          <h2>工具检索预览</h2>
+          <p>先筛出该 Agent 已绑定、用户有权使用的工具，再按问题排序。预览不会执行工具。</p>
+          <form id="previewForm" hidden>
+            <label for="agent">Agent</label>
+            <select id="agent" required></select>
+            <label for="query">模拟用户提问</label>
+            <div class="row">
+              <input id="query" value="北京明天会下雨吗，出门需要带伞吗？" maxlength="4096" required>
+              <button type="submit" class="primary">预览</button>
+            </div>
+          </form>
+          <small id="feishuPreview" class="feishu-help" hidden>飞书预览只展示模型入口。具体操作还要经过本站授权范围和飞书权限检查，请查看飞书卡片里的「可用」标记。</small>
+          <small id="previewInfo" role="status"></small>
+          <div id="output"></div>
+          <details>
+            <summary>怎样理解分数？</summary>
+            <p>BM25 衡量关键词匹配，余弦衡量向量相似度。RRF 将两种排名合并，分数越高越靠前。实际对话中，已授权工具数量不超过上限时会全部保留。Python 与框架内置工具不参与此处的排序。</p>
+          </details>
+        </section>
+        <section>
+          <div class="row"><h2>MCP 连接池</h2><span class="dim push">当前进程</span></div>
+          <p>读取本地目录不会启动 MCP 服务。同步目录或调用工具时才需要连接。飞书 CLI 不占用连接池。</p>
+          <div id="metrics" class="metrics"></div>
+          <small id="totals"></small>
+        </section>
+      </div>
+    </div>
+    <section class="history">
+      <div class="row"><h2>最近调用</h2><span class="dim push">最多 50 条</span></div>
+      <p>当前查看用户的实际工具调用记录。使用请求 ID 可以关联同一次对话产生的多次调用。</p>
+      <div id="log" class="scroll"></div>
+    </section>
+  </fieldset>
+  <dialog id="credential" aria-labelledby="tokenTitle">
+    <form id="credentialForm" autocomplete="off">
+      <h2 id="tokenTitle">绑定第三方令牌</h2>
+      <p id="tokenHelp"></p>
+      <label for="token">连接器的 Bearer 令牌</label>
+      <input type="password" id="token" autocomplete="off" required placeholder="输入服务商提供的令牌">
+      <div class="row">
+        <button class="push" type="button" id="cancelToken">取消</button>
+        <button type="submit" class="primary">绑定</button>
+      </div>
+    </form>
+  </dialog>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const endpoint = "/api/v1/connectors";
+const node = (tag, text, cls) => {
+  const element = document.createElement(tag);
+  if (text != null) element.textContent = text;
+  if (cls) element.className = cls;
+  return element;
+};
+const label = {
+  local_filesystem:"本地文件", weather:"天气", mind_map:"思维导图", volcengine_search:"火山引擎搜索"
+};
+const source = {builtin:"内置目录",sqlite:"已同步",pending:"待同步"};
+const format = t => t ? new Date(t).toLocaleString("zh-CN", {hour12:false}) : "";
+let view, binding;
+async function api(path, method="GET", body) {
+  // actor_id 指明当前操作者，user_id 是授权目标，两者不能互相替代。
+  const url = new URL(path, location.origin);
+  if (url.pathname === endpoint || url.pathname.startsWith(endpoint + "/")) {
+    url.searchParams.set("actor_id", workspaceAccount.id);
+  }
+  const response = await fetch(url.href, {
+    method, cache:"no-store", redirect:"error",
+    headers:body ? {"Content-Type":"application/json"} : {},
+    body:body && JSON.stringify(body)
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error?.message || "请求未完成，HTTP " + response.status);
+    error.status = response.status;
+    error.code = data.error?.code;
+    throw error;
+  }
+  return data;
+}
+function message(text="", failed=false) {
+  el("notice").classList.toggle("error", failed);
+  el("notice").textContent = text;
+}
+async function run(task, hint="正在刷新…") {
+  if (el("controls").disabled) return;
+  el("controls").disabled = true;
+  message(hint);
+  try {
+    const result = await task();
+    message();
+    if (result) el("notice").append(result);
+  } catch (error) {
+    message(error.message || "操作失败，请刷新后重试。", true);
+  } finally {
+    el("controls").disabled = false;
+  }
+}
+function button(parent, title, action, cls) {
+  const b = node("button", title, cls);
+  b.type = "button";
+  b.onclick = action;
+  parent.append(b);
+  return b;
+}
+function resetPreview() {
+  el("feishuPreview").hidden = el("previewForm").hidden || !el("agent").selectedOptions[0]?.dataset.feishu;
+  el("previewInfo").textContent = "";
+  el("output").replaceChildren();
+}
+// 飞书使用服务所在电脑上 CLI 的登录身份。站点授权与飞书工具权限分别展示。
+const cliStates = {
+  ready: ["CLI 已登录", "本站选择的操作还需具备相应的飞书权限。"],
+  missing: ["未安装", "未找到飞书 CLI，请在运行 Mercury 的电脑上检查安装路径。"],
+  login_required: ["待登录", "请先在运行 Mercury 的电脑上登录飞书 CLI，再刷新授权状态。"],
+  unavailable: ["检查失败", "暂时无法读取飞书 CLI 状态，请检查本机 CLI 后重试。"],
+  account_changed: ["账号已变更", "请切回已绑定的飞书账号。若要改绑新账号，请管理员先撤销使用权，再重新授予。"],
+  unchecked: ["待检查", "尚未检查飞书 CLI 登录状态。"]
+};
+// 仅复制权限名，服务端的字段按普通文本显示，不能在这里发起 CLI 登录或执行命令。
+function scopeList(group, label, scopes) {
+  const box = node("div", null, "feishu-scopes");
+  const heading = node("div", null, "row");
+  const value = [...scopes].sort().join("\n");
+  const code = node("code", value);
+  heading.append(node("b", label + " · " + scopes.size));
+  const copy = button(heading, "复制权限", async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      copy.textContent = "已复制";
+      setTimeout(() => { copy.textContent = "复制权限"; }, 2000);
+    } catch {
+      const selection = window.getSelection();
+      selection.selectAllChildren(code);
+      message("请手动复制已选中的权限名。");
+    }
+  });
+  copy.setAttribute("aria-label", "复制" + group + "的" + label + "清单");
+  box.append(heading, code);
+  return box;
+}
+function previewFeishu(example) {
+  const agent = el("agent");
+  if (!Array.from(agent.options).some(o => o.value === "feishu-assistant")) {
+    return message("未找到 feishu-assistant，请先检查 Agent 配置。", true);
+  }
+  agent.value = "feishu-assistant";
+  el("query").value = example;
+  el("previewForm").scrollIntoView({block:"center"});
+  el("previewForm").requestSubmit();
+}
+
+// 同一权限可能被多个操作共用。先按分组去重，再区分应用开通和个人授权。
+function missingScopes(group, rows, checked) {
+  const missing = new Set(rows.flatMap(row => row.missing_scopes || []));
+  const app = new Set(checked ? rows.flatMap(row => row.missing_app_scopes || []) : []);
+  for (const scope of app) missing.delete(scope);
+  const lists = [];
+  if (app.size) lists.push(scopeList(group, "开放平台待开通", app));
+  if (missing.size) lists.push(scopeList(group, checked ? "CLI 待授权" : "缺少的权限（应用待核对）", missing));
+  return lists;
+}
+
+function feishuGroup(card, group, rows, state, open, change) {
+  const block = node("div", null, "feishu-block");
+  const details = node("details", null, "feishu-group");
+  details.dataset.server = "feishu:" + group;
+  details.open = open.has(details.dataset.server);
+  const summary = node("summary", group);
+  const count = node("span");
+  summary.append(count);
+  details.append(summary);
+  const {selected, saved, allowed, ready, checked, editable} = state;
+  function checkbox(label, items) {
+    if (!editable) return null;
+    const input = node("input");
+    input.type = "checkbox";
+    input.setAttribute("aria-label", label);
+    input.onchange = () => {
+      for (const item of items) {
+        if (input.checked) selected.add(item.name);
+        else selected.delete(item.name);
+      }
+      change();
+    };
+    return input;
+  }
+  const all = checkbox("选择整组" + group, rows);
+  if (all) block.append(all);
+  block.append(details);
+  card.append(block);
+  const controls = rows.map(tool => {
+    const row = node("div", null, "feishu-tool");
+    const title = node("div", null, "row");
+    const label = node("label");
+    const input = checkbox(tool.label || tool.name, [tool]);
+    if (input) {
+      input.value = tool.name;
+      label.append(input);
+    }
+    label.append(tool.label || tool.name);
+    const badge = node("span");
+    title.append(label, badge);
+    const preview = allowed.has(tool.name) && tool.example ?
+      button(title, "预览示例", () => previewFeishu(tool.example)) : null;
+    row.append(title, node("code", tool.command || tool.name));
+    details.append(row);
+    return {tool, input, badge, preview};
+  });
+  const missing = node("div");
+  details.append(missing);
+  return () => {
+    const chosen = rows.filter(tool => selected.has(tool.name));
+    const available = chosen.filter(tool => allowed.has(tool.name));
+    if (all) {
+      all.checked = chosen.length === rows.length;
+      all.indeterminate = chosen.length > 0 && !all.checked;
+    }
+    const blocked = ready ? chosen.filter(tool => saved.has(tool.name) && !allowed.has(tool.name)) : [];
+    count.textContent = "已选 " + chosen.length + " / " + rows.length + " · 可用 " + available.length +
+      (blocked.length ? " · 缺权限 " + blocked.length : "");
+    for (const {tool, input, badge, preview} of controls) {
+      const active = selected.has(tool.name);
+      const usable = active && allowed.has(tool.name);
+      if (input) input.checked = active;
+      if (preview) preview.hidden = !usable;
+      const needsApp = checked && tool.missing_app_scopes?.length;
+      badge.textContent = !active ? (saved.has(tool.name) ? "待移除" : "未选择") :
+        usable ? "可用" : !saved.has(tool.name) ? "待确认" : !ready ? "待检查" :
+        needsApp ? "待开通" : "待授权";
+      badge.className = "badge " + (usable ? "good" : active ? "warn" : "");
+    }
+    missing.replaceChildren();
+    if (ready && available.length < chosen.length) {
+      const lists = missingScopes(group, chosen, checked);
+      if (lists.length) missing.append(...lists);
+      else if (chosen.every(tool => saved.has(tool.name))) {
+        missing.append(node("small","尚未取得缺失权限清单，请刷新授权状态。"));
+      }
+    }
+  };
+}
+
+/* MERCURY_FEISHU_AUTH */
+
+function feishuLogin(card, box, actions) {
+  const inputs = Array.from(card.querySelectorAll("button,input")).filter(input => !input.disabled);
+  inputs.forEach(input => input.disabled = true);
+  const finish = async (state, note) => {
+    inputs.forEach(input => input.disabled = false);
+    box.textContent = note;
+    if (["completed","error"].includes(state)) {
+      try {
+        await refresh(workspaceAccount.id, actions);
+        const result = el("feishu")?.querySelector(".feishu-result");
+        if (state === "completed") note += " 如有未保存的勾选，请点「确认授权」或「保存授权范围」。";
+        if (result) { result.hidden = false; result.textContent = note; }
+      } catch { note += " 请刷新页面核对状态。"; }
+    }
+    message(note, state === "error");
+  };
+  message();
+  feishuScan(box, actions, {onFinish:finish}).catch(() => finish("error","无法显示二维码，请重试。"));
+}
+
+function renderFeishu(item, open, update, draft) {
+  const card = node("article", null, "service");
+  card.id = "feishu";
+  const owner = item.owner === true && view.user_id === workspaceAccount.id && view.actor === view.user_id;
+  const granted = owner && item.granted;
+  const ready = granted && item.cli_status === "ready";
+  const checked = item.app_scopes_checked === true;
+  const [state, hint] = cliStates[item.cli_status] || cliStates.unchecked;
+  const title = node("div", null, "row");
+  title.append(node("strong", "飞书"), node("span", "CLI", "badge"),
+    node("span", granted ? "本站已绑定" : owner ? "本站未绑定" : "不可代绑", "badge push " + (granted ? "good" : "")));
+  card.append(title,node("small","通过 Mercury 服务所在电脑的飞书 CLI 执行，使用该电脑上登录的飞书账号。"));
+  if (!owner) {
+    card.append(node("small","仅服务端指定的用户可为自己绑定飞书。"));
+    return card;
+  }
+
+  // 新目录把 LangChain 工具入口和可执行操作分开。旧目录只展示原有工具。
+  const progressive = Array.isArray(item.actions);
+  const names = progressive ? item.actions : item.tools;
+  const metadata = new Map((item.tool_details || []).map(tool => [tool.name, tool]));
+  const rows = names.map(name => metadata.get(name) || {name});
+  const editable = progressive && view.admin;
+  const saved = new Set(granted ? (progressive ? item.selected_actions : names) : []);
+  const selected = new Set(draft ? names.filter(name => draft.includes(name)) : saved);
+  const allowed = new Set(ready ? (progressive ? item.available_actions : item.available_tools) : []);
+  const total = progressive ? item.action_count ?? rows.length : rows.length;
+  const current = rows.filter(row => allowed.has(row.name));
+  const totals = node("b");
+  if (progressive) {
+    const intro = node("div", null, "feishu-help");
+    intro.append(totals,
+      node("small", "模型入口 " + item.tools.length + " 个。飞书 Skill 提供操作指引。Agent 按需用 feishu_cli_help 查询命令和参数，再通过 feishu_cli_execute 执行。每次执行都会检查本站选择和飞书权限。"));
+    card.append(intro);
+  }
+  if (granted) card.append(node("small",state + " · " + hint));
+  const actions = node("div", null, "actions");
+  if (view.admin && granted) button(actions, "刷新授权状态", () => update("/sync", "POST", null, "已检查飞书 CLI 授权状态。", [...selected]));
+  if (current.length && item.authorized) {
+    button(actions, "预览飞书工具", () => previewFeishu(current[0].example || "查看飞书文档"));
+  }
+  if (view.admin && granted) {
+    button(actions, "撤销使用权", () => {
+      if (!confirm("撤销本站对飞书的使用权？本机飞书 CLI 将保持登录。")) return;
+      update("/grant", "PUT", {user_id:view.user_id,enabled:false}, "已撤销本站使用权。");
+    }, "danger");
+  }
+  if (actions.childElementCount) card.append(actions);
+  if (granted) card.append(node("small","撤销使用权仅解除本站绑定，不会退出本机飞书 CLI。"));
+  if (!granted && !editable) {
+    card.append(node("small","请联系管理员确认本站授权范围。"));
+    return card;
+  }
+
+  if (editable) {
+    card.append(node("h3", "选择允许本站使用的操作"),
+      node("small", "勾选整组，或展开逐项选择。确认后生效。"));
+  }
+  const groups = new Map(["群聊与消息","日程","云文档","电子表格"].map(name => [name,[]]));
+  for (const row of rows) {
+    const group = row.group || "飞书工具";
+    if (!groups.has(group)) groups.set(group,[]);
+    groups.get(group).push(row);
+  }
+  const syncGroups = [];
+  const context = {selected, saved, allowed, ready, checked, editable};
+  for (const [group, members] of groups) {
+    if (members.length) syncGroups.push(feishuGroup(card,group,members,context,open,renderSelection));
+  }
+  const summary = node("details");
+  const headline = node("summary");
+  summary.append(headline);
+  const guide = node("div",null,"feishu-guide");
+  const submit = node("div",null,"actions");
+  const login = node("div",null,"feishu-help feishu-result");
+  login.hidden = true;
+  if (editable) card.append(summary);
+  card.append(guide);
+  let save, authorize;
+  if (editable) {
+    save = button(submit, granted ? "保存授权范围" : "确认授权", () => {
+      const body = {user_id:view.user_id,enabled:true,actions:[...selected]};
+      update("/grant", "PUT", body, "已保存本站飞书授权范围。");
+    }, "primary");
+    authorize = button(submit, "飞书扫码授权", () => {
+      login.hidden = false;
+      feishuLogin(card, login, [...selected]);
+    });
+    card.append(submit, node("small","刷新页面后，保持相同选择再点扫码即可找回未过期的二维码。重新登录可能影响本机 CLI 原有权限，修改勾选后需保存范围。"), login);
+  }
+  function renderSelection() {
+    syncGroups.forEach(render => render());
+    const chosen = rows.filter(row => selected.has(row.name));
+    totals.textContent = "共 " + total + " 项只读操作 · 已勾选 " + chosen.length + " 项 · 当前可用 " + current.length + " 项";
+    const scopes = new Set(chosen.flatMap(row => row.scopes || []));
+    const dirty = selected.size !== saved.size || chosen.some(row => !saved.has(row.name));
+    login.replaceChildren();
+    login.hidden = true;
+    if (editable) {
+      summary.hidden = !chosen.length;
+      headline.textContent = "已选 " + chosen.length + " 项 · 查看所需的 " + scopes.size + " 个权限" + (dirty ? " · 未保存" : "");
+      summary.replaceChildren(headline, scopeList("已选操作", "所需权限", scopes));
+      save.disabled = !dirty || !chosen.length;
+      authorize.disabled = !chosen.length;
+    }
+    guide.replaceChildren();
+    if (!chosen.length && editable) {
+      guide.append(node("small", granted ? "保留至少一项操作，或点「撤销使用权」解除绑定。" : "请至少选择一项操作后确认授权。"));
+    } else if (ready && chosen.some(row => row.missing_scopes?.length || row.missing_app_scopes?.length)) {
+      guide.append(node("b","部分操作还不能使用，可以先扫码申请。"),
+        node("small","点「飞书扫码授权」，用飞书扫一扫。若飞书提示应用缺权限，展开分组复制缺项，交给应用管理员开通后再试。"));
+    } else if (!ready && editable && selected.size) {
+      guide.append(node("small","若 CLI 尚未登录，请先完成「飞书扫码授权」，再确认本站授权。"));
+    }
+  }
+  renderSelection();
+  return card;
+}
+function renderService(item, own, open, draft) {
+  const name = item.name;
+  const path = endpoint + "/" + encodeURIComponent(name);
+  const cli = name === "feishu" && item.transport === "cli";
+  function update(suffix, method, body, done, selection) {
+    run(async () => {
+      try {
+        await api(path + suffix, method, body);
+      } catch (error) {
+        if (cli && error.status === 409 && body?.enabled) {
+          throw new Error(error.message + " 若尚未登录，请先点「飞书个人授权」，再确认授权。");
+        }
+        throw error;
+      }
+      await refresh(view.user_id, selection);
+      return done;
+    }, suffix !== "/sync" ? "正在更新授权…" : cli ? "正在检查飞书 CLI 授权…" : "正在连接服务、同步工具目录…");
+  }
+  if (cli) return renderFeishu(item, open, update, draft);
+  const card = node("article", null, "service");
+  const title = node("div", null, "row");
+  const auth = {oauth:"OAuth",bearer:"个人令牌",service:"本地服务"}[item.auth];
+  const weather = name === "weather";
+  const readOnly = weather && item.granted && item.read_only;
+  const status = !item.granted ? "未授予权限" : readOnly ? "已授权 · 只读" : item.authorized ? "已授权" : "待绑定";
+  title.append(node("strong", label[name] || name), node("span", item.transport === "stdio" ? "stdio" : "HTTP", "badge"),
+      node("span", status, "badge push " + (item.authorized ? "good" : item.granted ? "warn" : "")));
+  card.append(title, node("small", [label[name] ? name : "", auth, source[item.source] || item.source, format(item.last_sync)].filter(Boolean).join(" · ")));
+  if (readOnly) card.append(node("small", "仅允许天气查询，不能使用、查看或修改主机的收藏地点。"));
+  if (item.last_error) card.append(node("small", "上次同步失败 · " + item.last_error, "error"));
+  const tools = node("details");
+  tools.dataset.server = name;
+  tools.open = open.has(name);
+  tools.append(node("summary", item.tool_count + " 个工具"));
+  const names = node("div", null, "tools");
+  const allowed = new Set(item.available_tools || []);
+  for (const tool of item.tools) {
+    const excluded = readOnly && !allowed.has(tool);
+    const line = node("code", tool);
+    if (excluded) line.append(" ", node("span", "只读时不可用", "badge warn"));
+    names.append(line);
+  }
+  if (!item.tools.length) names.append(node("small", "尚无工具，请管理员同步目录。"));
+  tools.append(names);
+  card.append(tools);
+  const actions = node("div", null, "actions");
+  if (view.admin) {
+    if (own && item.authorized) button(actions, "同步目录", () => update("/sync", "POST", null, "目录已同步。"));
+    if (weather && !readOnly) button(actions, "仅查询", () => {
+      update("/grant", "PUT", {user_id:view.user_id,enabled:true,read_only:true}, "天气已设为只读。");
+    }, item.granted ? "" : "primary");
+    if (readOnly) button(actions, "改为完整授权", () => {
+      if (confirm("允许 " + view.user_id + " 查看、保存和删除主机的收藏地点？")) {
+        update("/grant", "PUT", {user_id:view.user_id,enabled:true,read_only:false}, "已授予完整的天气使用权。");
+      }
+    });
+    button(actions, item.granted ? "撤销使用权" : weather ? "完整授权" : "授予使用权", () => {
+      const enabled = !item.granted;
+      if (!enabled && !confirm("撤销 " + view.user_id + " 对 " + name + " 的使用权？关联凭据也会清除。")) return;
+      update("/grant", "PUT", {user_id:view.user_id, enabled}, enabled ? "已授予使用权。" : "已撤销使用权。");
+    }, item.granted ? "danger" : weather ? "" : "primary");
+  }
+  if (own && item.granted && item.auth !== "service") {
+    if (!view.authenticated) card.append(node("small", "请先在服务端配置 API 访问密钥。"));
+    else {
+      if (item.auth === "oauth") button(actions, item.authorized ? "重新授权" : "开始授权", () => run(async () => {
+        const result = await api(path + "/oauth/start","POST");
+        const url = new URL(result.url);
+        if (url.protocol !== "https:" || url.username || url.password) throw new Error("授权地址不合法。");
+        const line = node("span", "请在新页面完成授权，返回后刷新状态。");
+        const link = node("a", "前往 " + url.host + " ↗");
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        line.append(link);
+        return line;
+      }, "正在获取授权地址…"), "primary");
+      else button(actions, item.authorized ? "更换令牌" : "绑定令牌", () => {
+        binding = path;
+        el("tokenHelp").textContent = "仅为 " + view.actor + " 绑定 " + name + "。令牌由服务端保存，请勿填写 Mercury 登录密钥。";
+        el("credential").showModal();
+      }, "primary");
+      if (item.authorized) button(actions, "解除绑定", () => {
+        if (confirm("清除此连接器的本地凭据并断开连接？")) update("/credential", "DELETE", null, "已解除绑定。");
+      }, "danger");
+    }
+  }
+  if (actions.childElementCount) card.append(actions);
+  return card;
+}
+function renderStats(pool, calls) {
+  el("metrics").replaceChildren();
+  for (const [text, value] of [["已连接",pool.active+" / "+pool.max_connections],["使用中",pool.busy],["空闲",pool.idle]]) {
+    const column = node("div");
+    column.append(node("strong",value),node("small",text));
+    el("metrics").append(column);
+  }
+  el("totals").textContent = "累计建立 " + pool.opened + " · 失败 " + pool.failures + " · 超时 " + pool.timeouts + " · 淘汰 " + pool.evicted;
+  if (!calls.length) {
+    el("log").replaceChildren(node("small", "还没有调用记录。可先在对话中让 Agent 调用一个已授权的工具。"));
+    return;
+  }
+  const table = node("table");
+  const head = table.createTHead().insertRow();
+  for (const col of ["调用时间","服务","工具","状态","耗时","请求 ID"]) head.append(node("th",col));
+  const body = table.createTBody();
+  for (const call of calls) {
+    const row = body.insertRow();
+    const status = {completed:"成功",failed:"失败",cancelled:"已取消"}[call.status] || call.status;
+    for (const value of [format(call.created_at),call.server,call.tool,status,call.elapsed_ms + " ms",call.request_id || "—"]) {
+      row.insertCell().textContent = value;
+    }
+  }
+  el("log").replaceChildren(table);
+}
+async function refresh(userId=view?.user_id || workspaceAccount.id, draft) {
+  const data = await api(endpoint + (userId ? "?" + new URLSearchParams({user_id:userId}) : ""));
+  await workspaceAccount.ready;
+  const open = new Set(Array.from(document.querySelectorAll("details[data-server][open]"), e=>e.dataset.server));
+  const previous = view?.user_id;
+  view = data;
+  const own = data.actor === data.user_id;
+  const myself = data.user_id === workspaceAccount.id;
+  const url = new URL(location.href);
+  url.searchParams.set("user_id", data.user_id);
+  history.replaceState(null, "", url);
+  el("account").textContent = (myself ? "当前用户 · " : "授权对象 · ") + workspaceAccount.label(data.user_id);
+  el("scope").textContent = myself ?
+    (data.authenticated ? "已使用访问密钥登录" : "本地学习模式") + (data.admin && own ? " · 管理员" : "") :
+    "这里只调整授权对象，不会切换顶部的当前用户。";
+  el("switchUser").hidden = !data.admin;
+  el("target").value = data.user_id;
+  el("mine").hidden = myself;
+  el("count").textContent = "已授权 " + data.items.filter(item=>item.authorized).length + " / " + data.items.length;
+  el("services").replaceChildren(...data.items.map(item=>renderService(item, own, open, draft)));
+  if (!previous && location.hash === "#feishu") el("feishu")?.scrollIntoView();
+  if (!data.items.length) el("services").append(node("small","暂无可用连接器，请联系管理员。"));
+  renderStats(data.pool, data.calls);
+  const agent = el("agent");
+  const current = previous === data.user_id ? agent.value : "";
+  agent.replaceChildren();
+  el("previewForm").hidden = true;
+  resetPreview();
+  if (!myself) {
+    el("previewInfo").textContent = "当前不能查看该用户的 Agent 列表。请先切换到该用户，再预览工具。";
+    return;
+  }
+  const catalog = await api("/api/v1/agents?" + new URLSearchParams({user_id:workspaceAccount.id}));
+  if (!catalog.agents.length) {
+    el("previewInfo").textContent = "当前用户暂无可用 Agent。";
+    return;
+  }
+  const definitions = new Map((catalog.definitions || []).map(def => [def.name, def]));
+  agent.replaceChildren(...catalog.agents.map(name => {
+    const def = definitions.get(name);
+    const option = new Option((def?.display_name || name) + (def?.owner_id ? " · 个人" : " · 共享"), name);
+    if (name === "feishu-assistant" || def?.tool_names?.some(tool => tool.startsWith("feishu_cli_"))) {
+      option.dataset.feishu = "yes";
+    }
+    return option;
+  }));
+  const demo = catalog.agents.includes("connector-demo") ? "connector-demo" : catalog.default_agent;
+  agent.value = catalog.agents.includes(current) ? current : catalog.agents.includes(demo) ? demo : catalog.agents[0];
+  el("previewForm").hidden = false;
+  resetPreview();
+}
+el("refresh").onclick = () => run(() => refresh());
+el("switchUser").onsubmit = event => {
+  event.preventDefault();
+  const user = el("target").value.trim();
+  if (user) run(() => refresh(user));
+};
+el("mine").onclick = () => run(() => refresh(workspaceAccount.id));
+el("cancelToken").onclick = () => el("credential").close();
+el("credential").onclose = () => { el("token").value = ""; };
+el("credentialForm").onsubmit = event => {
+  event.preventDefault();
+  const token = el("token").value.trim();
+  if (!token) return;
+  el("token").value = "";
+  el("credential").close();
+  run(async () => {
+    await api(binding + "/credential", "PUT", {token});
+    await refresh();
+    return "已绑定凭据。";
+  }, "正在绑定…");
+};
+el("agent").onchange = el("query").oninput = resetPreview;
+el("previewForm").onsubmit = event => {
+  event.preventDefault();
+  const query = el("query").value.trim();
+  if (!view || !query || view.user_id !== workspaceAccount.id || !el("agent").value) return;
+  resetPreview();
+  run(async () => {
+    const data = await api(endpoint + "/preview", "POST", {user_id:view.user_id, agent_name:el("agent").value, query});
+    if (data.items.some(tool => tool.name.startsWith("feishu_cli_"))) el("feishuPreview").hidden = false;
+    const preserved = data.items.filter(tool => tool.score === 0).length;
+    el("previewInfo").textContent = data.items.length ?
+      "保留 " + data.items.length + " 个工具 · 上限 " + data.top_k +
+      (preserved ? "。候选数量未超上限，额外保留 " + preserved + " 个未命中的工具。" : "") :
+      "未命中工具，请检查提问、Agent 绑定和用户授权。";
+    for (const [index, tool] of data.items.entries()) {
+      const hit = node("div",null,"hit");
+      const meaning = {feishu_cli_help:" · 查看命令用法",feishu_cli_execute:" · 执行已授权操作"};
+      hit.append(node("code", (index+1) + ". " + tool.name + (meaning[tool.name] || "")),node("small","BM25 " + tool.bm25.toFixed(3) + " · 余弦 " + tool.cosine.toFixed(3) + " · RRF " + tool.score.toFixed(4)));
+      el("output").append(hit);
+    }
+  }, "正在对授权工具排序…");
+};
+run(async () => {
+  const target = new URLSearchParams(location.search).get("user_id");
+  try {
+    await refresh(target || workspaceAccount.id);
+  } catch (error) {
+    if (!target || view) throw error;
+    await refresh();
+    return "无法查看指定用户，已切回本人。" + error.message;
+  }
+});
+</script>
+</body>
+</html>

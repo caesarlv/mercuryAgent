@@ -6,11 +6,13 @@ from pydantic import BaseModel, ConfigDict
 
 AgentEventType = Literal[
     "turn_started",
+    "knowledge_step",
     "memory_retrieved",
     "memory_saved",
     "memory_save_failed",
+    "memory_queued",
+    "memory_unchanged",
     "assistant_message",
-    "frontier_cards",
     "token_usage",
     "tool_started",
     "tool_finished",

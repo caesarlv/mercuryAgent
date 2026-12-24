@@ -19,7 +19,7 @@ Agent 准备调用模型
 
 ## Middleware 类怎么写
 
-实现位于 `src/mercury_agent/infra/runtime_factories.py`：
+实现位于 `src/mercury_agent/infra/middleware/token_usage.py`：
 
 ```python
 class TokenUsageMiddleware(AgentMiddleware):
@@ -69,7 +69,7 @@ DeepAgents 和 ReAct 两个 RuntimeFactory 都会组装 middleware 列表：
 
 ```python
 middleware = [
-    _memory_prompt_middleware(definition.system_prompt),
+    memory_prompt_middleware(definition.system_prompt),
     TokenUsageMiddleware(),
 ]
 ```

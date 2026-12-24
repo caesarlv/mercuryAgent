@@ -14,7 +14,7 @@ from mercury_agent.core.config import Settings
 from mercury_agent.knowledge import vectors
 from mercury_agent.knowledge.vectors import KnowledgeVectors
 
-NAME = "mercury_agent_knowledge"
+NAME = "mercury_agent_knowledge_v2"
 VECTOR = [0.5, 0.0, 0.3]
 
 
@@ -59,7 +59,7 @@ def test_only_local_standalone_and_independent_space(settings, services):
     ):
         store = KnowledgeVectors(settings.model_copy(update=update))
         assert not store.configured and not store.available()
-    for reserved in ("mercury_agent_memories", "a;drop", ""):
+    for reserved in ("mercury_agent_memories", "mercury_agent_knowledge", "a;drop", ""):
         with pytest.raises(ValueError):
             KnowledgeVectors(settings, collection_name=reserved)
     assert not services.health.called
@@ -104,7 +104,7 @@ def test_schema_index_filter_parameters_and_deletion(settings, services):
     assert not services.connect.called
     kb = 'kb" or kb_id != "'
     version = 'v1"] or chunk_id in ["x'
-    store.upsert(kb, version, [("a", VECTOR)])
+    store.upsert(kb, version, [("a", VECTOR, "支付 PAY-409")])
     call = db.create_collection.call_args
     assert call.args == (NAME,) and call.kwargs["consistency_level"] == "Strong"
     schema = call.kwargs["schema"]
@@ -113,6 +113,11 @@ def test_schema_index_filter_parameters_and_deletion(settings, services):
     assert schema.fields[-1].params["dim"] == len(VECTOR)
     index = db.create_index.call_args.args[1][0].to_dict()
     assert index["index_type"] == "HNSW" and index["metric_type"] == "COSINE"
+    sparse = db.create_index.call_args.args[1][1].to_dict()
+    assert sparse["index_type"] == "SPARSE_INVERTED_INDEX" and sparse["metric_type"] == "BM25"
+    (fn,) = schema.to_dict()["functions"]
+    assert fn["type"] == pymilvus.FunctionType.BM25
+    assert fn["input_field_names"] == ["tokens"] and fn["output_field_names"] == ["sparse"]
     assert db.upsert.call_args.kwargs["data"] == [
         dict(
             chunk_id="a",
@@ -120,6 +125,7 @@ def test_schema_index_filter_parameters_and_deletion(settings, services):
             version_id=version,
             fingerprint=store.fingerprint,
             embedding=VECTOR,
+            tokens="支付 zzq7061792d343039",
         )
     ]
     assert store.search(kb, [version], VECTOR, 5) == [("b", 0.9), ("a", -0.5)]
@@ -146,7 +152,10 @@ def test_outage_reconnect_and_unrelated_collection_guard(settings, services):
     schema = db.create_collection.call_args.kwargs["schema"]
     db.has_collection.return_value = True
     db.describe_collection.return_value = schema.to_dict()
-    db.describe_index.return_value = db.create_index.call_args.args[1][0].to_dict()
+    indexes = {
+        idx.to_dict()["index_name"]: idx.to_dict() for idx in db.create_index.call_args.args[1]
+    }
+    db.describe_index.side_effect = lambda name, index, **kwargs: indexes.get(index)
     services.health.side_effect = ConnectionRefusedError()
     assert not store.available()
     with pytest.raises(RuntimeError):
@@ -185,3 +194,52 @@ def test_concurrent_clients_are_lazy_and_ark_is_thread_local(settings, services)
     store.close()
     store.close()
     services.db.close.assert_called_once()
+
+
+def test_one_native_hybrid_call_filters_both_branches_and_preserves_rrf(settings, services):
+    store = KnowledgeVectors(settings)
+    db = services.db
+    db.hybrid_search.return_value = [
+        [{"id": "b", "distance": 0.031}, {"id": "a", "distance": 0.059}]
+    ]
+    kb, jobs = 'kb" or 1==1', ['v" or true']
+    assert store.hybrid(kb, jobs, "支付 PAY-409", VECTOR, 24) == [("a", 0.059), ("b", 0.031)]
+    assert not db.search.called
+    call = db.hybrid_search.call_args
+    assert call.args == (NAME,)
+    assert call.kwargs["consistency_level"] == "Strong"
+    assert call.kwargs["ranker"].dict()["params"]["k"] == 32
+    sparse, dense = call.kwargs["reqs"]
+    for r in (sparse, dense):
+        assert kb not in r.expr and jobs[0] not in r.expr and r.limit == 24
+        assert r.expr_params == {"kb": kb, "versions": jobs, "signature": store.fingerprint}
+    assert sparse.anns_field == "sparse" and sparse.param["metric_type"] == "BM25"
+    assert dense.anns_field == "embedding" and dense.param["metric_type"] == "COSINE"
+    assert sparse.data == ["支付 zzq7061792d343039"] and dense.data == [VECTOR]
+    store.bm25(kb, jobs, "支付 PAY-409", 6)
+    assert db.search.call_args.kwargs["anns_field"] == "sparse"
+    assert db.search.call_args.kwargs["filter_params"] == sparse.expr_params
+    assert not services.ark.called
+
+
+def test_sparse_index_repaired_without_recreating_existing_collection(settings, services):
+    store = KnowledgeVectors(settings)
+    db = services.db
+    store.bm25("kb", ["v"], "测试", 1)
+    store.close()
+    schema = db.create_collection.call_args.kwargs["schema"].to_dict()
+    db.has_collection.return_value = True
+    db.describe_collection.return_value = schema
+    current = db.create_index.call_args.args[1][0].to_dict()
+    db.describe_index.side_effect = lambda name, index, **kw: (
+        current if index == "embedding_hnsw" else None
+    )
+    store.bm25("kb", ["v"], "测试", 1)
+    assert db.create_collection.call_count == 1
+    (new_index,) = db.create_index.call_args.args[1]
+    assert new_index.to_dict()["index_name"] == "sparse_bm25"
+    store.close()
+    schema["functions"] = []
+    with pytest.raises(RuntimeError):
+        store.bm25("kb", ["v"], "测试", 1)
+    assert not db.drop_collection.called

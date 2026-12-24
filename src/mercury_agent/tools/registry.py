@@ -17,7 +17,7 @@ class ToolMetadata:
     """可供开发者检查的工具目录信息，不包含工具执行对象。"""
 
     name: str
-    source_type: Literal["python", "mcp"]
+    source_type: Literal["python", "mcp", "cli"]
     source_name: str
     upstream_name: str | None
     description: str
@@ -66,6 +66,14 @@ class ToolRegistry:
             source_type="mcp",
             source_name=server_name,
             upstream_name=upstream_name,
+        )
+
+    def register_cli(self, tool: BaseTool, *, server_name: str, upstream_name: str) -> None:
+        """登记固定的本地 CLI 动作，公开名称与工具目录保持一致。"""
+        if tool.name != f"{server_name}_{upstream_name}":
+            raise ToolRegistryError(f"CLI 工具名与来源不符：{tool.name!r}")
+        self._register(
+            tool, source_type="cli", source_name=server_name, upstream_name=upstream_name
         )
 
     def register_discovered_mcp(
@@ -128,7 +136,7 @@ class ToolRegistry:
         self,
         tool: BaseTool,
         *,
-        source_type: Literal["python", "mcp"],
+        source_type: Literal["python", "mcp", "cli"],
         source_name: str,
         upstream_name: str | None,
     ) -> None:

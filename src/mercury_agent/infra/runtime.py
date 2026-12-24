@@ -11,24 +11,35 @@ from langchain_core.tools import BaseTool
 from langchain_openai import ChatOpenAI
 
 from mercury_agent.agent_definitions import load_agent_definitions
-from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
+from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError, publish_definition
+from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT, AgentDefinition
+from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
-from mercury_agent.application.research import AGENT_NAME
+from mercury_agent.application.research import AGENT_NAME, RESEARCH_TOOLS
 from mercury_agent.application.services import (
     AgentRuntimeService,
     AgentService,
     ApplicationServices,
     LangChainService,
 )
+from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.core.config import Settings
-from mercury_agent.core.errors import ConfigurationError
+from mercury_agent.core.errors import ConfigurationError, VisionModelNotConfiguredError
 from mercury_agent.infra.runtime_factories import (
     DeepAgentsRuntimeFactory,
     ReActRuntimeFactory,
     RuntimeFactoryRegistry,
 )
 from mercury_agent.infra.volcengine_search import MCP_NAME
+from mercury_agent.knowledge.agent import KnowledgeAgent
+from mercury_agent.knowledge.service import KnowledgeService
 from mercury_agent.skill_definitions import SkillRegistry
+from mercury_agent.skill_definitions.registry import SkillDefinitionLoadError
+from mercury_agent.tools.delegation import (
+    agent_library_tool,
+    knowledge_delegation,
+    private_delegation,
+)
 from mercury_agent.tools.registry import ToolRegistry, ToolRegistryError
 from mercury_agent.tools.research import research_tools
 from mercury_agent.tools.word_count import count_words
@@ -46,6 +57,9 @@ def build_application_services(
     managed_skills: Sequence[Mapping[str, Any]] = (),
     skill_bindings: Mapping[str, Sequence[str]] | None = None,
     skill_registry: SkillRegistry | None = None,
+    knowledge: KnowledgeService | None = None,
+    records: LocalDataService | None = None,
+    connectors: ConnectorService | None = None,
 ) -> ApplicationServices:
     """在 FastAPI 启动时加载 Agent 定义并创建进程级应用服务。"""
     api_key = settings.openai_api_key.get_secret_value()
@@ -83,44 +97,131 @@ def build_application_services(
         [f"{item.name} ({item.source})" for item in skill_registry.describe()],
     )
 
-    tool_registry = ToolRegistry()
-    try:
-        tool_registry.register_python(
-            count_words,
-            source_name="mercury_agent.tools.word_count",
-        )
-        for tool in mcp_tools:
-            tool_registry.register_discovered_mcp(
-                tool,
-                server_names=mcp_server_names,
-            )
-        if any(t.name == MCP_NAME for t in mcp_tools):
-            (provider,) = tool_registry.resolve([MCP_NAME], agent_name=AGENT_NAME)
-            for research_tool in research_tools(provider):
-                tool_registry.register_python(
-                    research_tool, source_name="mercury_agent.tools.research"
-                )
-    except ToolRegistryError as exc:
-        raise AgentDefinitionLoadError(f"Tool Registry 初始化失败：{exc}") from exc
+    def build_registry() -> ToolRegistry:
+        registry = ToolRegistry()
+        try:
+            registry.register_python(count_words, source_name="mercury_agent.tools.word_count")
+            for tool in mcp_tools:
+                registry.register_discovered_mcp(tool, server_names=mcp_server_names)
+            if connectors:
+                for spec in connectors.registry.tools.values():
+                    register = (
+                        registry.register_cli if spec.server == "feishu" else registry.register_mcp
+                    )
+                    register(
+                        connectors.proxy(spec), server_name=spec.server, upstream_name=spec.upstream
+                    )
+            if any(item.name == MCP_NAME for item in registry.describe()):
+                (provider,) = registry.resolve([MCP_NAME], agent_name=AGENT_NAME)
+                for tool in research_tools(provider):
+                    registry.register_python(tool, source_name="mercury_agent.tools.research")
+        except ToolRegistryError as exc:
+            raise AgentDefinitionLoadError(f"工具目录初始化失败：{exc}") from exc
+        return registry
 
-    logger.info(
-        "Tool Registry 初始化完成: %s",
-        [
-            f"{item.name} ({item.source_type}:{item.source_name})"
-            for item in tool_registry.describe()
-        ],
-    )
+    tool_registry = build_registry()
+    has_search = any(item.name == MCP_NAME for item in tool_registry.describe())
 
+    memory_enabled = bool(getattr(memory_service, "store", None))
     runtime_factories = RuntimeFactoryRegistry(
         {
-            "deepagents": DeepAgentsRuntimeFactory(),
-            "react": ReActRuntimeFactory(),
+            "deepagents": DeepAgentsRuntimeFactory(connectors, memory_enabled=memory_enabled),
+            "react": ReActRuntimeFactory(connectors, memory_enabled=memory_enabled),
         }
     )
-    agent_services: dict[str, AgentRuntimeService] = {}
+    agent_services: dict[str, AgentRuntimeService | KnowledgeAgent] = {}
     effective_definitions: dict[str, Any] = {}
-    runtime_builders: dict[str, Any] = {}
+    child = KnowledgeAgent(knowledge, records) if knowledge and records else None
+
+    def make_runtime(current: AgentDefinition, *, saver=checkpointer, registry=None):
+        registry = registry or tool_registry
+        if current.name == AGENT_NAME and not has_search:
+            skill_registry.resolve_sources(current.skill_names, agent_name=current.name)
+            return None
+        try:
+            names = current.tool_names
+            # 可选的火山搜索未配置时，其余已声明的工具仍可使用。
+            if connectors and "volcengine_search" not in connectors.local:
+                names = [name for name in names if name != MCP_NAME]
+            legacy = connectors.legacy_feishu if connectors else {}
+            if any(name in legacy for name in names):
+                if len(set(names)) != len(names):
+                    raise AgentDefinitionLoadError("Agent 重复声明工具")
+                tools = [
+                    connectors.proxy(legacy[name])
+                    if name in legacy
+                    else registry.resolve([name], agent_name=current.name)[0]
+                    for name in names
+                ]
+            else:
+                tools = list(registry.resolve(names, agent_name=current.name))
+        except ToolRegistryError as exc:
+            raise AgentDefinitionLoadError(str(exc)) from exc
+        if current.private_agents:
+            workers = {}
+            for spec in current.private_agents:
+                if (
+                    spec.name in workers
+                    or RESEARCH_TOOLS.intersection(spec.tool_names)
+                    or current.name in {KNOWLEDGE_AGENT, AGENT_NAME}
+                ):
+                    raise AgentDefinitionLoadError("私有子 Agent 的名称、工具或父级配置无效")
+                child_definition = AgentDefinition(
+                    name="private-worker",
+                    memory_mode="off",
+                    version=current.version,
+                    runtime_type="deepagents",
+                    model=spec.model or current.model,
+                    system_prompt=spec.system_prompt,
+                    tool_names=spec.tool_names,
+                    skill_names=spec.skill_names,
+                    managed=True,
+                    approval_required_tools=spec.approval_required_tools,
+                )
+                workers[spec.name] = make_runtime(child_definition, saver=None, registry=registry)
+            tools.append(private_delegation(workers, current.private_agents))
+        if current.knowledge_delegate or current.private_knowledge:
+            if child is None:
+                raise AgentDefinitionLoadError("知识库问答服务未就绪")
+            if current.knowledge_delegate:
+                tools.append(knowledge_delegation(current.knowledge_delegate, child))
+            if current.private_knowledge:
+                tools.append(agent_library_tool(current.name, child))
+        return runtime_factories.create(
+            runtime_type=current.runtime_type,
+            definition=current,
+            model=_create_chat_model(settings, current.model),
+            tools=tools,
+            skill_sources=skill_registry.resolve_sources(
+                current.skill_names, agent_name=current.name
+            ),
+            approval_required_tools=[n for n in current.approval_required_tools if n in names],
+            checkpointer=saver,
+            skills_root=skills_root,
+        )
+
     for definition in definitions.values():
+        if definition.name == KNOWLEDGE_AGENT or definition.runtime_type == "agentic_rag":
+            if (
+                definition.name != KNOWLEDGE_AGENT
+                or definition.runtime_type != "agentic_rag"
+                or definition.tool_names
+                or definition.approval_required_tools
+                or definition.skill_names
+                or definition.private_agents
+                or definition.private_knowledge
+                or definition.knowledge_delegate
+            ):
+                raise AgentDefinitionLoadError(
+                    "知识库问答使用专用只读运行时，不支持外部工具或技能。"
+                )
+            effective_definitions[definition.name] = definition.model_copy(
+                update={"model": settings.openai_model}
+            )
+            if knowledge is not None and records is not None:
+                knowledge.instructions = definition.system_prompt
+                agent_services[definition.name] = KnowledgeAgent(knowledge, records)
+            continue
         if len(set(definition.approval_required_tools)) != len(definition.approval_required_tools):
             raise AgentDefinitionLoadError(
                 f"Agent {definition.name!r} 的 approval_required_tools 中有重复工具名。"
@@ -133,51 +234,66 @@ def build_application_services(
                 f"Agent {definition.name!r} 的审批工具必须同时出现在 tool_names 中；"
                 f"未声明的工具：{', '.join(unknown_approval_tools)}。"
             )
-        try:
-            selected_tools = tool_registry.resolve(
-                definition.tool_names,
-                agent_name=definition.name,
-            )
-        except ToolRegistryError as exc:
-            raise AgentDefinitionLoadError(str(exc)) from exc
-        skill_names = list((skill_bindings or {}).get(definition.name, definition.skill_names))
+        skill_names = (
+            definition.skill_names
+            if definition.edit_revision
+            else list((skill_bindings or {}).get(definition.name, definition.skill_names))
+        )
         effective_definition = definition.model_copy(update={"skill_names": skill_names})
         effective_definitions[definition.name] = effective_definition
-
-        def make_runtime(current: Any, selected_tools: Sequence[BaseTool] = selected_tools) -> Any:
-            sources = skill_registry.resolve_sources(
-                current.skill_names,
-                agent_name=current.name,
-            )
-            current_model = _create_chat_model(settings, current.model)
-            return runtime_factories.create(
-                runtime_type=current.runtime_type,
-                definition=current,
-                model=current_model,
-                tools=selected_tools,
-                skill_sources=sources,
-                approval_required_tools=current.approval_required_tools,
-                checkpointer=checkpointer,
-                skills_root=skills_root,
-            )
-
-        runtime_builders[definition.name] = make_runtime
-        runtime = make_runtime(effective_definition)
-        agent_services[definition.name] = AgentRuntimeService(runtime)
+        if (definition.knowledge_delegate or definition.private_knowledge) and child is None:
+            continue
+        try:
+            runtime = make_runtime(effective_definition)
+        except (AgentDefinitionLoadError, SkillDefinitionLoadError):
+            if not (
+                definition.managed
+                or definition.edit_revision
+                or definition.name in (skill_bindings or {})
+            ):
+                raise
+            logger.warning("Agent %s 的已保存配置未能装配，可在后台修复", definition.name)
+            continue
+        if runtime is not None:
+            agent_services[definition.name] = AgentRuntimeService(runtime)
 
     logger.info("Agent 定义加载完成: %s", sorted(agent_services))
-    return ApplicationServices(
+    services = ApplicationServices(
         langchain=LangChainService(chain),
+        records=records,
+        knowledge=knowledge,
         agent=AgentService(
             agent_services,
             memory=memory_service,
+            admin_users=settings.connector_admins,
+            feishu=connectors.feishu if connectors else None,
             definitions=effective_definitions,
-            runtime_builder=lambda current: runtime_builders[current.name](current),
+            runtime_builder=make_runtime,
+            definition_writer=lambda d: publish_definition(definitions_root, d),
+            vision_model_factory=lambda: create_vision_chat_model(settings),
         ),
         tool_registry=tool_registry,
         memory=memory_service,
         skill_registry=skill_registry,
     )
+
+    if connectors:
+
+        def refresh(server: str) -> None:
+            nonlocal tool_registry
+            candidate = build_registry()
+            services.agent.refresh_connector(server, lambda d: make_runtime(d, registry=candidate))
+            services.tool_registry = tool_registry = candidate
+
+        connectors.on_change = refresh
+    return services
+
+
+def create_vision_chat_model(settings: Settings) -> ChatOpenAI:
+    """创建带图片附件的对话轮次使用的视觉模型。"""
+    if not settings.openai_vision_model:
+        raise VisionModelNotConfiguredError
+    return _create_chat_model(settings, settings.openai_vision_model)
 
 
 def _create_chat_model(settings: Settings, model_name: str) -> ChatOpenAI:

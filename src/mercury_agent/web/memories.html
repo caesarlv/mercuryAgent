@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>记忆与偏好 · Mercury</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f8fc;color:#192c45;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:860px;margin:auto;padding:36px 20px 80px}
+main h1,main h2,main p{margin:0}main h1{font-size:26px;letter-spacing:1px}main h2{font-size:18px}
+main p,main small{color:#5c6e86}main small{font-size:13px;display:block}
+main section{background:white;border:1px solid #dfe5ef;border-radius:16px;padding:23px;margin-top:20px}
+main button,main input,main select,main a{color:inherit;font:inherit;border-radius:9px;padding:8px 13px;border:1px solid #d6deeb;background:white;max-width:100%;min-width:0}
+main a,main button{cursor:pointer;text-decoration:none;font-size:14px;font-weight:550}
+main button:hover,main a:hover{background:#eef4ff}main button:disabled{opacity:.48;cursor:default}
+main button.primary{color:white;background:#245bde;border-color:#245bde}
+main button.danger,#notice{color:#ae3546}
+main .line,main form,main article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+main form{margin-top:14px}main .spread{justify-content:space-between}
+main .grow{flex:1;min-width:130px;overflow-wrap:anywhere;white-space:pre-line}
+main textarea{resize:vertical;display:block;width:100%;border:1px solid #d6deeb;border-radius:10px;padding:12px;color:inherit;background:#fcfdff;font:inherit}
+main input:focus,main textarea:focus,main select:focus{outline:3px solid #2866ea26;border-color:#6493f4}
+#entryForm{display:grid;gap:10px;background:#f5f8ff;padding:16px;border-radius:14px}
+#entryForm[hidden]{display:none}
+#personalForm{display:grid;gap:10px}
+#items article:first-child{border:0}
+#items small{margin-top:6px}
+main section h2+small,main section h2+p{margin-top:4px}
+main details.weather>summary{display:flex;align-items:center;gap:10px;cursor:pointer}
+main details.weather>summary:after{content:"展开";color:#295cbf;font-size:13px;margin-left:auto}
+main details.weather[open]>summary:after{content:"收起"}
+main details.weather>summary::-webkit-details-marker{display:none}
+#notice[data-ok]{color:#16683c}
+#items details{font-size:13px;color:#536783;margin:6px 0}
+#items summary,#sessionPanel summary{cursor:pointer}
+#sessionPanel{margin-top:14px;border-radius:12px;background:#f5f8ff;padding:12px 14px}
+#sessionPanel summary{font-size:14px;color:#2354a5;margin-top:6px}
+#indexSync:not(:empty){margin-top:6px;color:#2354a5}
+#indexSync[data-failed]{color:#ae3546}
+#jobs>div{border-top:1px solid #dfe5ef;padding:8px 0;overflow-wrap:anywhere}
+#jobs>div:last-child{padding-bottom:0}
+main article{padding:16px 0;border-top:1px solid #e9edf4}
+main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-align:middle}
+#preview{background:#f1f6ff;border-radius:10px;padding:13px;margin:12px 0;color:#234b89;overflow-wrap:anywhere}
+#cityState{color:#234b89;font-weight:550}
+#agent{max-width:min(100%,320px)}
+.previewHeading{border-top:1px solid #e9edf4;margin-top:20px;padding-top:18px}
+#items{margin-top:18px}#notice{position:sticky;top:70px;background:#f6f8fc;z-index:1}#notice:not(:empty){padding:10px}
+@media(max-width:560px){main{padding:20px 12px}main section{padding:16px}main article .grow,#sessionPanel .grow{flex-basis:100%}}
+</style></head>
+<body>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main>
+<div class="line spread"><h1>记忆与偏好</h1><a href="/">返回对话</a></div>
+<p>同一账号下开启读取的 Agent 可以参考你的偏好。删除记忆会保留原始聊天记录。</p>
+<div role="status" id="notice"></div>
+<section>
+ <h2>个人指令</h2>
+ <p>希望 Mercury 如何回答你？写下对语言、表达或工作方式的要求。</p>
+ <form id="personalForm">
+  <textarea id="instructions" aria-label="个人指令" maxlength="800" rows="3" placeholder="例如，先给结论，再解释原因。讲 Python 时尽量用 Java 举例。"></textarea>
+  <div class="line spread"><small id="instructionsInfo">仅开启记忆读取的 Agent 会参考</small><button class="primary" id="saveInstructions" disabled>保存指令</button></div>
+ </form>
+</section>
+<section>
+ <div class="line spread"><h2>个人记忆</h2><div class="line"><select id="scopeAgent" aria-label="查看哪个助手的记忆"></select><button id="refresh">刷新</button><button id="newEntry" class="primary">＋ 添加记忆</button></div></div>
+ <p>这里按更新时间列出你主动保存的内容和助手从对话中整理的记忆。</p>
+ <form id="entryForm" hidden>
+  <strong id="entryTitle" hidden></strong>
+  <textarea id="entryText" required maxlength="500" rows="3" aria-label="记忆内容" placeholder="直接写一句话，不用选择分类。"></textarea>
+  <div class="line spread">
+   <label><input id="alwaysOn" type="checkbox"> 每轮参考</label>
+   <div class="line"><button type="button" id="cancelEntry">取消</button><button class="primary">保存记忆</button></div>
+  </div>
+  <small>默认只在相关时参考。请勿保存密码或密钥。</small>
+ </form>
+ <div id="sessionPanel" hidden>
+  <div class="line spread">
+   <div class="grow"><strong id="sessionInfo"></strong><small id="sessionHelp"></small></div>
+   <button id="reviewSessions" disabled>立即整理新对话</button>
+  </div>
+  <button id="reviewSuggestions" type="button" hidden></button>
+  <small id="indexSync" role="status"></small>
+  <details id="jobDetails"><summary id="queueStatus">后台整理任务</summary><div id="jobs"></div></details>
+ </div>
+ <form id="searchForm"><input type="search" id="query" class="grow" maxlength="500" placeholder="搜索个人记忆" aria-label="搜索记忆"><button>搜索</button></form>
+ <div id="items" aria-live="polite"></div>
+ <div class="line spread"><button id="prev">上一页</button><small id="pager"></small><button id="next">下一页</button></div>
+ <details id="moreSettings" class="weather previewHeading"><summary><strong>更多设置与历史</strong></summary>
+ <details class="weather previewHeading"><summary><strong>天气地点</strong><span id="cityState" aria-live="polite">正在读取…</span></summary>
+ <form id="cityForm"><label for="city">默认天气城市</label><input class="grow" id="city" maxlength="40" placeholder="例如，北京"><button class="primary">保存</button></form>
+ <p><small>你在这里保存或在对话里明确指定的默认城市，会供本账号开启记忆读取的 Agent 使用。清空后保存也会忘记此前的天气查询。</small></p>
+ <div class="line spread previewHeading"><label for="agent"><strong>天气查询预览</strong></label><select id="agent" aria-label="预览哪个 Agent"></select></div>
+ <div id="preview" aria-live="polite">正在检查本地记录…</div>
+ <div class="line spread" style="margin-top:14px"><label><input id="recent" type="checkbox"> 参考该 Agent 最近 7 天的天气查询</label><button id="forget">忘记近期地点</button></div>
+ <small>开关和忘记操作对本账号所有 Agent 生效。近期地点仅作为查询提示，不会设为居住地。</small></details>
+<div id="ledger">
+ <h3>范围与历史</h3>
+ <p id="scopeHelp">选择一个 Agent 查看它能参考的记忆。</p>
+ <form id="bindings">
+  <input class="grow" id="projectName" placeholder="项目名（可留空）" aria-label="项目名" maxlength="64">
+  <label>新会话默认写入 <select id="defaultScope"><option value="user">账号</option><option value="project">项目</option><option value="agent">仅此 Agent</option></select></label>
+  <button class="primary">保存范围</button>
+ </form>
+ <small>同账号下绑定同名项目的 Agent 可共享项目记忆。切换项目后请新建会话，已有会话沿用原范围。个人指令、天气和手动添加的普通记忆属于账号。</small>
+ <details><summary>添加带范围或有效期的偏好</summary>
+ <form id="cardForm">
+  <select id="cardScope" aria-label="偏好生效范围"><option value="agent">仅此 Agent</option><option value="project">同一项目</option><option value="user">账号</option></select>
+  <input id="cardTopic" required maxlength="40" placeholder="主题，如代码规范" class="grow" aria-label="偏好主题">
+  <input id="cardDays" type="number" min="1" max="3650" placeholder="有效天数，留空长期" aria-label="有效天数">
+  <textarea id="cardBody" rows="2" required maxlength="450" aria-label="偏好内容" placeholder="例如，Python 示例要有中文注释"></textarea>
+  <button class="primary">保存条目</button><small>相同范围和主题的新条目会替代旧版本。</small>
+ </form></details>
+ <div class="line spread" style="margin-top:20px">
+  <input id="ledgerQuery" type="search" class="grow" placeholder="筛选主题或内容" aria-label="筛选范围记忆">
+  <select id="stateFilter" aria-label="筛选记忆状态"><option value="current">工具记录与待确认建议</option><option value="pending">待确认建议</option><option value="history">历史版本</option><option value="all">全部状态</option></select>
+  <div class="line"><button id="reloadLedger">刷新</button><button id="dream">清理与归纳</button></div>
+ </div>
+ <small id="lastDream"></small>
+ <div id="cards" aria-live="polite"></div>
+ <details><summary>账号记忆与指令变更记录</summary><div id="changes"></div></details>
+</div></details>
+</section>
+
+</main>
+<script>
+(()=>{
+ const el=id=>document.getElementById(id),user=workspaceAccount.id;
+ let page=1,query="",version=0,previewVersion=0,prefs={},busy=false;
+ async function api(path,method="GET",body){
+   if(!workspaceAccount.locked&&(localStorage.getItem("mercury.userId")||"local-user")!==user)throw Error("身份已切换，请刷新。");
+   const url=new URL("/api/v1/"+path,location.origin);url.searchParams.set("user_id",user);
+   const response=await fetch(url,{method,cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+   const data=await response.json();
+   if(response.status===404&&path.startsWith("memories/ledger?")&&data.error?.code==="memory_not_found"){
+     throw Error("当前服务还未加载记忆范围接口。请重启服务后刷新。已保存的个人指令不受影响。");
+   }
+   if(!response.ok){
+     const detail=typeof data.detail==="string"?data.detail:"";
+     if(response.status===503)throw Error("记忆服务暂不可用，请检查服务配置和 Milvus 状态。");
+     if(response.status===409)throw Error(detail||"条目已变更或同名偏好已存在，请刷新后核对。");
+     if(response.status===422)throw Error(detail||"请检查内容长度，避免敏感信息或不支持的字符。");
+     throw Error(data.error?.message||"操作失败，请重试。");
+   }
+   return data;
+ }
+ const error=e=>{el("notice").removeAttribute("data-ok");el("notice").textContent=e.message};
+ function node(tag,text){const element=document.createElement(tag);element.textContent=text;return element}
+ async function change(action,msg){
+   if(busy)return;
+   busy=true;el("notice").textContent="正在保存…";document.querySelector("main").inert=true;
+   try{const outcome=await action();el("notice").setAttribute("data-ok","");el("notice").textContent=typeof outcome==="string"?outcome:msg}
+   catch(e){error(e)}
+   finally{document.querySelector("main").inert=false;busy=false}
+ }
+ const date=t=>t?new Date(t).toLocaleString():"";
+ let savedProfile=null,editingKey=null;
+ const profilePath="memories/preferences/profile";
+ const entryTitle=key=>key.startsWith("note:")?"":key;
+ const source=entry=>(entry.source==="chat"?"对话指定":"手动设置")+" · "+date(entry.updated_at);
+ function editEntry(entry=null){
+   editingKey=entry?.field||null;
+   el("entryTitle").textContent=entryTitle(editingKey||"");
+   el("entryTitle").hidden=!el("entryTitle").textContent;
+   el("entryText").value=entry?.value||"";
+   el("alwaysOn").checked=Boolean(entry?.always_on);
+   el("entryForm").hidden=false;
+   el("entryText").focus();
+ }
+ function showProfile(fields,resetInstructions=false){
+   savedProfile=fields;
+   if(resetInstructions)el("instructions").value=fields.instructions?.value||"";
+   el("instructionsInfo").textContent=fields.instructions?source(fields.instructions):"仅开启记忆读取的 Agent 会参考";
+   el("saveInstructions").disabled=el("instructions").value.trim()===(fields.instructions?.value||"");
+ }
+ function noteRow(item){
+   const entry=item.entry;
+   const card=node("article",""),content=node("div",item.memory),edit=node("button","编辑"),remove=node("button","删除");
+   content.className="grow";
+   content.append(node("small",source(entry)+" · "+(entry.always_on?"每轮参考":"按需参考")));
+   edit.onclick=()=>editEntry(entry);
+   remove.className="danger";
+   remove.onclick=()=>{
+     if(!confirm("删除这条个人记忆？原会话仍会保留。"))return;
+     change(async()=>{
+       await api(profilePath,"PATCH",{name:entry.field,value:""});
+       if(editingKey===entry.field)el("entryForm").hidden=true;
+       await list();
+     },"已删除。");
+   };
+   card.append(content,edit,remove);
+   return card;
+ }
+ el("newEntry").onclick=()=>editEntry();
+ el("cancelEntry").onclick=()=>{el("entryForm").hidden=true};
+ el("instructions").oninput=()=>{el("saveInstructions").disabled=!savedProfile||el("instructions").value.trim()===(savedProfile.instructions?.value||"")};
+ el("personalForm").onsubmit=e=>{
+   e.preventDefault();
+   const value=el("instructions").value.trim();
+   change(async()=>showProfile(await api(profilePath,"PATCH",{name:"instructions",value}),true),value?"已保存个人指令。":"已清空个人指令。");
+ };
+ el("entryForm").onsubmit=e=>{
+   e.preventDefault();
+   const value=el("entryText").value.trim(),name=editingKey||"";
+   if(!value){error(Error("请输入记忆内容。"));return}
+   change(async()=>{
+     await api(profilePath,"PATCH",{name,value,always_on:el("alwaysOn").checked,create_only:editingKey===null});
+     el("entryForm").hidden=true;
+     el("query").value=query="";page=1;await list();
+   },"已保存个人记忆。");
+ };
+ async function preview(resetCity=true){
+   const current=++previewVersion,name=el("agent").value;
+   el("preview").textContent="正在核对地点…";
+   const result=await api("memories/preferences"+(name?"?agent_name="+encodeURIComponent(name):""));
+   if(current!==previewVersion)return;
+   prefs=result;
+   if(!savedProfile&&result.profile)showProfile(result.profile,true);
+   if(resetCity)el("city").value=prefs.weather_city;
+   el("recent").checked=prefs.recent_enabled;
+   el("cityState").textContent=prefs.weather_city
+     ? prefs.weather_city+" · "+(prefs.source==="chat"?"对话指定":"手动设置")
+     : "未设置默认城市";
+   const hint=prefs.hint;
+   const text=["off","write"].includes(prefs.memory_mode)?"此 Agent 未开启记忆读取。":
+     hint?.source==="profile"?"默认城市 · "+hint.city+(prefs.source==="chat"?"（对话指定）":"（手动设置）"):
+     hint?"上次查询 · "+hint.city+"　"+date(hint.created_at)+"。仅作近期参考，尚未设为默认城市。":
+     "没有可沿用的本地地点。还可根据相关长期记忆判断，信息不足时会询问你。";
+   el("preview").textContent=text;
+ }
+ function update(body){
+   change(async()=>{await api("memories/preferences","PATCH",body);await preview("weather_city" in body)},"天气偏好已更新。");
+ }
+ el("agent").onchange=()=>preview(false).catch(e=>{el("preview").textContent="无法读取地点信息。";error(e)});
+ el("cityForm").onsubmit=e=>{e.preventDefault();update({weather_city:el("city").value.trim()})};
+ el("recent").onchange=e=>{const recent_enabled=e.target.checked;e.target.checked=prefs.recent_enabled;update({recent_enabled})};
+ el("forget").onclick=()=>{if(confirm("停止参考所有 Agent 此前的天气查询？默认城市和原对话会保留。"))update({forget_recent:true})};
+ function factRow(item){
+   const card=node("article",""),content=node("div",item.memory),remove=node("button","删除");
+   content.className="grow";
+   content.append(node("small",[item.kind==="fact"?"对话整理":"主动保存",scopeLabels[item.scope]+(item.target?" "+item.target:""),date(item.updated_at),item.expires?"有效至 "+date(item.expires):""].filter(Boolean).join(" · ")));
+   if(item.evidence){
+     const evidence=node("details","");
+     evidence.append(node("summary","查看整理依据"),node("p",item.evidence));
+     content.append(evidence);
+   }
+   remove.className="danger";
+   remove.onclick=()=>{
+     if(!confirm("删除这条记忆？原会话仍会保留。"))return;
+     change(async()=>{
+       await api("memories/cards/"+encodeURIComponent(item.id)+"/review","POST",{action:"delete"});
+       await Promise.all([list(),loadLedger()]);
+     },"已删除。");
+   };
+   card.append(content,remove);
+   return card;
+ }
+ function row(item){
+   const card=node("article",""),content=node("div",item.memory),edit=node("button","编辑"),remove=node("button","删除");
+   const meta=item.metadata||{};
+   const origin=meta.source==="manual"?"手动添加":meta.agent_name||"历史记忆";
+   content.className="grow";content.append(node("small",[origin,date(item.updated_at||item.created_at)].filter(Boolean).join(" · ")));
+   if(item.original_memory){
+     const original=node("details","");original.append(node("summary","查看原文"),node("p",item.original_memory));
+     content.append(original);
+   }
+   card.append(content,edit,remove);remove.className="danger";
+   const path="memories/"+encodeURIComponent(item.id);
+   remove.onclick=()=>{if(confirm("删除这条记忆？原始对话会保留。"))change(async()=>{await api(path,"DELETE");await list()},"已删除。")};
+   edit.onclick=()=>{
+     const input=node("input",""),save=node("button","保存"),cancel=node("button","取消");
+     input.value=item.memory;input.maxLength=500;input.className="grow";input.setAttribute("aria-label","修改记忆");save.className="primary";
+     cancel.onclick=()=>card.replaceWith(row(item));
+     save.onclick=()=>change(async()=>{await api(path,"PATCH",{text:input.value.trim()});await list()},"已保存修改。");
+     card.replaceChildren(input,save,cancel);input.focus();
+   };
+   return card;
+ }
+ async function list(){
+   const current=++version;
+   el("items").textContent="正在获取记忆…";el("prev").disabled=el("next").disabled=true;
+   let data;
+   try{data=await api("memories/personal","POST",{page,query,agent_name:el("scopeAgent").value})}
+   catch(e){if(current===version)el("items").textContent="列表加载失败，请稍后刷新。";throw e}
+   if(current!==version)return;
+   if(!data.results.length&&page>1){page--;return list()}
+   el("items").replaceChildren(...data.results.map(item=>item.origin==="profile"?noteRow(item):item.origin==="card"?factRow(item):row(item)));
+   if(data.partial)el("items").append(node("small","部分历史记忆暂时无法加载，当前显示本地记录。"));
+   else if(!data.results.length)el("items").textContent=query?"未找到匹配项。":"还没有保存记忆。";
+   el("pager").textContent=(query?"搜索结果":"第 "+page+" 页")+" · "+data.results.length+" 条";
+   el("prev").disabled=!data.previous;el("next").disabled=!data.next;
+ }
+ el("prev").onclick=()=>{page--;list().catch(error)};el("next").onclick=()=>{page++;list().catch(error)};
+ el("refresh").onclick=()=>{el("notice").textContent="";el("query").value=query="";page=1;Promise.all([list(),loadLedger(!ledgerData)]).catch(error)};
+ el("searchForm").onsubmit=e=>{e.preventDefault();query=el("query").value.trim();page=1;list().catch(error)};
+ // 从对话页切回时重新读取，保留正在编辑的文本和个人指令草稿。
+ document.addEventListener("visibilitychange",()=>{
+   if(!document.hidden && savedProfile && !busy && el("entryForm").hidden && !el("items").querySelector("input")){
+     list().catch(error);
+     loadLedger().catch(error);
+   }
+ });
+ let ledgerData=null,ledgerVersion=0,pollTimer;
+ const scopeLabels={user:"账号",project:"项目",agent:"助手"};
+ const stateLabels={active:"生效中",pending:"待确认",invalid:"已停用",expired:"已过期",superseded:"旧版本",merged:"已合并",rejected:"已拒绝"};
+ const kindLabels={preference:"主动保存",fact:"自动提取",episode:"任务经历",procedure:"工具经验"};
+ const jobLabels={queued:"排队中",running:"整理中",done:"完成",failed:"失败"};
+ const changeLabels={added:"新增",updated:"更新",merged:"合并",retracted:"撤回",suggested:"待确认建议"};
+ function jobRow(job){
+   const row=node("div",""),stats=job.stats||{};
+   const header=[date(job.created),jobLabels[job.status]||job.status];
+   if(job.status!=="done" && job.attempts)header.push("已尝试 "+job.attempts+" 次");
+   row.append(node("small",header.filter(Boolean).join(" · ")));
+   const counts=[];
+   if(stats.turns!=null)counts.push("处理 "+stats.turns+" 轮");
+   for(const [key,label] of Object.entries(changeLabels)){
+     if(stats[key]!=null)counts.push(label+" "+stats[key]+" 条");
+   }
+   // 旧任务只有总数，未知的分项不能显示为零。
+   if(job.status==="done" && job.count!=null && !Object.keys(changeLabels).some(k=>stats[k]!=null))
+     counts.push("变更 "+job.count+" 条");
+   if(stats.skipped!=null)counts.push("跳过 "+stats.skipped+" 条");
+   if(counts.length)row.append(node("small",counts.join(" · ")));
+   if(stats.reason || job.error)row.append(node("small",[stats.reason,job.error].filter(Boolean).join(" · ")));
+   return row;
+ }
+ function showSessions(data){
+   const enabled=data.mode==="read_write" && data.auto_capture_enabled!==false && data.session_enabled;
+   const waiting=enabled && data.waiting_sessions>0;
+   const running=data.jobs.some(j=>["queued","running"].includes(j.status));
+   let title="当前助手未开启记忆写入",help="";
+   if(enabled){
+     const idle=data.session_idle_seconds??600,limit=data.session_max_turns??24;
+     const duration=idle%60===0?idle/60+" 分钟":idle+" 秒";
+     title=waiting?data.waiting_sessions+" 个会话可整理":running?"正在整理新对话":"暂无待整理的新对话";
+     help="同一会话空闲 "+duration+" 或积累 "+limit+" 轮时，后台会合并整理新对话。只有 1 轮也可以整理。";
+   }else if(data.mode==="read_write" || data.mode==="write"){
+     if(data.auto_capture_enabled===false){
+       title="已关闭自动整理";
+       help="你仍可在对话中要求助手记住内容。";
+     }else if(data.mode==="write" || data.session_idle_seconds===0){
+       title="后台按单轮整理";
+       help="每次只整理这一轮里你说的内容。";
+     }else title="当前助手未开启会话整理";
+   }
+   el("sessionPanel").hidden=false;
+   el("sessionInfo").textContent=title;
+   el("sessionHelp").textContent=help;
+   el("reviewSessions").disabled=!waiting;
+   const {pending,failed}=data.index_sync||{},sync=[];
+   if(pending)sync.push(pending+" 条同步中");
+   if(failed)sync.push(failed+" 条同步失败");
+   el("indexSync").toggleAttribute("data-failed",failed>0);
+   el("indexSync").textContent=sync.length?"语义索引 "+sync.join("，")+"。本地记忆仍可查看和搜索，按含义查找的结果可能不全。":"";
+   const suggestions=data.cards.filter(c=>c.state==="pending").length;
+   el("reviewSuggestions").hidden=!suggestions;
+   el("reviewSuggestions").textContent="查看 "+suggestions+" 条待确认建议";
+   const failures=data.jobs.filter(j=>j.status==="failed").length;
+   const status=["后台整理任务",running?"处理中":data.jobs.length?"最近 "+data.jobs.length+" 条":"暂无任务"];
+   if(failures)status.push(failures+" 条失败");
+   el("queueStatus").textContent=status.join(" · ");
+   el("jobs").replaceChildren(...data.jobs.map(jobRow));
+   // 空闲期降低检查频率。整理完成后即使只剩索引同步，也继续刷新状态。
+   if(!document.hidden && (running || pending || waiting))
+     pollTimer=setTimeout(()=>loadLedger().catch(error),running || pending?2500:30000);
+ }
+ function drawCards(){
+   const box=el("cards"),filter=el("stateFilter").value;
+   box.replaceChildren();
+   for(const item of ledgerData?.cards||[]){
+     if(!(item.topic+" "+item.content).toLowerCase().includes(el("ledgerQuery").value.trim().toLowerCase()))continue;
+     if(filter==="current" && item.state!=="pending" && ["fact","preference"].includes(item.kind))continue;
+     const current=["active","pending"].includes(item.state);
+     if(filter==="current"&&!current||filter==="history"&&current||filter==="pending"&&item.state!=="pending")continue;
+     const card=node("article",""),text=node("div",item.content);
+     text.className="grow";
+     text.append(node("small",[item.source==="suggestion"?"偏好建议":kindLabels[item.kind],scopeLabels[item.scope]+" "+item.target,stateLabels[item.state],date(item.created),item.expires?"有效至 "+date(item.expires):""].filter(Boolean).join(" · ")));
+     const src=node("details","");
+     src.append(node("summary","查看来源"),node("small",[item.agent,item.thread&&"会话 "+item.thread,item.evidence==="success"?"全部工具完成":item.evidence==="failed"?"部分工具失败":item.evidence,item.previous&&"上一版本 "+item.previous].filter(Boolean).join(" · ")));
+     text.append(src);card.append(text);
+     const action=(key,label)=>{
+       const button=node("button",label);
+       if(key==="delete")button.className="danger";
+       if(key==="approve")button.className="primary";
+       button.onclick=()=>{
+         if(key==="delete"&&!confirm("删除此版本？原始会话会保留。"))return;
+         change(async()=>{await api("memories/cards/"+encodeURIComponent(item.id)+"/review","POST",{action:key});await Promise.all([list(),loadLedger()])},"已更新记忆。");
+       };
+       card.append(button);
+     };
+     if(item.state==="pending"){action("approve","确认采用");action("reject","拒绝")}
+     if(item.state==="active")action("invalidate","停用");
+     action("delete","删除");box.append(card);
+   }
+   if(!box.childElementCount)box.append(node("small","当前筛选下没有记忆。"));
+ }
+ async function loadLedger(reset=false){
+   clearTimeout(pollTimer);
+   const n=++ledgerVersion,name=el("scopeAgent").value;
+   if(!name){el("ledger").hidden=el("sessionPanel").hidden=true;return}
+   if(reset){ledgerData=null;drawCards();el("sessionPanel").hidden=true;el("bindings").inert=true;el("cardForm").inert=true}
+   let data;
+   try{data=await api("memories/ledger?agent_name="+encodeURIComponent(name))}
+   catch(e){
+     if(n!==ledgerVersion)return;
+     el("scopeHelp").textContent=e.message;
+     el("sessionPanel").hidden=false;
+     el("sessionInfo").textContent="暂时无法获取整理进度，请刷新。";
+     el("reviewSuggestions").hidden=true;
+     el("sessionHelp").textContent=el("indexSync").textContent="";
+     el("reviewSessions").disabled=true;
+     el("queueStatus").textContent="后台整理任务";
+     el("jobs").replaceChildren();
+     return;
+   }
+   if(n!==ledgerVersion)return;
+   const completed=data.jobs.some(j=>j.status==="done"&&(j.count || Object.keys(changeLabels).some(k=>j.stats?.[k]>0))&&
+     !ledgerData?.jobs.some(old=>old.id===j.id&&old.status==="done"));
+   if(completed&&ledgerData&&el("entryForm").hidden&&!el("items").querySelector("input"))list().catch(error);
+   ledgerData=data;
+   showSessions(data);
+   el("bindings").inert=false;el("cardForm").inert=false;
+   if(reset){
+     el("projectName").value=data.project;el("defaultScope").value=data.default_scope;
+     el("bindings").inert=false;el("cardForm").inert=false;el("cardForm").reset();
+   }
+   el("scopeHelp").textContent="当前 Agent "+({read:"只读",write:"只写",read_write:"可读写",off:"记忆已关闭"})[data.mode]+" · "+(data.project?"项目 "+data.project:"未绑定项目")+" · 最近 120 条操作记录";
+   const d=data.dream;
+   el("lastDream").textContent=d?"账号上次清理 "+date(d.finished)+" · 合并 "+d.merged+" · 过期 "+d.expired+" · 新经验待确认 "+d.proposed+" · 移除旧任务 "+(d.purged||0):"同一工具顺序成功两次后，整理时会生成待确认经验。";
+   drawCards();
+   el("changes").replaceChildren(...data.changes.map(c=>node("small",[date(c.created),({ADD:"添加",UPDATE:"更新",DELETE:"删除"})[c.action],entryTitle(c.field)||"个人记忆",c.source==="chat"?"聊天":"管理页",c.thread].filter(Boolean).join(" · "))));
+ }
+ el("ledgerQuery").oninput=drawCards;
+ el("reviewSuggestions").onclick=()=>{
+   el("moreSettings").open=true;
+   el("stateFilter").value="pending";
+   el("ledgerQuery").value="";
+   drawCards();
+   el("stateFilter").focus();
+   el("stateFilter").scrollIntoView({block:"center"});
+ };
+ el("stateFilter").onchange=drawCards;
+ el("scopeAgent").onchange=()=>{page=1;el("agent").value=el("scopeAgent").value;Promise.all([list(),loadLedger(true),preview(false)]).catch(error)};
+ el("reloadLedger").onclick=()=>loadLedger(!ledgerData).catch(error);
+ el("bindings").onsubmit=e=>{e.preventDefault();change(async()=>{
+   await api("memories/binding","PUT",{agent_name:el("scopeAgent").value,project:el("projectName").value.trim(),default_scope:el("defaultScope").value});
+   await Promise.all([list(),loadLedger(true)])
+ },"已保存，新会话生效。")};
+ el("cardForm").onsubmit=e=>{e.preventDefault();change(async()=>{
+   await api("memories/cards","POST",{agent_name:el("scopeAgent").value,scope:el("cardScope").value,topic:el("cardTopic").value.trim(),text:el("cardBody").value.trim(),days:Number(el("cardDays").value)||null});
+   el("cardForm").reset();el("stateFilter").value="current";await Promise.all([list(),loadLedger()])
+ },"已保存。")};
+ el("reviewSessions").onclick=()=>change(async()=>{
+   let result;
+   try{result=await api("memories/sessions/review","POST",{agent_name:el("scopeAgent").value})}
+   finally{await loadLedger()}
+   if(result.queued)el("jobDetails").open=true;
+   return result.queued?"已提交 "+result.queued+" 个整理任务，可在「后台整理任务」查看进度。":"暂无待整理的新对话。";
+ });
+ el("dream").onclick=()=>change(async()=>{await api("memories/dream","POST");await Promise.all([list(),loadLedger()])},"已检查过期、重复记录和工具经验。");
+ async function init(){
+   const catalog=await api("agents");
+   if(!catalog.memory_available){document.querySelectorAll("main section").forEach(s=>s.hidden=true);throw Error("服务未启用长期记忆，请检查 MEMORY_ENABLED。")}
+   const desired=new URLSearchParams(location.search).get("agent_name")||"agent-common";
+   for(const agent of catalog.definitions.filter(a=>catalog.agents.includes(a.name))){
+     if(agent.memory_mode!=="off")el("scopeAgent").add(new Option(agent.display_name||agent.name,agent.name,false,agent.name===desired));
+     el("agent").add(new Option(agent.display_name||agent.name,agent.name,false,agent.name===desired));
+   }
+   await Promise.all([preview().catch(e=>{
+     el("cityState").textContent="读取失败";el("preview").textContent="无法读取地点信息。";error(e);
+   }),list(),loadLedger(true).catch(error)]);
+ }
+ init().catch(error);
+})();
+</script>
+</body></html>

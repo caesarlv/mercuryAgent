@@ -1,0 +1,78 @@
+/* 共享页头只使用独立选择器，各页的表单和导航样式互不影响。 */
+:root{--mercury-header-height:69px}
+#mercuryHeader,#accountDialog{font:14px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#1e2737}
+#mercuryHeader{position:sticky;top:0;z-index:8;background:#fbfcfeef;backdrop-filter:blur(24px);border-bottom:1px solid #172b5014;height:var(--mercury-header-height)}
+#mercuryHeader a{text-decoration:none}
+#mercuryHeader :focus-visible,#accountDialog :focus-visible{outline:3px solid #327de952;outline-offset:2px}
+.mercury-bar,.mercury-actions,#mercuryHeader .mercury-brand,#mercuryNav,#accountButton,.mercury-dialog-head{display:flex;align-items:center}
+.mercury-bar{height:100%;width:min(94%,1430px);margin:auto;gap:18px;justify-content:space-between}
+#mercuryHeader .mercury-brand{gap:9px;font-size:19px;font-weight:670;letter-spacing:-.7px;color:#192234}
+#mercuryNav{margin:0;padding:4px;min-height:0;gap:2px;flex-wrap:nowrap;border-radius:24px;background:#eaeef4}
+#mercuryNav a{font:540 14px/1.45 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;white-space:nowrap;color:#505d70;border-radius:21px;padding:8px 17px}
+#mercuryNav a:hover{color:#135ebf}
+#mercuryNav a[aria-current]{color:#172235;font-weight:650;background:white;box-shadow:0 1px 4px #0000001c}
+.mercury-actions{min-width:0;gap:14px}
+#accountButton{gap:8px;min-width:0;max-width:205px;padding:4px 7px;border:0;background:transparent;color:#192234;text-align:left;cursor:pointer;border-radius:12px}
+#accountButton:hover{background:#edf1f7}
+#accountAvatar{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#e3edff;color:#185abe;font-size:14px;font-weight:650;flex:none}
+.mercury-identity{min-width:0;display:grid;line-height:1.35}
+#accountName,#accountHandle{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#accountName{font-size:14px;font-weight:620}
+#accountHandle{font-size:12px;color:#586980}
+#accountDialog{padding:22px;width:min(390px,92vw);margin:auto;box-shadow:0 20px 70px #19244330;background:#fff;border:1px solid #dce1ea;border-radius:20px;overflow-wrap:anywhere}
+#accountDialog::backdrop{background:#17293f35;backdrop-filter:blur(6px)}
+.mercury-dialog-head{justify-content:space-between;font-size:18px;margin-bottom:16px}
+#accountDialog button{padding:7px 12px;border-radius:9px;border:1px solid #dce3ec;font:inherit;font-weight:540;background:#fff;color:#155cb5;cursor:pointer}
+#accountDialog button:hover{background:#edf3fc}
+#accountDialog button:disabled{opacity:.5;cursor:not-allowed}
+#accountDialog #closeAccount{width:28px;height:28px;padding:0;border:0;font-size:19px;color:#52627c;background:#edf0f5}
+#accountDisplay{font-weight:600}
+#accountId,#accountDialog p{font-size:13px;color:#5b687c;margin:5px 0 14px}
+#accountPicker{border-top:1px solid #e2e6ed;padding-top:15px}
+#userSelect{display:block;width:100%;min-width:0;box-sizing:border-box;margin:7px 0;padding:10px;border-radius:10px;border:1px solid #d3dbe6;background:white;font:inherit;color:inherit}
+#accountHelp:empty{display:none}
+#mercuryHeader [hidden],#accountDialog [hidden]{display:none!important}
+.mercury-owner{display:inline-block;vertical-align:middle;font-size:12px;line-height:1.6;font-weight:540;border-radius:6px;padding:1px 7px;white-space:nowrap;color:#485971;background:#eef1f6}
+.mercury-owner.personal{background:#e7f3ff;color:#105cad}
+@media(max-width:1170px){
+  #mercuryNav a{padding-inline:12px}
+  .mercury-actions{gap:9px}
+  #mercuryHeader #healthText{display:none}
+  #accountButton{max-width:175px}
+}
+@media(max-width:940px){
+  #mercuryHeader .mercury-brand span{display:none}
+  .mercury-bar{gap:8px}
+  #mercuryNav a{padding-inline:9px}
+  #accountButton{max-width:155px}
+  #mercuryHeader #health{display:none}
+}
+@media(max-width:770px){
+  :root{--mercury-header-height:96px}
+  .mercury-bar{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:48px 43px;gap:0}
+  #mercuryHeader .mercury-brand span{display:inline}
+  #mercuryNav{grid-column:1/-1;grid-row:2;justify-self:center;padding:3px;max-width:100%}
+  #mercuryNav{box-sizing:border-box;overflow-x:auto}
+  #mercuryNav a{font-size:13px;padding:6px clamp(4px,calc(9vw - 25px),14px)}
+  .mercury-actions{justify-self:end;max-width:100%}
+  #accountButton{max-width:185px;padding:2px 3px}
+  #accountAvatar{width:28px;height:28px}
+  #accountName{font-size:13px}
+}
+@media(max-width:480px){
+  #mercuryHeader .mercury-brand span{display:none}
+  #accountButton{max-width:48vw;gap:6px}
+}
+@media(max-width:360px){
+  #mercuryNav a{font-size:12px;padding-inline:4px}
+  .mercury-actions{gap:4px}
+}
+
+/* 将扫码窗口居中，避免二维码在图片解码后把操作区推到视口外。 */
+dialog.mercury-scan{box-sizing:border-box;width:min(392px,94vw);max-height:94dvh;margin:auto;padding:22px;border:1px solid #dce3ed;border-radius:18px;background:#fff;color:#283956;box-shadow:0 20px 80px #18264135;text-align:center;font-size:14px;line-height:1.6;overflow:auto}
+dialog.mercury-scan::backdrop{background:#16253766;backdrop-filter:blur(3px)}
+dialog.mercury-scan h3{font-size:18px!important;margin:0 0 12px!important}
+dialog.mercury-scan a{color:#1759b5}
+dialog.mercury-scan .actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+dialog.mercury-scan button{border:1px solid #d5dfed;background:white;color:#25405c;font-size:13px;border-radius:9px;padding:8px 12px}
+dialog.mercury-scan button:first-child{background:#1759b5;color:white;border-color:#1759b5}

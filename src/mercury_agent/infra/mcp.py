@@ -1,4 +1,4 @@
-"""项目使用的 MCP 服务启动配置。"""
+"""本机 MCP 服务的可信启动配置。生成配置不会启动子进程。"""
 
 import os
 import shutil
@@ -27,9 +27,11 @@ def mcp_server_config(
             "args": ["--yes", "@lucianaib/mind-map-mcp@3.0.0"],
         },
         "weather": {
-            "command": "/Users/duxiao/.nvm/versions/node/v24.18.0/bin/npx",
-            "args": ["-y", "@dangahagan/weather-mcp@latest"],
+            "command": "npx",
+            "args": ["-y", "@dangahagan/weather-mcp@1.100.10"],
             "env": {
+                "npm_config_prefer_offline": "true",
+                "DO_NOT_TRACK": "1",
                 "WEATHER_UNITS": "metric",
                 "ENABLED_TOOLS": "all",
             },
@@ -47,9 +49,7 @@ def mcp_server_config(
                 "mcp-server-askecho-search-infinity",
             ],
             "env": {
-                "ASK_ECHO_SEARCH_INFINITY_API_KEY": (
-                    volcengine_search_api_key.get_secret_value()
-                )
+                "ASK_ECHO_SEARCH_INFINITY_API_KEY": (volcengine_search_api_key.get_secret_value())
             },
         }
 
@@ -66,6 +66,5 @@ def _resolve_uvx_command() -> str:
     if user_uvx.is_file() and os.access(user_uvx, os.X_OK):
         return str(user_uvx)
 
-    raise FileNotFoundError(
-        "找不到 uvx。请先安装 uv，或将 uvx 所在目录加入启动服务的 PATH。"
-    )
+    # 可选工具的运行环境只在显式同步或首次调用时检查，缺少 uvx 不影响其他 Agent。
+    return "uvx"

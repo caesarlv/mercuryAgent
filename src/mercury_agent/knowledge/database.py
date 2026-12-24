@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
+from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
+
 from . import fulltext
 from .config import Identity, Problem
 from .setup_db import upgrade
@@ -26,6 +28,37 @@ def missing() -> Problem:
 
 def forbidden() -> Problem:
     return Problem(403, "forbidden", "当前身份没有此操作权限。")
+
+
+def _agent_forbidden() -> Problem:
+    return Problem(403, "agent_forbidden", "当前知识库未授权此 Agent 进行问答。")
+
+
+def _agent_enabled(conn: sqlite3.Connection, kb_id: str, agent_name: str) -> bool:
+    row = conn.execute(
+        """SELECT l.agent_name,l.enabled,COALESCE(a.enabled,1) FROM bases b
+           LEFT JOIN agent_libraries l ON l.kb_id=b.id
+           LEFT JOIN agent_access a ON a.kb_id=b.id AND a.agent_name=?
+           WHERE b.id=?""",
+        (agent_name, kb_id),
+    ).fetchone()
+    if row is None:
+        return False
+    if row[0] is not None:
+        return row[0] == agent_name and bool(row[1])
+    return agent_name == KNOWLEDGE_AGENT and bool(row[2])
+
+
+def require_agent_access(conn: sqlite3.Connection, kb_id: str, agent_name: str) -> None:
+    """必须先由 db.scope 验证用户对指定库的访问权。额外授权只适用于只读问答。"""
+    if not _agent_enabled(conn, kb_id, agent_name):
+        raise _agent_forbidden()
+
+
+def require_analysis_access(conn: sqlite3.Connection, kb_id: str) -> None:
+    """资料管理者主动发起的字段建议沿用共享库的模型授权，专属库独立管理。"""
+    if not conn.execute("SELECT 1 FROM agent_libraries WHERE kb_id=?", (kb_id,)).fetchone():
+        require_agent_access(conn, kb_id, KNOWLEDGE_AGENT)
 
 
 def audit(conn: sqlite3.Connection, actor: Identity, kb_id: str, action: str, target: str):
@@ -83,23 +116,38 @@ class Database:
                     raise forbidden()
             yield conn
 
-    def bases(self, actor: Identity) -> list[dict]:
+    def bases(self, actor: Identity, *, fingerprint: str | None = None) -> list[dict]:
         with self.connect() as conn:
             rows = conn.execute(
-                """SELECT b.*, m.access, COUNT(d.id) document_count,
-                          COALESCE(SUM(v.chunk_count),0) chunk_count
+                """SELECT b.*, m.access, l.agent_name owner_agent,
+                          COALESCE(l.enabled,0) private_enabled,
+                          (l.kb_id IS NULL AND COALESCE(a.enabled,1)) agent_enabled,
+                          COUNT(d.id) document_count, COALESCE(SUM(v.chunk_count),0) chunk_count,
+                          COUNT(v.job_id) FILTER (WHERE v.vector_state='ready' AND v.native_ready
+                              AND (:model IS NULL OR v.embedding_model=:model))
+                              AS hybrid_document_count
                    FROM bases b LEFT JOIN members m ON m.kb_id=b.id AND m.user_id=:user
+                   LEFT JOIN agent_access a ON a.kb_id=b.id AND a.agent_name=:agent
+                   LEFT JOIN agent_libraries l ON l.kb_id=b.id
                    LEFT JOIN documents d ON d.kb_id=b.id
                    LEFT JOIN versions v ON v.document_id=d.id AND v.version=d.active_version
                    WHERE b.tenant_id=:tenant AND
                        (:admin OR b.owner=:user OR m.access IS NOT NULL)
                    GROUP BY b.id ORDER BY b.created_at DESC""",
-                {"user": actor.user_id, "tenant": actor.tenant_id, "admin": actor.role == "admin"},
+                {
+                    "user": actor.user_id,
+                    "tenant": actor.tenant_id,
+                    "admin": actor.role == "admin",
+                    "agent": KNOWLEDGE_AGENT,
+                    "model": fingerprint,
+                },
             ).fetchall()
         result = []
         for row in rows:
             item = dict(row)
             item["semantic"] = bool(item["semantic"])
+            item["agent_enabled"] = item["agent_enabled"] == 1
+            item["private_enabled"] = bool(item["private_enabled"])
             access = item.pop("access")
             owner = actor.role == "admin" or row["owner"] == actor.user_id
             item["can_manage"] = actor.role != "viewer" and owner
@@ -107,35 +155,152 @@ class Database:
             result.append(item)
         return result
 
-    def create_base(
-        self, actor: Identity, name: str, description: str = "", semantic: bool = False
-    ) -> dict:
+    def require_bound_library_manager(self, actor: Identity, kb_id: str) -> None:
+        """旧绑定只能由资料管理者调整。已物理删除的库允许从配置中移除。"""
+        try:
+            with self.scope(actor, kb_id, manage=True):
+                pass
+        except Problem as exc:
+            if exc.status != 404:
+                raise
+            with self.connect() as conn:
+                if conn.execute("SELECT 1 FROM bases WHERE id=?", (kb_id,)).fetchone():
+                    raise
+
+    def set_agent_access(self, actor: Identity, kb_id: str, agent_name: str, enabled: bool) -> dict:
+        """管理权限、授权变更、在途问答的代次失效和审计在同一写事务中完成。"""
+        with self.scope(actor, kb_id, manage=True) as conn:
+            if (
+                agent_name != KNOWLEDGE_AGENT
+                or conn.execute("SELECT 1 FROM agent_libraries WHERE kb_id=?", (kb_id,)).fetchone()
+            ):
+                raise _agent_forbidden()
+            current = _agent_enabled(conn, kb_id, agent_name)
+            if type(enabled) is not bool:
+                raise Problem(422, "invalid_access", "授权开关必须为布尔值。")
+            if current != enabled:
+                conn.execute(
+                    """INSERT INTO agent_access(kb_id,agent_name,enabled) VALUES (?,?,?)
+                       ON CONFLICT(kb_id,agent_name) DO UPDATE SET enabled=excluded.enabled""",
+                    (kb_id, agent_name, int(enabled)),
+                )
+                conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb_id,))
+                audit(
+                    conn, actor, kb_id, "agent_enabled" if enabled else "agent_disabled", agent_name
+                )
+        return {"agent_enabled": enabled}
+
+    @staticmethod
+    def _insert_base(conn, actor, name, description="", semantic=True) -> str:
         if actor.role == "viewer":
             raise forbidden()
         kb_id = uid()
+        conn.execute(
+            """INSERT INTO bases(id,tenant_id,owner,name,description,created_at,
+                                 semantic,index_policy)
+               VALUES (?,?,?,?,?,?,?,?)""",
+            (
+                kb_id,
+                actor.tenant_id,
+                actor.user_id,
+                name,
+                description,
+                now(),
+                int(semantic),
+                "hybrid" if semantic else "local",
+            ),
+        )
+        fulltext.create(conn, kb_id)
+        audit(conn, actor, kb_id, "base_created", kb_id)
+        return kb_id
+
+    def create_base(
+        self, actor: Identity, name: str, description: str = "", semantic: bool = True
+    ) -> dict:
         try:
             with self.connect(write=True) as conn:
-                conn.execute(
-                    """INSERT INTO bases(id,tenant_id,owner,name,description,created_at,semantic)
-                    VALUES (?,?,?,?,?,?,?)""",
-                    (
-                        kb_id,
-                        actor.tenant_id,
-                        actor.user_id,
-                        name,
-                        description,
-                        now(),
-                        int(semantic),
-                    ),
-                )
-                fulltext.create(conn, kb_id)
-                audit(conn, actor, kb_id, "base_created", kb_id)
+                kb_id = self._insert_base(conn, actor, name, description, semantic)
         except sqlite3.IntegrityError as exc:
             raise Problem(409, "name_taken", "该租户已存在同名知识库，请更换名称。") from exc
         return next(b for b in self.bases(actor) if b["id"] == kb_id)
 
+    def agent_library_owners(self) -> dict[str, str]:
+        """仅在启动时还原旧版个人 Agent 的创建者。停用专属库也不会改变归属。"""
+        with self.connect() as conn:
+            return dict(
+                conn.execute(
+                    """SELECT l.agent_name, b.owner
+                   FROM agent_libraries l JOIN bases b ON b.id=l.kb_id"""
+                )
+            )
+
+    def agent_library(self, actor: Identity, agent_name: str) -> str:
+        """运行时按发布的 Agent 名称查库，调用者不能提供或覆盖专属库 ID。"""
+        with self.connect() as conn:
+            row = conn.execute(
+                """SELECT l.kb_id,l.enabled FROM agent_libraries l JOIN bases b ON b.id=l.kb_id
+                   LEFT JOIN members m ON m.kb_id=b.id AND m.user_id=?
+                   WHERE l.agent_name=? AND b.tenant_id=? AND
+                         (b.owner=? OR m.access IS NOT NULL OR ?)""",
+                (actor.user_id, agent_name, actor.tenant_id, actor.user_id, actor.role == "admin"),
+            ).fetchone()
+            if not row:
+                raise missing()
+            if not row["enabled"]:
+                raise _agent_forbidden()
+            return row["kb_id"]
+
+    @contextmanager
+    def configure_agent_library(
+        self, actor: Identity, agent_name: str, enabled: bool, *, display_name: str | None = None
+    ):
+        """发布失败时回滚建库和授权。停用只收回调用权，保留已有资料。"""
+        with self.connect(write=True) as conn:
+            library = conn.execute(
+                """SELECT l.*,b.owner,b.tenant_id FROM agent_libraries l
+                   JOIN bases b ON b.id=l.kb_id WHERE l.agent_name=?""",
+                (agent_name,),
+            ).fetchone()
+            if library:
+                if library["tenant_id"] != actor.tenant_id or (
+                    actor.user_id != library["owner"] and actor.role != "admin"
+                ):
+                    raise missing()
+                if actor.role == "viewer":
+                    raise forbidden()
+                if bool(library["enabled"]) != enabled:
+                    kb_id = library["kb_id"]
+                    conn.execute(
+                        "UPDATE agent_libraries SET enabled=? WHERE kb_id=?", (int(enabled), kb_id)
+                    )
+                    conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb_id,))
+                    audit(
+                        conn,
+                        actor,
+                        kb_id,
+                        "agent_enabled" if enabled else "agent_disabled",
+                        agent_name,
+                    )
+            elif enabled:
+                name = f"{display_name or agent_name} 专属知识库"
+                if conn.execute(
+                    "SELECT 1 FROM bases WHERE tenant_id=? AND name=?", (actor.tenant_id, name)
+                ).fetchone():
+                    name += f"（{uid()[:8]}）"
+                kb_id = self._insert_base(conn, actor, name, semantic=True)
+                conn.execute(
+                    "INSERT INTO agent_libraries(agent_name,kb_id,enabled) VALUES (?,?,1)",
+                    (agent_name, kb_id),
+                )
+                audit(conn, actor, kb_id, "agent_enabled", agent_name)
+            yield
+
     def delete_base(self, actor: Identity, kb: str, confirm_name: str) -> None:
         with self.scope(actor, kb, manage=True) as conn:
+            if conn.execute(
+                "SELECT 1 FROM agent_libraries WHERE kb_id=? AND enabled=1", (kb,)
+            ).fetchone():
+                raise Problem(409, "library_in_use", "请先在所属 Agent 的配置中停用专属知识库。")
             if (
                 conn.execute("SELECT name FROM bases WHERE id=?", (kb,)).fetchone()[0]
                 != confirm_name

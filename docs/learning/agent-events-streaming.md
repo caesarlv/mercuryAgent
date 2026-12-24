@@ -19,7 +19,7 @@ sequenceDiagram
     APP->>APP: 创建 asyncio.Task 和 asyncio.Queue
     APP-->>API: turn_started
     API-->>UI: SSE event + JSON data
-    APP->>APP: Mem0 搜索长期记忆
+    APP->>APP: 结合账号设置、SQLite 和 Mem0 检索有效记忆
     APP-->>API: memory_retrieved(count)
     API-->>UI: SSE 帧
     APP->>RUN: stream_events(...)
@@ -30,14 +30,16 @@ sequenceDiagram
     API-->>UI: SSE 帧
     UI->>UI: 拼接 delta、显示工具状态
     GRAPH-->>RUN: 执行完成
-    APP->>APP: Mem0 从已完成问答中提取记忆
-    APP-->>API: memory_saved(count)
+    APP->>APP: 根据用户原话决定是否登记后台任务
+    APP-->>API: memory_queued 或 memory_unchanged
     API-->>UI: SSE 帧
     APP-->>API: turn_finished(answer)
     API-->>UI: 结束事件后关闭响应
 ```
 
-相关源码按数据流顺序是：
+普通对话和记忆操作都会进入 Agent。模型可调用 `memory_search`、`memory_add`、`memory_update`、`memory_delete`。需要用户核对时，SSE 发送 `approval_required` 和 `turn_waiting_approval` 并结束本次流。客户端提交决定后，从审批响应的 `memory_event` 读取真实结果。直接提交的变更在原流中返回 `memory_saved`、`memory_unchanged` 或 `memory_save_failed`。`memory_queued` 只代表后台任务已排队。详见[记忆事件和复盘规则](memory-consolidation.md)。
+
+可以按数据流依次阅读以下源码。
 
 1. [H5 页面](../../src/mercury_agent/web/index.html)：发请求、读取字节流、解析 SSE、刷新界面。
 2. [FastAPI Agent 路由](../../src/mercury_agent/api/v1/routes/agent.py)：校验 Agent，设置 SSE HTTP 响应，编码事件帧。

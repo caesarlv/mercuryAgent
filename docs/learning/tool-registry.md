@@ -1,18 +1,20 @@
-# 学习说明：ToolRegistry 如何连接 MCP、工具与 Agent
+# ToolRegistry 如何把 Python、MCP 和飞书 CLI 工具交给 Agent
 
-本章对应迭代计划第 4 阶段。目标是让工具经历“发现、登记、授权、执行”四个明确步骤。MCP server 上线或公布一个工具，不会自动把该能力开放给每个 Agent。
+本章讲解原迭代计划第 4 阶段的注册表。当前项目在这个基础上增加了[连接器四阶段演进](connectors.md)，包括延迟连接、持久化、授权与工具检索。目标是让工具经历“发现、登记、授权、执行”四个明确步骤。MCP server 上线或公布一个工具，不会自动把该能力开放给每个 Agent。
 
 ## 先看整体关系
 
 ```mermaid
 flowchart LR
-    C[MCP 服务可信配置] --> M[MCPAdapter 连接并发现]
+    C[MCP 服务可信配置] --> M[本地目录与按需调用代理]
+    L[飞书 CLI 固定只读动作] --> M
     P[Python @tool 函数] --> R[ToolRegistry]
     M --> R
     R -->|登记 name/source/description/JSON Schema| K[服务级工具目录]
     A[Agent TOML tool_names] -->|精确查询| R
     R -->|只返回获准 BaseTool| F[RuntimeFactory]
-    F --> G[Agent graph]
+    F --> H[核对用户授权和工具范围]
+    H --> G[Agent graph]
     U[模型根据问题选择工具调用] --> G
     K --> I[GET /api/v1/tools 检查目录]
 ```
@@ -23,33 +25,41 @@ flowchart LR
 | --- | --- | --- |
 | MCP server 配置 | 用什么可信命令连接哪个服务 | `infra/mcp.py` 里的 `weather` 或 `volcengine_search` 配置 |
 | MCP 发现结果 | 该服务本次公布了什么工具 | `weather` 服务公布 `get_forecast` |
-| ToolRegistry | 为 Python/MCP 工具登记公开名、来源、说明和参数 schema | `weather_get_forecast` → `weather` + `get_forecast` |
-| Agent 工具清单 | 哪些已登记工具允许传给某个 Agent | `learning-agent.toml` 的 `tool_names` |
+| CLI 动作清单 | 允许模型请求哪些固定操作 | `feishu_tools.py` 中有读取指定范围的 `spreadsheet_read` |
+| ToolRegistry | 为 Python、MCP、CLI 工具登记公开名、来源、说明和参数 schema | `weather_get_forecast` → `weather` + `get_forecast` |
+| Agent 工具清单 | 哪些已登记工具允许传给某个 Agent | `connector-demo.toml` 的 `tool_names` |
 | Runtime 图 | 模型如何决定是否调用已授权工具 | DeepAgents 或 ReAct graph |
 
 ## 工具名如何稳定
 
-MCPAdapter 会把多个服务提供的工具整合成 LangChain `BaseTool`。本项目用配置中的 MCP 服务名作为命名空间，公开名为：
+MCP 服务通过发现接口提供元数据，飞书 CLI 使用代码里的固定白名单。`ConnectorService.proxy` 将二者包装成 LangChain `BaseTool`。连接器工具的公开名遵循同一规则。
 
 ```text
-MCP 服务名_服务原始工具名
+连接器名称_原始工具名
 ```
 
 例如：
 
 ```text
 weather_get_forecast
+feishu_spreadsheet_read
 mind_map_generate_mindmap
 local_filesystem_read_text_file
 ```
 
-这样两个 MCP server 即使都公布了 `search`，也会分别得到 `weather_search` 和 `mind_map_search` 这样的公开名。`ToolRegistry` 还保存 `source_type`、`source_name` 和 `upstream_name`，因此可追溯名称来自 Python 模块，还是某个 MCP server 的某个原始工具。
+即使两个 MCP 服务都公布了 `search`，也能得到不同的公开名。对照下面三项，可以看出登记方式和执行入口的差异。
 
-服务名来自受信任的 `infra/mcp.py` 配置；Agent TOML 只能选择 Registry 已经登记的工具名，不能提供命令、包名或目录来启动任意 MCP 子进程。
+| 公开名 | `source_type` | 注册方法 | 执行入口 |
+| --- | --- | --- | --- |
+| `count_words` | `python` | `register_python` | 直接运行 Python 函数 |
+| `weather_get_forecast` | `mcp` | `register_mcp` | 通过连接池调用天气服务的 `get_forecast` |
+| `feishu_spreadsheet_read` | `cli` | `register_cli` | 核对本机账号和权限后生成固定的 `sheets +cells-get` 参数 |
+
+Agent TOML 只能选择已登记的工具名。服务地址、命令、可执行文件和允许目录由部署方控制。
 
 ## 参数说明从哪里来
 
-每个 LangChain `BaseTool` 都有输入模型。Registry 调用 `tool.get_input_schema().model_json_schema()`，把它转换为 JSON Schema 并保存到 `ToolMetadata.parameters`。MCP 工具的输入模型来自 MCP server 的 `inputSchema`；Python `@tool` 的输入模型来自 Python 函数签名和类型注解。
+每个 LangChain `BaseTool` 都有输入模型。Registry 读取 `tool.tool_call_schema`，保留字典或将模型转为 JSON Schema，保存到 `ToolMetadata.parameters`。MCP 工具的输入模型来自 MCP server 的 `inputSchema`；Python `@tool` 的输入模型来自 Python 函数签名和类型注解。飞书使用 [feishu_tools.py](../../src/mercury_agent/connectors/feishu_tools.py) 中 `TOOLS` 的 JSON Schema，并在 `build_args` 中再次校验链接、范围、时段等约束。
 
 例如 `count_words(text: str)` 会生成类似这样的参数 schema：
 
@@ -69,58 +79,54 @@ local_filesystem_read_text_file
 curl http://127.0.0.1:8000/api/v1/tools
 ```
 
-响应项包含：`name`、`source_type`、`source_name`、`upstream_name`、`description` 和 `parameters`。这个接口展示全局已登记目录，**不是**当前请求 Agent 的授权列表；授权仍以对应 TOML 的 `tool_names` 为准。
+响应项包含 `name`、`source_type`、`source_name`、`upstream_name`、`description` 和 `parameters`。管理员可查看完整目录，普通用户只看到 Python 工具及自己可用的连接器工具。目录中能看到某个工具，并不能证明本轮会调用它。
 
 ## Agent 如何获得工具
 
-`learning-agent.toml` 显式列出了它可以使用的工具：
+看 [feishu-assistant.toml](../../agent_definitions/feishu-assistant.toml) 的部分配置。
 
 ```toml
+owner_id = "local-user"
 tool_names = [
-    "count_words",
-    "local_filesystem_list_directory",
-    "local_filesystem_read_text_file",
-    "local_filesystem_read_multiple_files",
-    "local_filesystem_write_file",
-    "local_filesystem_create_directory",
-    "local_filesystem_search_files",
-    "mind_map_generate_mindmap",
-    "weather_get_weather_summary",
-    "weather_get_forecast",
-    "weather_get_current_conditions",
-    "weather_get_alerts",
-    "weather_search_location",
-    "volcengine_search_web_search",
+    "feishu_spreadsheet_info",
+    "feishu_spreadsheet_read",
+    "feishu_document_meta",
+    "feishu_document_search",
+    "feishu_document_read",
+    "feishu_calendar_agenda",
 ]
 ```
 
-启动时 `infra/runtime.py` 对每个名字调用 `ToolRegistry.resolve()`。成功时按配置顺序返回 `BaseTool` 对象，工厂只接收这个已筛选列表。`writing-coach.toml` 只写了 `count_words`，因此它不会得到 filesystem、mind-map 或 weather 工具。
+1. 启动时 `ToolRegistry.resolve()` 按 Agent 定义的精确名称取回六个代理。这个过程无需登录飞书，也不会启动 MCP。
+2. 用户打开助手时，`owner_id` 决定谁能使用此 Agent。同一个账号还要单独取得本站使用权和对应的飞书权限。若只有表格和元数据的三项权限，模型只能看到前三个工具。
+3. 模型发起调用后，代理再次检查权限并校验参数。比如 `feishu_spreadsheet_read` 只能读取一个子表的指定范围，不能让模型传入命令或输出路径。
+4. 再看共享的 [connector-demo.toml](../../agent_definitions/connector-demo.toml)。它只声明天气查询和只读文件操作。即使管理员给当前用户开了完整天气权限，这个 Agent 也没有收藏地点工具。对声明了这些工具的 Agent，可以在授权页按账号进一步限制为「仅查询」。
 
-需要分清两层“能不能调用”：Registry 目录代表服务已发现并登记这个工具；Agent 清单代表它被授权使用；之后模型还会根据用户问题决定是否调用它。授权不等于每次都调用。
+[飞书授权步骤与六项权限](connectors.md#绑定本机飞书-cli)中可查每个工具对应的权限名。
 
 ## 错误如何显现
 
-- **引用了不存在的名字**：启动失败，错误会带 Agent 名称、缺失的工具名和当前已登记清单。
+- **引用了不存在的名字** 会导致装配失败。后台管理的 Agent 可单独停用并修复，其余仍能使用。
 - **Python 工具和 MCP 工具同名**：Registry 拒绝重复登记，并指出两个来源。
-- **MCP 工具没法关联到服务名**：启动时报来源识别错误，而不是丢失来源信息继续运行。
+- **来源冲突** 会导致目录更新被拒绝。每个服务独立发现，直接保存原始工具名。
 - **工具重复写在同一个 Agent 清单中**：启动时明确报重复配置。
 - **写了 `mcp:*`**：它会像普通工具名一样解析，因未登记而失败；Registry 不提供通配符授权。
 
-如果某个 MCP server 更新后改了工具名，启动会指出旧名称缺失。开发者可以先打开 `/api/v1/tools` 查看新工具名、来源和 schema，再有意识地更新 Agent TOML。
+同步目录时，已绑定工具消失会导致装配失败并保留旧目录。开发者可以先打开 `/api/v1/tools` 查看新工具名、来源和 schema，再有意识地更新 Agent TOML。
 
 ## 代码阅读顺序
 
 1. `src/mercury_agent/infra/mcp.py`：查看 MCP 子进程来自可信配置。火山引擎搜索服务只有在设置 `VOLCENGINE_SEARCH_API_KEY` 时加入。
-2. `src/mercury_agent/main.py`：查看 lifespan 如何连接 server、调用 `list_tools()` 并把工具交给应用服务构建。
-3. `src/mercury_agent/tools/registry.py`：查看 `register_python`、`register_discovered_mcp`、`resolve` 和 `describe`。
-4. `agent_definitions/learning-agent.toml` 与 `writing-coach.toml`：比较两个 Agent 的工具授权范围。
+2. `src/mercury_agent/main.py`：查看 lifespan 如何读取目录并把代理交给应用服务构建。
+3. `src/mercury_agent/tools/registry.py`：查看 `register_python`、`register_mcp`、`register_cli`、`resolve` 和 `describe`。
+4. `agent_definitions/connector-demo.toml` 与 `writing-coach.toml`：比较两个 Agent 的工具授权范围。
 5. `src/mercury_agent/infra/runtime.py`：查看 Agent 定义如何从 Registry 取到精确工具列表。
 6. `src/mercury_agent/api/v1/routes/tools.py`：查看目录如何通过 FastAPI 和 Swagger 供人检查。
-7. `src/mercury_agent/infra/runtime_factories.py`：确认具体 Runtime 只收到已解析工具，不负责发现或授权。
+7. `src/mercury_agent/infra/runtime_factories.py`：确认工厂收到已解析工具，并加入按当前用户过滤的中间件。
 
 ## 本阶段的边界
 
-Registry 是进程内目录，服务启动时从本地 Python 代码和已连接的 MCP server 重建；它不写数据库，也不热更新。MCP 命令和允许访问目录只来自维护者控制的 `infra/mcp.py` 和环境配置。不要把上传的 TOML 字段拼成子进程命令，也不要让 Agent 定义选择尚未登记的服务器。
+Registry 是进程内目录，启动时从 Python 代码和连接器目录装配。连接器同步后会持久化元数据并更新相关运行时。MCP 命令和允许访问目录只来自维护者控制的 `infra/mcp.py` 和环境配置。不要把上传的 TOML 字段拼成子进程命令，也不要让 Agent 定义选择尚未登记的服务器。
 
 ## 火山引擎豆包搜索 MCP 示例
 
@@ -128,8 +134,4 @@ Registry 是进程内目录，服务启动时从本地 Python 代码和已连接
 
 在火山引擎联网搜索控制台创建豆包搜索 API Key，并在本机 `.env` 设置 `VOLCENGINE_SEARCH_API_KEY`。配置通过 `SecretStr` 读取密钥，只将 `ASK_ECHO_SEARCH_INFINITY_API_KEY` 放入 MCP 子进程环境。不要把密钥写到 TOML、代码、README 或聊天记录。`.env` 被 Git 忽略，示例配置只提供空值。
 
-火山引擎官方 MCP 提供 `web_search` 搜索工具。项目将服务命名为 `volcengine_search`，所以工具目录中公开名称为 `volcengine_search_web_search`。`learning-agent.toml` 精确授权这个名称；如果 MCP 没启动或上游没有公布该工具，启动配置校验会明确指出缺失，不会静默给 Agent 其他搜索能力。
-
-首次启动时 `uvx` 需要连接 PyPI 下载包和依赖，可能需要等待；MCP 单独使用 Python 3.12，不会改变 API 服务的 `.python-version` / `.venv`。这种 stdio 方式会在本机启动 MCP 子进程，不要求远程 MCP URL；如果网络无法访问 PyPI，需要配置可用的 PyPI 镜像或代理。
-
-阅读顺序是：`core/config.py` 读取 API Key → `infra/mcp.py` 构造可信子进程配置 → `main.py` 的 FastAPI lifespan 启动并发现工具 → `ToolRegistry` 记录来源与 schema → `learning-agent.toml` 精确授权 → RuntimeFactory 将已授权工具传给 DeepAgents → 模型根据问题决定是否调用搜索工具。搜索工具适合最新消息和需要来源的事实问题，普通稳定知识问题不需要默认联网。
+火山引擎 MCP 提供 `web_search`，项目公开名为 `volcengine_search_web_search`。缺少搜索密钥时，通用 Agent 跳过这一个可选工具，依赖它的联网搜索 Agent 暂不可用。`web-search-agent` 声明的两个 Python 工具分别用 `search_web` 发起查询、用 `read_source` 核对来源。配置后首次使用时由 `uvx` 拉取独立依赖。详见 [README 的 MCP 章节](../../README.md#接入-mcp-服务)。

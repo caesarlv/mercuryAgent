@@ -6,6 +6,7 @@ from . import fulltext
 
 
 def upgrade(conn: sqlite3.Connection) -> None:
+    """schema.sql 已补建可选的 document_metadata 表。旧文档无需回填或重建索引。"""
     # 固定的显式整数主键保证 VACUUM 之后仍能从 FTS5 定位原文。
     if "fts_id" not in {row[1] for row in conn.execute("PRAGMA table_info(chunks)")}:
         conn.execute("ALTER TABLE chunks RENAME TO legacy_chunks")
@@ -35,3 +36,15 @@ def upgrade(conn: sqlite3.Connection) -> None:
                 (kb_id,),
             ).fetchall():
                 fulltext.publish(conn, kb_id, doc, active)
+
+    # 向量模型指纹未变，旧集合的稠密向量仍可复用。新集合写完前不参与原生查询。
+    if "native_ready" not in {row[1] for row in conn.execute("PRAGMA table_info(versions)")}:
+        conn.execute("ALTER TABLE versions ADD COLUMN native_ready INTEGER NOT NULL DEFAULT 0")
+    if "index_policy" not in {row[1] for row in conn.execute("PRAGMA table_info(bases)")}:
+        conn.execute(
+            "ALTER TABLE bases ADD COLUMN index_policy TEXT NOT NULL DEFAULT 'legacy' "
+            "CHECK(index_policy IN ('legacy','local','hybrid'))"
+        )
+        conn.execute("UPDATE bases SET index_policy='hybrid' WHERE semantic=1")
+    conn.execute("""CREATE INDEX IF NOT EXISTS native_backfill ON versions(embedding_model)
+        WHERE status='ready' AND vector_state='ready' AND native_ready=0""")

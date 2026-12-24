@@ -1,0 +1,903 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>创建 Agent · Mercury</title>
+<style>
+:root{
+ color-scheme:light;--ink:#182032;--muted:#526177;--line:#dce2eb;--blue:#2459d2;--soft:#eef3ff;
+ font:14px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+ -webkit-font-smoothing:antialiased
+}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;color:var(--ink);background:#f4f6f9}
+a{color:var(--blue);text-decoration:none}button,input,textarea,select{font:inherit;color:inherit}
+button,summary,input[type=checkbox]{cursor:pointer}:focus-visible{outline:3px solid #709bf0;outline-offset:3px}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(25px,2.5vw,33px);line-height:1.23;letter-spacing:-.045em}
+h2{font-size:21px;line-height:1.35;letter-spacing:-.03em}h3,legend{font-weight:640;font-size:15px}
+small,.hint{color:var(--muted);font-size:13px}.builderIcon{width:18px;height:18px;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+button{border:0;border-radius:9px;background:var(--blue);color:white;padding:8px 14px;font-weight:570}
+button:hover:not(:disabled){filter:brightness(.96)}button:disabled{opacity:.52;cursor:default}
+.secondary{border:1px solid #cbd4e2;background:white;color:#2d405d;padding:6px 12px;font-size:13px}
+.frame{max-width:1500px;margin:auto;padding-inline:clamp(18px,3.3vw,48px)}
+.mark{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:linear-gradient(145deg,#438df7,#2549cd);color:#fff;box-shadow:inset 0 1px 1px #ffffff60}
+.titleStrip{position:sticky;top:var(--mercury-header-height);z-index:3;background:rgba(251,252,254,.97);border-bottom:1px solid var(--line)}
+.titleRow{display:flex;min-height:85px;align-items:center;justify-content:space-between;gap:16px}
+.titleActions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap}.titleActions output{color:#9a3a2c;font-size:13px;max-width:44ch;overflow-wrap:anywhere}
+#draftState{color:var(--muted);font-size:12px}#draftState:empty,#status:empty{display:none}
+#publish{background:#2054ce;box-shadow:0 2px 4px #123a8024,inset 0 1px 0 #ffffff25;white-space:nowrap;border-radius:9px;padding:9px 17px}
+main.frame{padding-block:26px 64px}
+.workspace{display:grid;grid-template-columns:minmax(158px,.69fr) minmax(0,2.65fr) minmax(220px,.98fr);gap:clamp(14px,1.6vw,25px);align-items:start}
+.workspace>*{min-width:0}.panelNav{position:sticky;top:calc(var(--mercury-header-height) + 110px)}.railTitle{padding:4px 10px 11px;color:#526178;font-size:12px;font-weight:620;letter-spacing:.05em}
+.tabList{display:grid;gap:4px}.navTab{display:flex;align-items:center;gap:11px;width:100%;padding:12px 11px;color:#46566d;border:1px solid transparent;background:transparent;border-radius:9px;line-height:1.3;font-weight:520;text-align:start}
+.navTab .builderIcon{width:17px;height:17px;color:#5c7189}.navTab:hover{background:#eaf0f8}
+.navTab[aria-selected=true]{color:#204aaf;background:#e8effd;border-color:#d8e3f8;font-weight:640}.navTab[aria-selected=true] .builderIcon{color:#2a5bc5}
+.workspace[data-enhanced] .cfgPanel:not([data-active]){display:none}
+.cfgPanel,.inspector{background:#fff;border:1px solid var(--line);border-radius:15px;box-shadow:0 3px 12px #25385c04}
+.cfgPanel{padding:clamp(20px,2.35vw,34px);scroll-margin-top:calc(var(--mercury-header-height) + 110px)}.cfgPanel+.cfgPanel{margin-top:14px}.workspace[data-enhanced] .cfgPanel{margin:0}
+.panelHeading{display:flex;align-items:center;gap:12px;padding-bottom:20px;margin-bottom:22px;border-bottom:1px solid #e8ecf2}
+.panelGlyph{height:39px;width:39px;border-radius:11px;display:grid;place-items:center;color:#285bc9;background:#edf2ff;border:1px solid #dce6fb}
+.panelHeading p{font-size:13px;color:var(--muted);margin-top:3px}.panelHeading .secondary{margin-left:auto;flex:none}
+.grid,.choices{display:grid;grid-template-columns:1fr 1fr;gap:14px}.field{display:grid;gap:7px;margin:0 0 18px;font-size:14px;font-weight:590}
+input:not([type=checkbox]),textarea,select{background:#fff;border:1px solid #c7d1dd;border-radius:8px;padding:10px 12px;width:100%;min-width:0;font-weight:430}
+input:not([type=checkbox]):focus,textarea:focus,select:focus{outline:2px solid #c8d9ff;outline-offset:0;border-color:#749ae5}
+input:read-only{background:#f4f6f9}input::placeholder,textarea::placeholder{color:#68778c}
+textarea{resize:vertical;line-height:1.7}input[type=checkbox]{accent-color:var(--blue);width:16px;height:16px;flex:none}
+#prompt{min-height:186px}.promptField{margin-bottom:0}fieldset{border:0;padding:0;margin:0;min-width:0}legend{margin-bottom:10px}
+.skillCard{display:flex;align-items:flex-start;gap:7px;padding:12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0}
+.skillCard input{margin-top:3px}.skillCard:has(:checked){background:#f3f6ff;border-color:#aec4ee}.skillCard small{display:block;margin-top:3px;line-height:1.45;overflow-wrap:anywhere}.skillCard strong{font-size:14px}
+.toolHead,.pickerHead,.pickerFoot,.bundleHead,.toolRow,.privateRow{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.toolHead{border-top:1px solid var(--line);margin:22px 0 10px;padding-top:18px}
+.toolChip{display:inline-block;padding:2px 7px;margin:3px 4px 2px 0;background:var(--soft);border-radius:5px;font-size:12px;color:#304972}
+#toolSummary{margin:7px 0;overflow-wrap:anywhere}.summaryLine{padding:5px 0}.summaryLine strong{font-size:14px}
+.knowledgeTarget,.sharedActions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.knowledgeTarget{justify-content:space-between;margin-bottom:16px;overflow-wrap:anywhere}
+.knowledgeTarget a,.sharedActions a{display:inline-block;border-radius:8px;white-space:nowrap}
+.knowledgeCard{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.knowledgeCard+.knowledgeCard{margin-top:12px}.knowledgeCard:has(.knowledgeChoice input:checked){border-color:#b4c9f1}
+.knowledgeChoice{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:15px 17px;cursor:pointer}
+.knowledgeChoice strong,.knowledgeChoice small{display:block}.knowledgeChoice small{margin-top:3px;line-height:1.55}
+.knowledgeChoice input{appearance:none;margin:0;position:relative;width:33px;height:20px;border-radius:10px;background:#ccd3de;transition:background .15s}
+.knowledgeChoice input:after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;background:white;border-radius:50%;box-shadow:0 1px 3px #27334335}
+.knowledgeChoice input:checked{background:var(--blue)}.knowledgeChoice input:checked:after{left:16px}
+.knowledgeChoice input:disabled{opacity:.55}.knowledgeDetail{padding:15px 17px;border-top:1px solid #e6ebf3;background:#f8faff}
+.knowledgeDetail .field{margin-bottom:12px}.libraryActions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.libraryActions .secondary{display:inline-block;white-space:nowrap;border-radius:7px;font-weight:590;color:#264e9e}
+.libraryActions p{flex:1;min-width:min(13em,100%)}#previewKb span{display:block}#previewKb span+span{margin-top:4px}
+.privateRow{padding:13px 0;border-top:1px solid var(--line)}.privateRow strong,.privateRow small{display:block;overflow-wrap:anywhere}.privateActions{flex:none;display:flex;gap:5px}
+.inspector{position:sticky;top:calc(var(--mercury-header-height) + 110px);overflow:hidden}.inspector>summary{display:flex;align-items:center;gap:8px;padding:12px 16px;font-weight:615;font-size:13px;list-style:none}
+.inspector>summary::-webkit-details-marker{display:none}.inspector>summary .chevron{margin-left:auto;transition:transform .13s}.inspector[open]>summary .chevron{transform:rotate(180deg)}
+.previewHead{isolation:isolate;position:relative;overflow:hidden;padding:21px 17px;background:linear-gradient(120deg,#192646,#28426f);color:white}
+.previewHead:after{content:"";position:absolute;z-index:-1;inset:0;background:radial-gradient(ellipse at 100% 0,#8eaeec44,transparent 68%),radial-gradient(#aac5ff44 .8px,transparent 1px);background-size:auto,10px 10px;mask-image:linear-gradient(95deg,transparent,#000)}
+.previewHead small{font-size:12px;color:#d0dff9}.previewHead h2{margin-top:4px;font-size:22px;overflow-wrap:anywhere}
+.previewBody{padding:5px 16px 10px}.previewBody dl{margin:0}.previewBody dl>div{padding:11px 0;border-bottom:1px solid #e8ecf3}.previewBody dl>div:last-child{border:0}
+.previewBody dt{font-size:12px;color:#56667b}.previewBody dd{margin:2px 0 0;overflow-wrap:anywhere;font-weight:560}#previewTools{max-height:120px;overflow:auto}
+@media(max-width:1080px){
+ .workspace{grid-template-columns:minmax(0,1fr) minmax(215px,28%);gap:16px}
+ .panelNav{position:static;grid-column:1/-1}.railTitle{display:none}.tabList{display:flex;gap:4px}
+ .navTab{width:auto;padding:9px 13px}.inspector{top:calc(var(--mercury-header-height) + 99px)}main.frame{padding-top:16px}
+}
+@media(max-width:720px){
+ .frame{padding-inline:15px}.titleRow{min-height:67px;padding-block:9px;flex-wrap:wrap;gap:6px}
+ .titleActions{gap:7px}.titleActions output:not(:empty){order:3;flex-basis:100%;max-width:100%}.titleActions:has(output:not(:empty)){flex-wrap:wrap}
+ .titleStrip{position:static}.workspace{display:flex;flex-direction:column;gap:12px}.workspace>*{width:100%}
+ .panelNav{position:sticky;top:var(--mercury-header-height);z-index:2;background:#f4f6f9f5;padding-block:5px}.tabList{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px}
+ .navTab{min-width:0;justify-content:center;gap:5px;flex-direction:column;padding:7px 1px;font-size:12px;text-align:center}
+ .inspector{position:static;order:3}.cfgPanel{scroll-margin-top:calc(var(--mercury-header-height) + 83px);padding:17px}.panelHeading{padding-bottom:14px;margin-bottom:16px;gap:9px}.panelHeading h2{font-size:19px}
+ .previewBody dl{display:grid;grid-template-columns:1fr 1fr;gap:0 13px}.previewHead{padding:14px 16px}.previewHead h2{font-size:19px}
+ .grid,.choices{grid-template-columns:1fr;gap:0}.choices{gap:8px}#prompt{min-height:150px}.picker{padding:12px}.bundleHead{padding:8px}
+}
+@media(max-width:380px){#draftState{max-width:10em;text-align:right}.titleActions{flex-wrap:wrap}.panelHeading .panelGlyph{display:none}.privateActions{gap:3px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important}}
+#catalogIssue{margin:12px 0;padding:10px 14px;background:#fff6e0;border:1px solid #efdfa9;border-radius:9px;color:#705311;font-size:13px} #catalogIssue button{margin-left:8px}
+/* MERCURY_BUILDER_PICKERS */
+/* MERCURY_BUILDER_MATERIALS_CSS */
+</style>
+<svg aria-hidden="true" width="0" height="0" style="position:absolute"><defs>
+<symbol id="icon-role" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.2"/><path d="M5.5 20v-2a6.5 6.5 0 0 1 13 0v2"/></symbol>
+<symbol id="icon-tools" viewBox="0 0 24 24"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.4"/><circle cx="9" cy="17" r="2.4"/></symbol>
+<symbol id="icon-knowledge" viewBox="0 0 24 24"><path d="M3 5.5q4.5-1.6 9 1 4.5-2.6 9-1V19q-4.5-1.6-9 1-4.5-2.6-9-1zM12 6.5V20"/></symbol>
+<symbol id="icon-workers" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="5" rx="1.3"/><path d="M12 7v5M5.5 15v-3h13v3"/><rect x="2.5" y="15" width="6" height="5" rx="1.3"/><rect x="15.5" y="15" width="6" height="5" rx="1.3"/></symbol>
+<symbol id="icon-inspector" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M14 4v16"/></symbol>
+<symbol id="icon-chevron" viewBox="0 0 24 24"><path d="m7.5 10 4.5 4.5 4.5-4.5"/></symbol>
+</defs></svg>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<div class="titleStrip"><div class="titleRow frame"><h1>创建个人 Agent</h1>
+<div class="titleActions"><span id="draftState" role="status"></span><button id="discardDraft" type="button" class="secondary" hidden>还原修改</button><button id="serverDraft" type="button" class="secondary" hidden>采用最新配置</button><button id="publish" form="editor" type="submit" disabled>发布并进入对话</button><output id="status" role="status" aria-live="polite"></output></div></div></div>
+<main class="frame"><div id="catalogIssue" hidden><span id="catalogMessage" role="status"></span> <button type="button" class="secondary" id="retryCatalog">重试</button></div><form class="workspace" id="editor">
+<nav id="panelNav" class="panelNav" aria-label="配置导航"><div class="railTitle">配置导航</div>
+<div class="tabList" role="tablist" aria-label="配置面板">
+<button type="button" class="navTab" id="roleTab" role="tab" aria-controls="rolePanel" aria-selected="true" data-panel="rolePanel"><svg class="builderIcon" aria-hidden="true"><use href="#icon-role"/></svg>角色与模型</button>
+<button type="button" class="navTab" id="capabilityTab" role="tab" aria-controls="capabilityPanel" aria-selected="false" data-panel="capabilityPanel"><svg class="builderIcon" aria-hidden="true"><use href="#icon-tools"/></svg>工具与 Skills</button>
+<button type="button" class="navTab" id="knowledgeTab" role="tab" aria-controls="knowledgeAccess" aria-selected="false" data-panel="knowledgeAccess"><svg class="builderIcon" aria-hidden="true"><use href="#icon-knowledge"/></svg>知识库</button>
+<button type="button" class="navTab" id="memoryTab" role="tab" aria-controls="memoryPanel" aria-selected="false" data-panel="memoryPanel"><svg class="builderIcon" aria-hidden="true"><use href="#icon-role"/></svg>个人记忆</button>
+<button type="button" class="navTab" id="privateTab" role="tab" aria-controls="privateSection" aria-selected="false" data-panel="privateSection"><svg class="builderIcon" aria-hidden="true"><use href="#icon-workers"/></svg>私有子 Agent</button>
+</div></nav>
+<div class="panelSpace">
+<section id="rolePanel" class="cfgPanel" role="tabpanel" aria-labelledby="roleTab" tabindex="0" data-active>
+<div class="panelHeading"><span class="panelGlyph"><svg class="builderIcon" aria-hidden="true"><use href="#icon-role"/></svg></span><h2>角色与模型</h2></div>
+<p id="builderOwner" class="hint"></p>
+<p id="runtimeState" class="hint" hidden>当前运行时未就绪，可在此检查和修改配置。</p>
+<div class="grid"><label class="field">Agent 名称<input id="name" required maxlength="64" pattern=".*\S.*" placeholder="例如，销售助手" title="请填写 Agent 名称"></label>
+<label class="field">模型<input id="model" required maxlength="128" list="models"><datalist id="models"></datalist></label></div>
+<label class="field promptField">系统提示词<textarea id="prompt" required rows="6">根据用户的问题提供帮助。涉及已绑定的资料时，先查询知识库，引用支持结论的原文。资料不足时说明还缺什么。</textarea></label>
+</section>
+<section id="capabilityPanel" class="cfgPanel" role="tabpanel" aria-labelledby="capabilityTab" tabindex="0">
+<div class="panelHeading"><span class="panelGlyph"><svg class="builderIcon" aria-hidden="true"><use href="#icon-tools"/></svg></span><h2>工具与 Skills</h2></div>
+<fieldset><legend>工作方法 · Skills</legend><div class="choices" id="skills"></div></fieldset>
+<div class="toolHead"><h3>已启用的工具</h3><button type="button" class="secondary" id="chooseTools" disabled>选择工具</button></div>
+<div id="feishuSetup" hidden style="margin:12px 0;padding:12px 15px;border-radius:12px;background:#f3f7ff">
+ <strong>飞书连接器</strong>
+ <p id="feishuStatus" class="hint" role="status"></p>
+ <p class="hint">本站按账号保存只读范围。同一账号下使用飞书执行入口的 Agent 共用这份授权。保存 Agent 不会自动开通权限。</p>
+ <a id="feishuGrantLink" target="_blank" rel="noopener noreferrer" style="color:#145dcc">选择授权范围与登录飞书 ↗</a>
+ <button type="button" id="feishuRefresh" class="secondary">检查授权</button>
+</div>
+<div id="toolSummary"></div><p class="hint" id="toolNote">工具按具体操作绑定。文件写入等操作默认在调用前确认。</p>
+</section>
+<section id="memoryPanel" class="cfgPanel" role="tabpanel" aria-labelledby="memoryTab" tabindex="0">
+ <div class="panelHeading"><span class="panelGlyph"><svg class="builderIcon" aria-hidden="true"><use href="#icon-role"/></svg></span><h2>个人记忆</h2></div>
+ <p class="hint">每个人使用自己的记忆。同一账号下，开启读取的 Agent 可以参考共同偏好。知识库单独配置。</p>
+ <p id="memoryOffline" class="hint" hidden>服务未开启长期记忆。配置可以保存，启用 MEMORY_ENABLED 后生效。</p>
+ <div class="knowledgeCard"><label class="knowledgeChoice"><span><strong>读取记忆</strong><small>回答前参考相关偏好，允许助手按需查询可见记忆。</small></span><input type="checkbox" role="switch" checked id="readMemory"></label></div>
+ <div class="knowledgeCard"><label class="knowledgeChoice"><span><strong>写入记忆</strong><small>允许按要求新增记忆。服务开启自动整理时，后台也会整理你在对话中提到的个人信息。同时开启读取后，可确认更新或删除。</small></span><input type="checkbox" role="switch" checked id="writeMemory"></label></div>
+ <p class="hint">关闭开关会保留已保存的记忆和对话记录。切换模式后，建议新建对话验证。</p>
+ <a class="secondary" id="manageMemory" href="/memories" target="_blank" rel="noopener">管理我的记忆 ↗</a>
+</section>
+<section id="knowledgeAccess" class="cfgPanel" role="tabpanel" aria-labelledby="knowledgeTab" tabindex="0">
+<div class="panelHeading"><span class="panelGlyph"><svg class="builderIcon" aria-hidden="true"><use href="#icon-knowledge"/></svg></span><h2>知识库</h2></div>
+<div class="knowledgeTarget">
+ <strong id="knowledgeTarget"></strong>
+ <a href="/knowledge" class="secondary">切换 Agent</a>
+</div>
+<div class="knowledgeCard">
+ <label class="knowledgeChoice"><span><strong id="privateLabel">Agent 专属知识库</strong><small id="privateHelp">上传这个 Agent 自己的资料，仅供它在对话中检索。</small></span><input id="privateKnowledge" type="checkbox" role="switch" aria-labelledby="privateLabel" aria-describedby="privateHelp" aria-controls="privateLibraryDetail"></label>
+ <div id="privateLibraryDetail" class="knowledgeDetail libraryActions" hidden>
+  <div id="builderMaterials"></div>
+  <p id="privateLibraryState" class="hint"></p><a id="materialsChat" class="secondary" hidden>进入对话</a><a id="managePrivate" class="secondary" target="_blank" rel="noopener" hidden>更多资料管理 ↗</a><button id="publishPrivate" class="secondary" type="submit" hidden>发布并添加资料</button>
+ </div>
+</div>
+<div class="knowledgeCard">
+ <label class="knowledgeChoice"><span><strong id="sharedLabel">引用已有知识库</strong><small id="sharedHelp">委派给共享的知识库问答 Agent，查询你指定的资料库。</small></span><input id="delegate" type="checkbox" role="switch" aria-labelledby="sharedLabel" aria-describedby="sharedHelp" aria-controls="binding"></label>
+ <div id="binding" class="knowledgeDetail" hidden><label class="field">共享知识库<select id="kb"></select></label>
+ <label class="field">何时查询此库<textarea id="when" rows="3" maxlength="500">问题涉及这个共享库的资料、需要核对原文时使用。</textarea></label>
+ <div class="hint">问题和相关资料会发送给配置的模型。</div></div>
+<div class="knowledgeDetail sharedActions"><a class="secondary" href="/knowledge?view=libraries" target="_blank" rel="noopener">查看全部资料库 ↗</a>
+<a class="secondary" href="/knowledge?view=create" target="_blank" rel="noopener">新建通用知识库 ↗</a>
+<button class="secondary" type="button" id="refreshShared">刷新列表</button></div>
+</div>
+</section>
+<section id="privateSection" class="cfgPanel" role="tabpanel" aria-labelledby="privateTab" tabindex="0">
+<div class="panelHeading"><span class="panelGlyph"><svg class="builderIcon" aria-hidden="true"><use href="#icon-workers"/></svg></span>
+<h2>私有子 Agent</h2><button type="button" class="secondary" id="newPrivate" disabled>创建子 Agent</button></div>
+<small>仅当前父 Agent 可以委派。每个子 Agent 独立配置工具、调用审批和 Skill。父级可以委派任务，但不会直接获得子级工具。</small><div id="privateList"></div>
+</section>
+</div>
+<details id="configInspector" class="inspector" open><summary><svg class="builderIcon" aria-hidden="true"><use href="#icon-inspector"/></svg>配置预览<svg class="chevron builderIcon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
+<div class="previewHead"><small>运行时 · DeepAgents</small><h2 id="previewName">新 Agent</h2></div>
+<div class="previewBody"><dl><div><dt>个人记忆</dt><dd id="previewMemory"></dd></div><div><dt>模型</dt><dd id="previewModel">待选择</dd></div><div><dt>Skills</dt><dd id="previewSkills">未绑定</dd></div><div><dt>工具</dt><dd id="previewTools">未绑定</dd></div><div><dt>知识库</dt><dd id="previewKb">未绑定</dd></div><div><dt>私有子 Agent</dt><dd id="previewPrivate">未配置</dd></div></dl></div></details>
+</form></main>
+<dialog id="toolDialog" aria-labelledby="pickerTitle">
+  <div class="picker editorSheet">
+    <div class="pickerHead"><h2 id="pickerTitle">工具目录</h2></div>
+    <div class="catalogSearch">
+      <label class="searchField"><input id="toolSearch" type="search" aria-label="搜索工具" placeholder="搜索用途、操作或工具名"></label>
+      <select id="toolService" aria-label="筛选工具服务"><option value="">全部服务</option></select>
+    </div>
+    <div class="catalogFilters">
+      <label class="pickerFilter"><input type="checkbox" id="selectedOnly">仅看已选</label>
+      <span id="toolMatches"></span>
+    </div>
+    <div id="toolGroups"></div>
+    <div class="pickerFoot">
+      <span id="toolCount" aria-live="polite"></span>
+      <div class="sheetActions"><button class="secondary" id="cancelTools" type="button">取消</button><button type="button" id="applyTools">应用选择</button></div>
+    </div>
+  </div>
+</dialog>
+<dialog id="privateDialog" aria-labelledby="privateTitle">
+  <form id="privateForm" class="picker editorSheet">
+    <div class="pickerHead"><h2 id="privateTitle">创建私有子 Agent</h2></div>
+    <div class="privateFields">
+      <div class="privateIdentity">
+        <label class="field">名称<input id="privateName" required maxlength="64" placeholder="条款核对员"></label>
+        <label class="field">模型<input id="privateModel" list="models" maxlength="128" placeholder="跟随父 Agent"></label>
+      </div>
+      <label class="field">何时委派<textarea id="privateWhen" required rows="2" maxlength="500" placeholder="需要逐条核对销售条款时"></textarea></label>
+      <label class="field">系统提示词<textarea id="privatePrompt" required rows="3" placeholder="说明子 Agent 应如何完成任务、返回什么结果"></textarea></label>
+      <details id="privateCapabilities">
+        <summary><strong>子 Agent 权限</strong><span id="privateCapabilityCount" aria-live="polite"></span></summary>
+        <div class="capabilityFields">
+          <fieldset><legend>工具与调用审批</legend>
+            <div class="toolHead"><p class="hint">从工具目录独立选择并设置调用前确认，无需父级启用。连接器仍需当前用户授权。</p>
+              <button type="button" class="secondary" id="choosePrivateTools">选择工具</button></div>
+            <div id="privateTools" class="privateChoices"></div>
+          </fieldset>
+          <fieldset><legend>Skills</legend><p class="hint">从 Skill 目录独立选择，父 Agent 无需绑定。选中 Skill 不会自动开通工具。</p><div id="privateSkills" class="privateChoices"></div></fieldset>
+        </div>
+      </details>
+    </div>
+    <div class="pickerFoot"><span>随父 Agent 保存</span><div class="sheetActions"><button type="button" class="secondary" id="cancelPrivate">取消</button><button>应用到父 Agent</button></div></div>
+  </form>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+/* MERCURY_BUILDER_MATERIALS_JS */
+let editing=location.pathname==="/agents/edit";
+let original=null;
+let knownAgentNames=new Map();
+let proposedIdentity=null;
+const user=workspaceAccount.id;
+const params=new URLSearchParams({user_id:user});
+async function api(path, options){
+ const response=await fetch(path,options), data=await response.json();
+ if(!response.ok){
+  const error=Error(data.error?.message||(typeof data.detail==="string"?data.detail:"请求失败，请检查配置"));
+  error.status=response.status;throw error;
+ }
+ return data;
+}
+// Only reviewed operations enter a preset. Newly discovered operations remain individually selectable.
+const presets=[
+ ["feishu","飞书连接器",false,{cli_help:"按需查命令帮助",cli_execute:"执行已授权的只读查询"}],
+ ["volcengine_search","联网搜索",false,{web_search:"搜索公开网页"}],
+ ["local_filesystem","读取工作区文件",false,{list_allowed_directories:"查看可访问目录",list_directory:"列出目录",list_directory_with_sizes:"查看目录及文件大小",directory_tree:"浏览目录树",get_file_info:"查看文件信息",search_files:"查找文件",read_file:"读取文件",read_text_file:"读取文本",read_media_file:"读取媒体",read_multiple_files:"批量读取文件"}],
+ ["local_filesystem","修改工作区文件",true,{create_directory:"新建目录",append_file:"追加内容",copy_file:"复制文件",edit_file:"编辑文件",move_file:"移动或重命名",write_file:"写入文件"}],
+ ["weather","查询天气",false,{search_location:"查找地点",get_current_conditions:"查询实况",get_forecast:"查询预报",get_weather_summary:"查看天气摘要",get_alerts:"查看预警",get_air_quality:"查询空气质量"}],
+ ["weather","专业气象资料",false,{get_agricultural_weather:"农业天气",get_aviation_weather:"航空天气",get_climate_trend:"气候趋势",get_historical_weather:"历史天气",get_lightning_activity:"雷电活动",get_marine_conditions:"海洋天气",get_river_conditions:"河流水情",get_space_weather:"空间天气",get_weather_imagery:"气象影像",get_wildfire_info:"山火信息",check_service_status:"查询服务状态"}],
+ ["weather","读取常用地点",false,{get_saved_location:"读取地点",list_saved_locations:"列出地点"}],
+ ["weather","管理常用地点",true,{save_location:"保存地点",remove_saved_location:"删除地点"}],
+ ["mind_map","生成思维导图",false,{generate_mindmap:"生成思维导图"}],
+ ["mercury_agent.tools.word_count","文本统计",false,{count_words:"按空白分隔统计词数"}],
+];
+const serviceLabels={local_filesystem:"工作区文件",weather:"天气服务",mind_map:"思维导图",volcengine_search:"火山搜索"};
+const skillLabels={"feishu-cli":"飞书 CLI 使用指南","python-concept-tutor":"Python 概念辅导","k12-edu-tutor":"中小学辅导","sales-policy":"销售政策核对"};
+const groups=new Map(), missingToolsGroup=Symbol(), registeredSkills=new Map();
+let toolsLoaded=true, skillsLoaded=true, basesLoaded=true;
+let sharedAgentReady=false;
+const sharedBaseIds=new Set();
+let enabled=new Map(), draft=new Map();
+const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(cls)el.className=cls;return el};
+function catalogTools(tools){
+ for(const tool of tools){
+  if(["search_web","read_source"].includes(tool.name))continue;
+  const operation=tool.upstream_name||tool.name;
+  const preset=presets.find(([source,,,ops])=>source===tool.source_name&&Object.hasOwn(ops,operation));
+  const label=preset?.[1]||"其他操作",source=tool.source_name,key=JSON.stringify([source,label]);
+  const provider=tool.source_type==="cli"?"飞书 CLI":tool.source_type==="mcp"?(serviceLabels[source]||source)+" MCP":"本地工具";
+  if(!groups.has(key))groups.set(key,{label,provider,source,bulk:!!preset,tools:[]});
+  groups.get(key).tools.push({...tool,title:preset?.[3][operation]||operation,confirm:preset?.[2]??true});
+ }
+}
+const cliEntry=name=>name==="feishu_cli_help"||name==="feishu_cli_execute";
+const oldFeishu=name=>name.startsWith("feishu_")&&!cliEntry(name);
+$("feishuGrantLink").href="/connectors?"+params+"#feishu";
+async function checkFeishu(){
+ if($("feishuSetup").hidden)return;
+ $("feishuStatus").textContent="正在核对当前账号授权…";
+ try{
+  const data=await api("/api/v1/connectors?"+new URLSearchParams({actor_id:user}),{cache:"no-store"});
+  const item=data.items.find(i=>i.name==="feishu"&&i.owner);
+  if(!item){$("feishuStatus").textContent="此账号不能使用本机飞书登录。";return}
+  const count=item.available_actions.length, selected=item.selected_actions.length;
+  $("feishuStatus").textContent=!item.granted?"尚未绑定，请先选择允许访问的操作。":
+   !item.authorized?"已绑定，请检查 CLI 登录状态。":
+   "已选 "+selected+" 项操作，当前可用 "+count+" 项。"+(count<selected?"请检查应用和个人权限。":"");
+ }catch{$("feishuStatus").textContent="授权状态读取失败，请前往飞书连接器检查。"}
+}
+$("feishuRefresh").onclick=checkFeishu;
+window.addEventListener("focus",checkFeishu);
+function toolSummary(){
+ const wasHidden=$("feishuSetup").hidden;
+ $("feishuSetup").hidden=![...enabled.keys()].some(n=>n.startsWith("feishu_"));
+ if(wasHidden&&!$("feishuSetup").hidden)checkFeishu();
+ const summary=$("toolSummary"),preview=$("previewTools");
+ summary.replaceChildren();preview.replaceChildren();
+ const displayed=new Set();
+ function show(tool){
+  displayed.add(tool.name);
+  const chip=node("span",tool.title+(enabled.get(tool.name)?" · 确认":""),"toolChip");
+  chip.title=tool.name;
+  preview.append(chip.cloneNode(true));
+  return chip;
+ }
+ for(const group of groups.values()){
+  const chosen=group.tools.filter(tool=>enabled.has(tool.name));
+  if(!chosen.length)continue;
+  const row=node("div",undefined,"summaryLine"),items=node("div");
+  row.append(node("strong",group.label),items);
+  for(const tool of chosen)items.append(show(tool));
+  summary.append(row);
+ }
+ for(const name of enabled.keys()){
+  if(!displayed.has(name))summary.append(show({name,title:oldFeishu(name)?name+"（原操作授权）":original?.name==="web-search-agent"?name:name+(toolsLoaded?"（未授权或未登记）":"（目录未载入）")}));
+ }
+ if(!enabled.size){
+  summary.append(node("span","尚未添加工具","hint"));preview.textContent="未绑定";
+ }
+}
+function notifyConfigurationChange(){
+ $("editor").dispatchEvent(new Event("change",{bubbles:true}));
+}
+function updateToolCount(){
+ let confirmations=0;
+ for(const confirm of draft.values())if(confirm)confirmations++;
+ $("toolCount").textContent="已选 "+draft.size+" 项"+(confirmations?" · "+confirmations+" 项需确认":"");
+}
+function chooseTool(tool,on){
+ if(!on)draft.delete(tool.name);
+ else if(!draft.has(tool.name))draft.set(tool.name,tool.confirm);
+}
+function renderPicker(){
+ const root=$("toolGroups"),query=$("toolSearch").value.trim().toLowerCase(),selectedOnly=$("selectedOnly").checked;
+ const source=$("toolService").value;
+ root.replaceChildren();
+ let matches=0;
+ for(const group of groups.values()){
+  if(source&&group.source!==source)continue;
+  const visible=group.tools.filter(tool=>(!selectedOnly||draft.has(tool.name))&&
+   [group.label,group.provider,group.source,tool.name,tool.title,tool.description].join(" ").toLowerCase().includes(query));
+  if(!visible.length)continue;
+  matches+=visible.length;
+  const bulk=group.bulk&&visible.length===group.tools.length&&!selectedOnly;
+  const card=node("div",undefined,"bundle"),head=node("div",undefined,"bundleHead"),label=node(bulk?"label":"div",undefined,"groupLabel");
+  const toggle=node("input");toggle.type="checkbox";toggle.setAttribute("aria-label","启用"+group.label+"的全部操作");
+  const caption=node("span"),count=node("small");
+  caption.append(node("strong",group.label),count);
+  if(bulk)label.append(toggle);
+  label.append(caption);
+  const expand=node("button",undefined,"secondary bundleDisclosure");
+  expand.type="button";expand.setAttribute("aria-label",group.label+"操作明细");
+  const body=node("div",undefined,"bundleBody");
+  body.hidden=bulk&&!query&&!group.tools.some(tool=>draft.has(tool.name));
+  function expandState(){
+   expand.setAttribute("aria-expanded",String(!body.hidden));expand.textContent=body.hidden?"查看操作":"收起";
+  }
+  expand.onclick=()=>{body.hidden=!body.hidden;expandState()};
+  expandState();
+  const rows=[];
+  function refresh(){
+   const selected=group.tools.filter(tool=>draft.has(tool.name)).length;
+   count.textContent=group.provider+" · "+selected+"/"+group.tools.length+" 项";
+   toggle.checked=selected===group.tools.length;toggle.indeterminate=selected>0&&selected<group.tools.length;
+   for(const {tool,box,ask} of rows){
+    box.checked=draft.has(tool.name);ask.checked=draft.get(tool.name)===true;ask.disabled=!box.checked;
+   }
+   updateToolCount();
+  }
+  toggle.onchange=()=>{for(const tool of group.tools)chooseTool(tool,toggle.checked);refresh()};
+  for(const tool of visible){
+   const row=node("div",undefined,"toolRow"),option=node("label",undefined,"toolOption"),box=node("input");
+   box.type="checkbox";box.value=tool.name;option.title=tool.description;
+   const text=node("span",tool.title);text.append(node("small",tool.name));option.append(box,text);
+   const confirm=node("label",undefined,"confirm"),ask=node("input");
+   ask.type="checkbox";ask.setAttribute("aria-label",tool.title+"调用前确认");
+   confirm.append(ask,document.createTextNode("调用前确认"));
+   box.onchange=()=>{
+    chooseTool(tool,box.checked);
+    if(selectedOnly){
+     renderPicker();
+     const next=root.querySelector(".toolOption input")||$("selectedOnly");next.focus({preventScroll:true});
+    }else refresh();
+   };
+   ask.onchange=()=>{if(draft.has(tool.name))draft.set(tool.name,ask.checked);refresh()};
+   rows.push({tool,box,ask});row.append(option,confirm);body.append(row);
+  }
+  head.append(label,expand);card.append(head,body);root.append(card);refresh();
+ }
+ $("toolMatches").textContent=matches+" 项操作";
+ if(!matches)root.append(node("p",query||source?"没有符合筛选条件的操作":selectedOnly?"尚未选择工具":"暂无可选工具","catalogEmpty"));
+ updateToolCount();
+}
+// 两个编辑器共用工具目录，草稿只在点击“应用选择”时写回相应的编辑器。
+$("chooseTools").onclick=()=>openToolPicker(false);
+$("choosePrivateTools").onclick=()=>openToolPicker(true);
+function openToolPicker(forChild){
+ const current=forChild?privateTools:enabled;
+ $("pickerTitle").textContent=forChild?"子 Agent 工具与调用审批":"工具目录";
+ groups.delete(missingToolsGroup);
+ const registered=new Set([...groups.values()].flatMap(group=>group.tools.map(t=>t.name)));
+ const missing=[...current.keys()].filter(name=>!registered.has(name));
+ if(missing.length)groups.set(missingToolsGroup,{
+  label:"未登记的已绑定工具",provider:"当前目录缺失",source:"__missing__",bulk:false,
+  tools:missing.map(name=>({name,title:name+(oldFeishu(name)?"（原操作授权）":"（未登记）"),description:"取消勾选可移除绑定",confirm:current.get(name)}))
+ });
+ draft=new Map(current);
+ const services=new Map();
+ for(const group of groups.values())services.set(group.source,group.provider);
+ $("toolService").replaceChildren(new Option("全部服务",""));
+ for(const [source,title] of services)$("toolService").add(new Option(title,source));
+ $("selectedOnly").checked=false;$("toolSearch").value="";
+ renderPicker();$("toolDialog").showModal();$("toolSearch").focus();
+}
+$("toolDialog").addEventListener("close",()=>groups.delete(missingToolsGroup));
+$("toolSearch").oninput=renderPicker;
+$("toolService").onchange=renderPicker;
+$("selectedOnly").onchange=renderPicker;
+$("cancelTools").onclick=()=>$("toolDialog").close();
+$("applyTools").onclick=()=>{
+ // 添加连接器时带上使用指南。原有的单项审批不会自动变为通用执行权限。
+ const forChild=$("privateDialog").open;
+ const current=forChild?privateTools:enabled;
+ const adding=[...draft.keys()].some(n=>cliEntry(n)&&!current.has(n));
+ if(adding&&[...current.keys()].some(oldFeishu)&&
+    !confirm("新的执行入口可查询当前账号授权的全部操作。请先核对范围和调用确认设置。确定添加吗？"))return;
+ if(adding&&(forChild||!original||original.runtime_type==="deepagents")){
+  const guide=$(forChild?"privateSkills":"skills").querySelector('input[value="feishu-cli"]');
+  if(guide)guide.checked=true;
+ }
+ $("toolDialog").close();
+ if(forChild){
+  privateTools=new Map(draft);renderPrivateTools();return;
+ }
+ enabled=new Map(draft);toolSummary();notifyConfigurationChange();
+ if(adding)$("feishuSetup").scrollIntoView({block:"nearest"});
+};
+function showSkills(skills){
+ for(const s of skills){
+  registeredSkills.set(s.name,skillLabels[s.name]||s.name);
+  const label=node("label",undefined,"skillCard"),box=node("input");box.type="checkbox";box.value=s.name;
+  const desc=node("span");desc.append(node("strong",skillLabels[s.name]||s.name),node("small",s.description));label.title=s.name;label.append(box,desc);$("skills").append(label);
+ }
+ if(!skills.length)$("skills").textContent="暂无可选 Skill";
+}
+function setAssignedSkills(names){
+ const host=$("skills");
+ for(const label of host.querySelectorAll(".missingSkill"))label.remove();
+ if(!registeredSkills.size)host.replaceChildren();
+ for(const name of names){
+  if(registeredSkills.has(name))continue;
+  const label=node("label",undefined,"skillCard missingSkill"),box=node("input");
+  box.type="checkbox";box.value=name;
+  const info=node("span");info.append(node("strong",name),node("small",skillsLoaded?"当前未登记，可取消绑定":"目录未载入，现有绑定已保留"));
+  label.append(box,info);host.append(label);
+ }
+ for(const box of host.querySelectorAll("input"))box.checked=names.includes(box.value);
+ if(!host.childNodes.length)host.textContent="暂无可选 Skill";
+}
+const selected=id=>Array.from($(id).querySelectorAll("input:checked"),e=>e.value);
+let privateAgents=[],editingPrivate=-1;
+let privateTools=new Map();
+function privateToolLabels(child){
+ const labels=new Map();
+ for(const group of groups.values())for(const tool of group.tools)labels.set(tool.name,tool.title);
+ const approvals=new Set(child.approval_required_tools);
+ return new Map(child.tool_names.map(name=>[
+  name,(labels.get(name)||name)+(approvals.has(name)?"（调用前确认）":"")
+ ]));
+}
+function privateToolConfig(){
+ return {
+  tool_names:[...privateTools.keys()],
+  approval_required_tools:[...privateTools.keys()].filter(name=>privateTools.get(name))
+ };
+}
+function renderPrivateTools(){
+ const root=$("privateTools");root.replaceChildren();
+ for(const [name,title] of privateToolLabels(privateToolConfig())){
+  const chip=node("span",title,"toolChip");chip.title=name;root.append(chip);
+ }
+ if(!privateTools.size)root.textContent=toolsLoaded?"未绑定工具":"工具目录未载入";
+ updatePrivateCount();
+}
+function privateSkillLabels(names){
+ const labels=new Map(registeredSkills);
+ for(const name of names)if(!labels.has(name))labels.set(name,name+(skillsLoaded?"（未登记）":"（目录未载入）"));
+ return labels;
+}
+function privateSummary(child){
+ const tools=privateToolLabels(child),skills=privateSkillLabels(child.skill_names);
+ const summary=node("div",undefined,"privateSummary");
+ for(const [label,names,options] of [["工具",child.tool_names,tools],["Skills",child.skill_names,skills]]){
+  const list=node("span",names.map(name=>options.get(name)).join("、")||"未绑定");
+  list.title=names.join("、");
+  summary.append(node("span",label),list);
+ }
+ return summary;
+}
+function renderPrivate(){
+ const root=$("privateList"),preview=$("previewPrivate");root.replaceChildren();preview.replaceChildren();
+ privateAgents.forEach((child,index)=>{
+  const row=node("div",undefined,"privateRow"),info=node("div"),actions=node("div",undefined,"privateActions");
+  const meta=node("small",child.model||"跟随父级模型","privateMeta");
+  const summary=privateSummary(child);
+  info.append(node("strong",child.name),node("span",child.description,"privatePurpose"),meta,summary);
+  preview.append(node("div",child.name),summary.cloneNode(true));
+  const edit=node("button","编辑","secondary"),remove=node("button","移除","secondary");
+  edit.setAttribute("aria-label","编辑 "+child.name);remove.setAttribute("aria-label","移除 "+child.name);
+  edit.type=remove.type="button";edit.onclick=()=>openPrivate(index);
+  remove.onclick=()=>{privateAgents.splice(index,1);renderPrivate();notifyConfigurationChange();$("newPrivate").focus()};
+  actions.append(edit,remove);row.append(info,actions);root.append(row);
+ });
+ if(!privateAgents.length)preview.textContent="未配置";
+}
+function privateChoices(id,items,checked){
+ const root=$(id);root.replaceChildren();
+ for(const [name,title] of items){
+  const label=node("label"),box=node("input");box.type="checkbox";box.value=name;box.checked=checked.includes(name);
+  label.title=name;label.append(box,document.createTextNode(title));root.append(label);
+ }
+ if(!items.size)root.textContent="暂无可用 Skill";
+}
+function openPrivate(index){
+ editingPrivate=index;const child=privateAgents[index];
+ $("privateTitle").textContent=child?"编辑私有子 Agent":"创建私有子 Agent";
+ $("privateName").value=child?.name||"";
+ for(const id of ["privateName","privateWhen","privatePrompt"])$(id).setCustomValidity("");
+ $("privateWhen").value=child?.description||"";$("privatePrompt").value=child?.system_prompt||"";
+ $("privateModel").value=child?.model||"";
+ $("privateModel").placeholder=$("model").value?"跟随父级（"+$("model").value+"）":"跟随父 Agent";
+ const approvals=new Set(child?.approval_required_tools);
+ privateTools=new Map((child?.tool_names||[]).map(name=>[name,approvals.has(name)]));
+ $("choosePrivateTools").disabled=!toolsLoaded;
+ privateChoices("privateSkills",privateSkillLabels(child?.skill_names||[]),child?.skill_names||[]);
+ $("privateCapabilities").open=true;
+ renderPrivateTools();$("privateDialog").showModal();$("privateName").focus();
+ $("privateDialog").querySelector(".privateFields").scrollTop=0;
+}
+function updatePrivateCount(){
+ $("privateCapabilityCount").textContent=privateTools.size+" 项工具 · "+selected("privateSkills").length+" 项 Skill";
+}
+$("privateSkills").onchange=updatePrivateCount;
+$("newPrivate").onclick=()=>openPrivate(-1);$("cancelPrivate").onclick=()=>$("privateDialog").close();
+for(const id of ["privateName","privateWhen","privatePrompt"])$(id).oninput=()=>$(id).setCustomValidity("");
+$("privateForm").onsubmit=e=>{
+ e.preventDefault();const name=$("privateName").value.trim();
+ if(!name||privateAgents.some((c,i)=>c.name===name&&i!==editingPrivate)){
+  $("privateName").setCustomValidity(name?"此父 Agent 已有同名子 Agent":"请填写名称");$("privateName").reportValidity();return;
+ }
+ for(const id of ["privateWhen","privatePrompt"]){
+  if(!$(id).value.trim()){$(id).setCustomValidity("请填写内容");$(id).reportValidity();return}
+ }
+ const child={name,description:$("privateWhen").value.trim(),system_prompt:$("privatePrompt").value.trim(),
+ model:$("privateModel").value.trim()||null,...privateToolConfig(),skill_names:selected("privateSkills")};
+ if(editingPrivate<0)privateAgents.push(child);else privateAgents[editingPrivate]=child;
+ renderPrivate();$("privateDialog").close();notifyConfigurationChange();
+};
+let ownedBase=null;
+function memoryMode(){
+ if($("memoryPanel").hidden)return "off";
+ return $("readMemory").checked?($("writeMemory").checked?"read_write":"read"):($("writeMemory").checked?"write":"off");
+}
+function setMemory(mode){
+ $("readMemory").checked=["read","read_write"].includes(mode);
+ $("writeMemory").checked=["write","read_write"].includes(mode);
+}
+function preview(){
+ $("previewMemory").textContent={off:"关闭",read:"仅读取",write:"仅写入",read_write:"读取与写入"}[memoryMode()];
+ $("previewName").textContent=$("name").value.trim()||"新 Agent";
+ $("knowledgeTarget").textContent="当前 Agent · "+$("previewName").textContent;
+ $("previewModel").textContent=$("model").value||"待选择";
+ const skills=selected("skills");$("previewSkills").textContent=skills.map(s=>skillLabels[s]||s).join("、")||"未绑定";
+ const sources=[];
+ if($("privateKnowledge").checked)sources.push("Agent 专属资料");
+ if($("delegate").checked)sources.push("共享 · "+($("kb").selectedOptions[0]?.textContent||"待选择"));
+ $("previewKb").replaceChildren(...sources.map(label=>node("span",label)));
+ if(!sources.length)$("previewKb").textContent="未绑定";
+}
+function sync(){
+ const on=$("delegate").checked;
+ const kb=$("kb"),canBind=basesLoaded&&sharedAgentReady&&sharedBaseIds.size>0;
+ $("delegate").disabled=!on&&!canBind;
+ let issue="";
+ if(on&&!basesLoaded&&(!original?.knowledge_delegate||kb.value!==original.knowledge_delegate.kb_id))
+  issue="请重试知识库目录以核对这个绑定，或关闭引用。";
+ else if(on&&basesLoaded&&!sharedAgentReady)
+  issue="共享问答 Agent 当前不可用。请关闭引用或在服务恢复后重试。";
+ else if(on&&basesLoaded&&!sharedBaseIds.has(kb.value))
+  issue="这个知识库已不可用。请选择其他知识库或关闭引用。";
+ kb.setCustomValidity(issue);
+ $("sharedHelp").textContent=issue||(!basesLoaded?"知识库目录未载入，已有绑定仍会保留。":
+  !sharedAgentReady?"共享的知识库问答 Agent 当前不可用。":
+  !sharedBaseIds.size?"暂无已授权共享问答的知识库。":"委派给共享的知识库问答 Agent，查询你指定的资料库。");
+ $("binding").hidden=!on;$("kb").required=on;$("when").required=on;
+ const usePrivate=$("privateKnowledge").checked;
+ $("privateLibraryDetail").hidden=!usePrivate&&!ownedBase&&!window.builderMaterials.hasPending();
+ $("managePrivate").hidden=!ownedBase;
+ if(ownedBase)$("managePrivate").href="/knowledge?"+new URLSearchParams({kb:ownedBase.id});
+ const enabledOnServer=Boolean(original?.private_knowledge&&ownedBase?.private_enabled);
+ const creating=usePrivate&&!original?.private_knowledge;
+ const materials=window.builderMaterials;
+ materials.setContext({user,enabled:usePrivate,editing,agentName:original?.name||null,
+  available:basesLoaded&&(!original?.private_knowledge||Boolean(ownedBase)),
+  base:ownedBase||null});
+ $("materialsChat").hidden=!enabledOnServer;
+ if(enabledOnServer)$("materialsChat").href="/?"+new URLSearchParams({agent:original.name});
+ $("publishPrivate").hidden=!creating;
+ $("publishPrivate").textContent=editing?"保存并添加资料":"发布并添加资料";
+ $("privateLibraryState").textContent=!usePrivate&&ownedBase?"专属库已保留，可在资料管理中查看。":"";
+ $("privateLibraryState").hidden=!$("privateLibraryState").textContent;
+ toolSummary();preview();
+}
+$("editor").addEventListener("input",preview);
+$("delegate").onchange=sync;
+$("kb").onchange=sync;
+$("readMemory").onchange=$("writeMemory").onchange=sync;
+$("privateKnowledge").onchange=sync;
+$("builderMaterials").addEventListener("buildermaterialschanged",event=>{
+ $("privateLibraryDetail").hidden=!$("privateKnowledge").checked&&!ownedBase&&!event.detail.pending;
+});
+function populateEdit(agent){
+ original=agent;privateAgents=[...(agent.private_agents||[])];
+ $("name").value=agent.display_name||agent.name;
+ $("model").value=agent.model;$("prompt").value=agent.system_prompt;
+ setAssignedSkills(agent.skill_names);
+ enabled=new Map(agent.tool_names.map(name=>[name,agent.approval_required_tools.includes(name)]));
+ renderPrivate();
+ const knowledge=agent.runtime_type==="agentic_rag",research=agent.name==="web-search-agent";
+ $("model").readOnly=knowledge;
+ $("skills").closest("fieldset").hidden=agent.runtime_type!=="deepagents";
+ $("chooseTools").hidden=knowledge||research;
+ $("knowledgeAccess").hidden=knowledge||research;
+ $("privateSection").hidden=knowledge||research;
+ $("memoryPanel").hidden=knowledge||research;
+ $("manageMemory").href="/memories?agent_name="+encodeURIComponent(agent.name);
+ setMemory(agent.memory_mode||"read_write");
+ $("toolSummary").closest("section").hidden=knowledge;
+ document.querySelector(".previewHead small").textContent="运行时 · "+agent.runtime_type;
+ $("privateKnowledge").checked=Boolean(agent.private_knowledge);
+ if(agent.knowledge_delegate){
+  const binding=agent.knowledge_delegate;
+  if(!Array.from($("kb").options).some(o=>o.value===binding.kb_id))
+   $("kb").add(new Option(binding.kb_id+(basesLoaded?"（当前不可用）":"（目录未载入）"),binding.kb_id));
+  $("delegate").checked=true;
+  $("kb").value=binding.kb_id;$("when").value=binding.description;
+ }
+}
+function editHeading(){
+ document.title="编辑 Agent · Mercury";document.querySelector("h1").textContent="编辑 Agent";
+
+ $("publish").textContent="保存修改";
+}
+if(editing)editHeading();
+// Keep this tab's working copy independent of the published runtime configuration.
+const keyFor=name=>"mercury.builder."+JSON.stringify([user,name]);
+let draftKey=keyFor(editing?new URLSearchParams(location.search).get("name"):null);
+let initialFields=null, storedVersion=null, staleDraft=null, saving=false;
+function editorFields(){
+ return {
+  name:$("name").value,model:$("model").value,prompt:$("prompt").value,
+  skills:selected("skills"),tools:[...enabled],children:structuredClone(privateAgents),
+  delegate:$("delegate").checked,kb:$("kb").value,when:$("when").value,memoryMode:memoryMode(),privateKnowledge:$("privateKnowledge").checked
+ };
+}
+function fillFields(fields){
+ $("name").value=fields.name;$("model").value=fields.model;$("prompt").value=fields.prompt;
+ setAssignedSkills(fields.skills);
+ enabled=new Map(fields.tools);privateAgents=structuredClone(fields.children);
+ // 仅为旧版标签页草稿补一次原审批设置，之后父子互不影响。
+ for(const child of privateAgents)child.approval_required_tools??=child.tool_names.filter(n=>enabled.get(n));
+ renderPrivate();
+ $("delegate").checked=Boolean(fields.delegate);
+ if(fields.delegate&&fields.kb&&!Array.from($("kb").options).some(o=>o.value===fields.kb))
+  $("kb").add(new Option(fields.kb+(basesLoaded?"（当前不可用）":"（目录未载入）"),fields.kb));
+ if(fields.memoryMode)setMemory(fields.memoryMode);
+ $("privateKnowledge").checked=Boolean(fields.privateKnowledge);
+ $("kb").value=fields.kb;$("when").value=fields.when;sync();
+}
+function updateDraft(){
+ if(!initialFields||saving||staleDraft)return;
+$("discardDraft").textContent="还原修改";
+ const fields=editorFields(),changed=JSON.stringify(initialFields)!==JSON.stringify(fields);
+ $("discardDraft").hidden=!changed;
+ if(editing)$("publish").disabled=!changed;
+ try{
+  if(changed)sessionStorage.setItem(draftKey,JSON.stringify({version:storedVersion,base:initialFields,fields}));
+  else sessionStorage.removeItem(draftKey);
+  $("draftState").textContent=changed?"草稿已暂存":editing?"已保存":"新建草稿";
+ }catch{$("draftState").textContent=changed?"有未保存的修改":""}
+}
+function startDraft(snapshot){
+ initialFields=editorFields();
+ storedVersion=original?JSON.stringify(original,(key,value)=>key==="display_name"&&value===null?undefined:value):"new";
+ let saved=snapshot;
+ if(saved===undefined){try{saved=JSON.parse(sessionStorage.getItem(draftKey)||"null")}catch{}}
+ if(saved?.version===storedVersion&&saved.fields){
+  try{fillFields(saved.fields)}catch{fillFields(initialFields)}
+ }
+ if(saved?.fields&&saved.version!==storedVersion&&editing){
+  staleDraft=saved;document.querySelector(".panelSpace").inert=true;$("serverDraft").hidden=false;
+  $("publish").disabled=true;$("draftState").textContent="服务器配置已更新";
+  $("discardDraft").hidden=false;$("discardDraft").textContent="恢复本地修改";
+  $("status").textContent="请选择恢复本地改动或采用最新配置，再继续编辑。";return;
+ }
+ updateDraft();
+}
+$("editor").addEventListener("input",updateDraft);
+$("editor").addEventListener("change",updateDraft);
+$("discardDraft").onclick=()=>{
+ if(staleDraft){
+  const fields={...initialFields};
+  for(const key of Object.keys(fields)){
+   if(JSON.stringify(staleDraft.fields[key])!==JSON.stringify(staleDraft.base?.[key]))
+    fields[key]=staleDraft.fields[key];
+  }
+  staleDraft=null;document.querySelector(".panelSpace").inert=false;$("serverDraft").hidden=true;
+  fillFields(fields);
+ }else fillFields(initialFields);
+ $("status").textContent="";updateDraft();
+};
+$("serverDraft").onclick=()=>{
+ staleDraft=null;document.querySelector(".panelSpace").inert=false;$("serverDraft").hidden=true;
+ $("status").textContent="";updateDraft();
+};
+function fillSharedBases(items){
+ sharedBaseIds.clear();$("kb").replaceChildren();
+ for(const kb of items.filter(k=>!k.owner_agent&&k.can_manage!==false&&k.agent_enabled!==false)){
+  sharedBaseIds.add(kb.id);$("kb").add(new Option(kb.name,kb.id));
+ }
+}
+async function load(){
+ const fields=initialFields&&editorFields();
+ const previous=staleDraft||(fields&&JSON.stringify(fields)!==JSON.stringify(initialFields)
+  ?{version:storedVersion,base:initialFields,fields}:initialFields?null:undefined);
+ $("editor").inert=true;$("publish").disabled=true;$("discardDraft").disabled=true;$("serverDraft").disabled=true;
+ $("retryCatalog").disabled=true;
+ try{
+  const paths=["/api/v1/agents?"+params,"/api/v1/skills?"+params,"/api/v1/tools?"+params,"/api/v1/knowledge/bases?"+params];
+  const results=await Promise.allSettled(paths.map(path=>api(path)));
+  if(results[0].status!=="fulfilled")throw results[0].reason;
+  const [catalog,skills,tools,bases]=results.map(r=>r.value);
+  await workspaceAccount.ready;
+  if(!editing)$("builderOwner").textContent="创建者 "+workspaceAccount.label(user)+"。发布后仅该账号可见和使用。";
+  knownAgentNames=new Map(catalog.definitions.flatMap(a=>[[a.name,a.name],[a.display_name||a.name,a.name]]));
+  skillsLoaded=results[1].status==="fulfilled";toolsLoaded=results[2].status==="fulfilled";basesLoaded=results[3].status==="fulfilled";
+  const missing=["Agent","Skill","工具","知识库"].filter((_,i)=>results[i].status!=="fulfilled");
+  $("catalogIssue").hidden=!missing.length;$("catalogMessage").textContent=missing.join("、")+"目录未载入。已有绑定会保留。";
+  $("editor").reset();$("skills").replaceChildren();$("models").replaceChildren();$("kb").replaceChildren();
+  $("status").textContent="";$("runtimeState").hidden=true;$("serverDraft").hidden=true;
+  const noticeKey="mercury.uploadNotice."+user;
+  if(sessionStorage.getItem(noticeKey)){
+   $("status").textContent=sessionStorage.getItem(noticeKey);
+   sessionStorage.removeItem(noticeKey);
+  }
+  document.querySelector(".panelSpace").inert=false;staleDraft=null;groups.clear();registeredSkills.clear();
+  privateAgents=[];renderPrivate();enabled=new Map();
+  const models=[...new Set(catalog.definitions.map(x=>x.model))];for(const m of models)$("models").append(new Option(m,m));
+  $("model").value=models[0]||"";
+  showSkills(skills||[]);catalogTools(tools||[]);
+  sharedAgentReady=catalog.agents.includes("knowledge-agent");
+  fillSharedBases(bases?.bases||[]);
+  if(editing){
+   const name=new URLSearchParams(location.search).get("name");
+   const agent=catalog.definitions.find(a=>a.name===name);
+   if(!agent)throw Error("当前账号下没有这个 Agent，请检查登录身份或返回管理后台。");
+   const canEdit=agent.owner_id ? agent.owner_id===user : catalog.can_manage_shared;
+   if(!canEdit)throw Error("此共享 Agent 仅管理员可编辑。你可以返回管理后台创建个人 Agent。");
+   $("builderOwner").textContent=agent.owner_id ? "个人 Agent · "+workspaceAccount.label(user) : "系统共享 Agent · 更改会影响所有用户。";
+   ownedBase=bases?.bases.find(kb=>kb.owner_agent===name)||null;
+   populateEdit(agent);$("runtimeState").hidden=catalog.agents.includes(name);
+  }
+  $("memoryOffline").hidden=catalog.memory_available;
+  $("privateKnowledge").disabled=!basesLoaded;
+  sync();
+  if(original?.name==="web-search-agent"){
+   $("toolSummary").textContent=original.tool_names.join(" · ");$("toolNote").textContent="这些工具由联网搜索运行时配置。";
+  }
+  $("newPrivate").disabled=false;$("chooseTools").disabled=!toolsLoaded;$("publish").disabled=false;
+  $("editor").inert=false;$("discardDraft").disabled=false;$("serverDraft").disabled=false;
+  startDraft(previous);
+ }catch(e){
+  $("catalogIssue").hidden=false;$("catalogMessage").textContent=e.message||"读取 Agent 配置失败。";
+ }finally{$("retryCatalog").disabled=false}
+}
+$("retryCatalog").onclick=load;
+// 只刷新可引用库，不重置未保存的角色、工具、子 Agent 或上传队列。
+$("refreshShared").onclick=async()=>{
+ if(!basesLoaded){await load();return}
+ const button=$("refreshShared");button.disabled=true;
+ try{
+  const data=await api("/api/v1/knowledge/bases?"+params,{cache:"no-store"});
+  if(saving)return;
+  const select=$("kb"),value=select.value,previous=select.selectedOptions[0]?.textContent;
+  fillSharedBases(data.bases);
+  if(value&&sharedBaseIds.has(value))select.value=value;
+  else if(value&&$("delegate").checked){
+   select.add(new Option(previous||value,value));select.value=value;
+  }
+  if(!$("delegate").checked&&initialFields&&!initialFields.delegate)initialFields.kb=select.value;
+  sync();updateDraft();$("status").textContent="已刷新可引用的知识库。";
+ }catch{$("status").textContent="刷新失败，请稍后重试。"}
+ finally{button.disabled=false}
+};
+function showExistingAgent(id,label){
+ window.showBuilderPanel?.("rolePanel");$("name").focus();
+ const link=node("a","编辑已有 Agent");link.href="/agents/edit?"+new URLSearchParams({name:id});
+ $("status").replaceChildren("名称「"+label+"」已被使用。 ",link);
+}
+function agentId(title){
+ if(editing)return original.name;
+ if(/^[a-z][a-z0-9-]{0,62}$/.test(title))return title;
+ if(!proposedIdentity||proposedIdentity.title!==title){
+  const bytes=crypto.getRandomValues(new Uint8Array(12));
+  proposedIdentity={title,id:"agent-"+Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("")};
+ }
+ return proposedIdentity.id;
+}
+async function savedMaterials(agent){
+ // 从这里起只编辑刚刚成功发布的声明。资料目录失败也不能导致再次创建 Agent。
+ editing=true;draftKey=keyFor(agent.name);editHeading();
+ const target=new URLSearchParams({name:agent.name});
+ if(new URLSearchParams(location.search).get("from")==="knowledge")target.set("from","knowledge");
+ history.replaceState(null,"","/agents/edit?"+target+"#knowledgeAccess");
+ populateEdit(agent);knownAgentNames.set(agent.display_name||agent.name,agent.name);
+ startDraft(null);window.showBuilderPanel?.("knowledgeAccess");
+ return refreshMaterials();
+}
+async function refreshMaterials(){
+ try{
+  const result=await api("/api/v1/knowledge/bases?"+params,{cache:"no-store"});
+  ownedBase=result.bases.find(b=>b.owner_agent===original.name);
+  if(!ownedBase?.private_enabled)throw Error("专属知识库暂时不可用");
+  basesLoaded=true;sync();
+  const resultUpload=await window.builderMaterials.uploadPending();
+  $("status").textContent=resultUpload.failed||resultUpload.pending?"配置已保存，请查看下方文件状态。":"配置已保存";
+  return !resultUpload.failed&&!resultUpload.pending;
+ }catch{
+  $("status").textContent="配置已保存，暂时无法读取专属资料。";
+  const retry=node("button","重试","secondary");retry.type="button";
+  retry.onclick=()=>{retry.disabled=true;refreshMaterials()};$("status").append(" ",retry);
+  return false;
+ }
+}
+$("editor").onsubmit=async e=>{
+ e.preventDefault();if($("publish").disabled||saving)return;
+ if((localStorage.getItem("mercury.userId")||"local-user")!==user){
+  $("status").textContent="当前用户已切换，请刷新后继续。";return;
+ }
+ const title=$("name").value.trim(),name=agentId(title);
+ if(knownAgentNames.has(title)&&knownAgentNames.get(title)!==original?.name){
+  showExistingAgent(knownAgentNames.get(title),title);return;
+ }
+ saving=true;$("editor").inert=true;$("publish").disabled=true;
+ $("status").textContent=editing?"正在保存…":"正在发布…";
+ const definition={name,display_name:title===name?null:title,version:"1.0.0",runtime_type:"deepagents",
+ model:$("model").value.trim(),system_prompt:editing?$("prompt").value:$("prompt").value.trim(),skill_names:selected("skills"),tool_names:[...enabled.keys()]};
+ definition.memory_mode=memoryMode();
+ definition.private_agents=privateAgents;
+ definition.private_knowledge=$("privateKnowledge").checked;
+ definition.approval_required_tools=[...enabled.keys()].filter(name=>enabled.get(name));
+ if($("delegate").checked)definition.knowledge_delegate={name:"knowledge-agent",kb_id:$("kb").value,description:$("when").value.trim()};
+ const inPlace=e.submitter?.id==="publishPrivate";
+ const hasFiles=window.builderMaterials.hasPending();
+ if(hasFiles&&!definition.private_knowledge){
+  saving=false;$("editor").inert=false;$("publish").disabled=false;window.showBuilderPanel?.("knowledgeAccess");
+  $("status").textContent="还有待上传的文件，请启用专属知识库或移除文件。";return;
+ }
+ const wasEditing=editing;
+ try{
+  let saved;
+  if(wasEditing){
+   const {display_name,model,system_prompt,skill_names,tool_names,approval_required_tools,knowledge_delegate}=definition;
+   saved=await api("/api/v1/agents/"+encodeURIComponent(original.name)+"?"+params,{method:"PUT",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({original,display_name,model,system_prompt,skill_names,tool_names,approval_required_tools,private_agents:privateAgents,knowledge_delegate:knowledge_delegate||null,memory_mode:definition.memory_mode,private_knowledge:definition.private_knowledge})});
+  }else{
+   saved=await api("/api/v1/agents?"+params,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(definition)});
+  }
+  sessionStorage.removeItem(draftKey);
+  if(inPlace||hasFiles){
+   const complete=await savedMaterials(saved);
+   saving=false;$("editor").inert=false;updateDraft();
+   if(inPlace||!complete||window.builderMaterials.hasPending())return;
+  }
+  if(wasEditing&&new URLSearchParams(location.search).get("from")==="knowledge"){
+   location.assign("/knowledge");return;
+  }
+  if(wasEditing){sessionStorage.setItem("mercury.savedAgent",saved.name);location.assign("/admin#agent="+encodeURIComponent(saved.name))}
+  else location.assign("/?"+new URLSearchParams({agent:saved.name}));
+ }catch(err){
+  saving=false;$("editor").inert=false;$("publish").disabled=false;$("status").textContent=err.message;
+  if(!editing&&err.status===409&&knownAgentNames.has(definition.name)){
+   showExistingAgent(definition.name,title);
+  }else if(editing&&err.status===409){
+   try{
+    const stored=JSON.parse(sessionStorage.getItem(draftKey));
+    if(stored){
+     const reload=node("button","载入最新配置","secondary");reload.type="button";reload.onclick=()=>location.reload();
+     $("status").append(" ",reload);$("publish").disabled=true;reload.focus();
+    }
+   }catch{}
+  }
+ }
+};
+/* MERCURY_BUILDER_NAVIGATION */
+load();
+</script></html>

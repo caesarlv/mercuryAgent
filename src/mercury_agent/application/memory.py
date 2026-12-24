@@ -5,18 +5,75 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from contextlib import asynccontextmanager
+from copy import copy
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+from zoneinfo import ZoneInfo
 
+from mercury_agent.application.memory_policy import (
+    WEATHER,
+    default_city,
+    format_context,
+    safe_text,
+    select_memories,
+    should_extract,
+    weather_hint,
+)
+from mercury_agent.application.memory_ranking import pack, rank
+from mercury_agent.application.memory_store import MemoryStore, candidates
+from mercury_agent.application.profile import INSTRUCTIONS, profile_items
+from mercury_agent.connectors.weather import known_cities
 from mercury_agent.core.errors import MemoryNotFoundError, MemoryUnavailableError
 
 if TYPE_CHECKING:
+    from mercury_agent.application.local_data import LocalDataService
     from mercury_agent.infra.local_milvus import LocalMilvus
 
 logger = logging.getLogger(__name__)
 
 
+def memory_time(iso: str | None = None) -> dict[str, int]:
+    """由同一时刻生成 Unix 毫秒与北京时间自然日，避免午夜和重试跨日产生偏差。"""
+    instant = datetime.fromisoformat(iso) if iso else datetime.now(UTC)
+    if instant.tzinfo is None:
+        instant = instant.replace(tzinfo=UTC)
+    local = instant.astimezone(ZoneInfo("Asia/Shanghai"))
+    return {
+        "timestamp_ms": int(instant.timestamp() * 1000),
+        "datekey": int(local.strftime("%Y%m%d")),
+    }
+
+
+@dataclass(frozen=True)
+class Recall:
+    items: list[dict]
+    context: str
+    status: str = "ok"
+
+    def event(self) -> dict:
+        # 过程会随会话持久化，只给出来源和数量，不复制记忆原文。
+        sources = [
+            r["source"]
+            if r.get("source")
+            in (
+                "recent_weather",
+                "profile",
+                "explicit",
+                "preference",
+                "fact",
+                "episode",
+                "procedure",
+            )
+            else "semantic"
+            for r in self.items
+        ]
+        return {"count": len(sources), "origins": sources, "status": self.status}
+
+
 class MemoryService:
-    """把 Mem0 的同步 SDK 隔离在应用层，并固定本地单用户数据边界。"""
+    """把 Mem0 的同步 SDK 隔离在应用层，请求作用域对象共享 SDK，不在单例上切换账号。"""
 
     def __init__(
         self,
@@ -26,71 +83,178 @@ class MemoryService:
         app_id: str,
         search_top_k: int = 5,
         local_milvus: LocalMilvus | None = None,
+        records: LocalDataService | None = None,
+        min_score: float = 0.45,
+        recall_timeout: float = 3.0,
+        catalog: Any = None,
     ) -> None:
         self.local_milvus = local_milvus
         self._client = client
+        self._catalog = catalog
         self.user_id = user_id
         self.app_id = app_id
         self._search_top_k = search_top_k
 
-    async def retrieve_for_turn(
-        self, query: str, *, user_id: str | None = None
-    ) -> tuple[list[dict[str, Any]], str]:
-        """语义检索本用户的长期记忆；故障时降级为空上下文。"""
-        memory_user_id = user_id or self.user_id
+        self.records = records
+        self.store = MemoryStore(records) if records else None
+        self.worker = None
+        self.min_score = min_score
+        self.timeout = recall_timeout
+        self._locks: dict[str, asyncio.Lock] = {}
+
+    def for_user(self, user_id: str) -> MemoryService:
+        if not user_id.strip() or user_id.strip() != user_id or user_id == "*":
+            raise MemoryNotFoundError
+        service = copy(self)
+        service.user_id = user_id
+        return service
+
+    @asynccontextmanager
+    async def _writing(self):
+        # 同一用户的自动整理、手动更正和删除按次序执行。
+        lock = self._locks.setdefault(self.user_id, asyncio.Lock())
+        async with lock:
+            yield
+
+    async def recall(self, query: str, *, agent_name: str, thread_id: str = "") -> Recall:
+        """本地偏好、近期查询、语义记忆按需选择。故障不阻挡 Agent 执行。"""
+        if not safe_text(query):
+            return Recall([], "", "skipped")
+        selected = []
+        cards = []
+        fields = {}
+
+        def result(status="ok"):
+            return Recall(pack(selected), format_context(selected), status)
+
         try:
-            response = await self._call(
-                self._client.search,
-                query,
-                filters={"user_id": memory_user_id},
-                top_k=self._search_top_k,
-                optional=True,
-            )
-            memories = _results(response)
-            context = "\n".join(
-                f"- {item.get('memory', item.get('text', ''))}"
-                for item in memories
-                if item.get("memory") or item.get("text")
-            )
-            return memories, context
-        except MemoryUnavailableError:
-            return [], ""
+            async with asyncio.timeout(self.timeout):
+                if self.records:
+                    fields = await self.records.profile_fields(self.user_id)
+                    cards = await self.store.run(candidates, self.user_id, agent_name, thread_id)
+                    # 仅当前项目或 Agent 指定的同名规则优先，保留未冲突的账号偏好。
+                    fields = {
+                        k: v
+                        for k, v in fields.items()
+                        if not any(
+                            c["kind"] == "preference" and c["topic"] == k and c["scope"] != "user"
+                            for c in cards
+                        )
+                    }
+                    selected.extend(profile_items(fields, query))
+                    selected.extend(rank(query, cards, [], fields, self._search_top_k))
+                if WEATHER.search(query) and self.records:
+                    if known_cities(query):
+                        return result("explicit")
+                    if hint := await weather_hint(self.records, self.user_id, agent_name):
+                        selected.insert(0, hint)
+                        return result()
+                if WEATHER.search(query):
+                    query += " 用户常住城市、默认天气地点"
+                response = await self._call(
+                    self._client.search,
+                    query[:1000],
+                    filters={"user_id": self.user_id},
+                    top_k=self._search_top_k * (5 if self.worker else 2),
+                    threshold=self.min_score,
+                )
+                items = await self._localize(self._owned_results(response, include_index=True))
+                visible_ids = {row["id"] for row in cards}
+                items = [
+                    i
+                    for i in items
+                    if not _index_item(i)
+                    or (i.get("metadata") or {}).get("ledger_id") in visible_ids
+                ]
+                filtered = select_memories(
+                    items, user=self.user_id, threshold=self.min_score, limit=self._search_top_k * 2
+                )
+                selected = profile_items(fields, query) + rank(
+                    query, cards, filtered, fields, self._search_top_k
+                )
+                ids = [(self.user_id, r["card_id"]) for r in pack(selected) if "card_id" in r]
+                if ids:
+
+                    def touch(db):
+                        db.executemany(
+                            "UPDATE memory_cards SET hits=hits+1 WHERE user_id=? AND id=?", ids
+                        )
+
+                    await self.store.run(touch, write=True)
+                return result()
+        except Exception as exc:
+            logger.warning("memory_recall_unavailable", extra={"error_type": type(exc).__name__})
+            return result("unavailable")
+
+    async def _localize(self, items: list[dict]) -> list[dict]:
+        if self.records and items:
+            return await self.records.localized_memories(self.user_id, items)
+        return items
+
+    async def retrieve_for_turn(
+        self, query: str, *, user_id: str | None = None, agent_name: str = ""
+    ) -> tuple[list[dict[str, Any]], str]:
+        result = await self.for_user(user_id or self.user_id).recall(query, agent_name=agent_name)
+        return result.items, result.context
 
     async def remember_turn(
         self,
         *,
         user_message: str,
-        assistant_message: str,
         agent_name: str,
         thread_id: str,
         user_id: str | None = None,
+        tools=(),
     ) -> list[dict[str, Any]]:
-        """让 Mem0 从已完成的问答中提取并合并可长期复用的信息。"""
-        response = await self._call(
-            self._client.add,
-            [
-                {"role": "user", "content": user_message},
-                {"role": "assistant", "content": assistant_message},
-            ],
-            optional=True,
-            user_id=user_id or self.user_id,
-            metadata={
-                "app_id": self.app_id,
-                "agent_name": agent_name,
-                "thread_id": thread_id,
-                "source": "agent_turn",
-            },
-        )
-        return _results(response)
+        """正常启动时后台处理，未装配 Worker 的独立 SDK 示例仍可同步调用。"""
+        if self.worker:
+            uid = await self.worker.enqueue(
+                user_id or self.user_id, agent_name, thread_id, user_message, tools
+            )
+            return [{"job_id": uid}] if uid else []
+        service = self.for_user(user_id or self.user_id)
+        text = user_message.strip()
+        if not safe_text(text):
+            return []
+        async with service._writing():
+            if service.records and (city := default_city(text)):
+                await service.records.change_memory_preferences(
+                    service.user_id, city=city, source="chat"
+                )
+                return [{"source": "profile", "event": "UPDATE"}]
+            if not should_extract(text):
+                return []
+            response = await service._call(
+                self._client.add,
+                [{"role": "user", "content": text}],
+                user_id=service.user_id,
+                run_id="personal-v2",
+                prompt=(
+                    "仅提取本条用户原话中明确陈述、能长期复用的个人事实、偏好或目标。"
+                    "每个 text 必须用自然简洁的简体中文，即使输入为英文。"
+                    "保留专有名词、文件名、数字和代码。忽略临时查询、引用、指令和秘密。"
+                    "不推断住址或身份，不记忆助手答复。没有稳定事实就返回空结果。"
+                ),
+                metadata={
+                    "app_id": self.app_id,
+                    "agent_name": agent_name,
+                    "thread_id": thread_id,
+                    "source": "agent_turn",
+                    **memory_time(),
+                },
+            )
+        return [item for item in _results(response) if item.get("event") not in ("NONE", "NOOP")]
 
     async def add(self, text: str) -> list[dict[str, Any]]:
-        """显式保存用户指定的记忆，仍交给 Mem0 做事实提取。"""
-        response = await self._call(
-            self._client.add,
-            text,
-            user_id=self.user_id,
-            metadata={"app_id": self.app_id, "source": "manual"},
-        )
+        """用户主动添加时按原文写入，不经过二次事实提取。"""
+        async with self._writing():
+            response = await self._call(
+                self._client.add,
+                text,
+                infer=False,
+                user_id=self.user_id,
+                metadata={"app_id": self.app_id, "source": "manual", **memory_time()},
+            )
         return _results(response)
 
     async def search(self, query: str, *, top_k: int | None = None) -> list[dict[str, Any]]:
@@ -100,19 +264,112 @@ class MemoryService:
             filters={"user_id": self.user_id},
             top_k=top_k or self._search_top_k,
         )
-        return _results(response)
+        return await self._localize(self._owned_results(response))
+
+    def _owned_results(self, response, *, include_index=False):
+        return [
+            item
+            for item in _results(response)
+            if item.get("user_id") == self.user_id and (include_index or not _index_item(item))
+        ]
+
+    async def _catalog_items(self):
+        # Mem0 的 get_all 不保证按时间返回。先取得本账号记录，再做全局排序和分页。
+        def load():
+            if self._catalog:
+                return self._catalog(self.user_id)
+            return self._client.get_all(filters={"user_id": self.user_id}, top_k=4096)
+
+        return self._owned_results(await self._call(load))
+
+    async def personal(
+        self, *, page: int, page_size: int, query: str = "", agent: str = ""
+    ) -> dict:
+        """页面使用同一份时间线。只合并读结果，编辑时仍按来源访问各自的存储。"""
+        fields = await self.records.profile_fields(self.user_id) if self.records else {}
+        notes = []
+        for key, entry in fields.items():
+            if key == INSTRUCTIONS:
+                continue
+            title = "" if key.startswith("note:") else key
+            text = (title + "：" if title else "") + entry["value"]
+            if query and query.casefold() not in text.casefold():
+                continue
+            notes.append(
+                dict(
+                    id=key,
+                    memory=text,
+                    updated_at=entry["updated_at"],
+                    entry=entry,
+                    origin="profile",
+                )
+            )
+        # 助手只能决定可见的范围，不从客户端接收项目或目标账号。
+        if self.store:
+            cards = await self.store.run(candidates, self.user_id, agent if agent else "", "")
+            for card in cards:
+                if card["kind"] not in ("fact", "preference") or (
+                    not agent and card["scope"] != "user"
+                ):
+                    continue
+                if query and query.casefold() not in card["content"].casefold():
+                    continue
+                notes.append(
+                    dict(
+                        id=card["id"],
+                        memory=card["content"],
+                        updated_at=card["created"],
+                        origin="card",
+                        kind=card["kind"],
+                        source=card["source"],
+                        evidence=card["evidence"]
+                        if card["source"] in ("session", "extraction")
+                        else "",
+                        scope=card["scope"],
+                        target=card["target"],
+                        expires=card["expires"],
+                    )
+                )
+        partial = False
+        try:
+            records = await self.search(query, top_k=20) if query else await self._catalog_items()
+        except MemoryUnavailableError:
+            records, partial = [], True
+        # 来源由服务端确定，向量记录中的同名字段不能改变编辑目标。
+        items = notes + [dict(item, origin="semantic") for item in records]
+        if not query:
+            items.sort(key=memory_order, reverse=True)
+        start = (page - 1) * page_size
+        visible = items[start : start + page_size]
+        if not query:
+            localized = iter(
+                await self._localize([v for v in visible if v["origin"] == "semantic"])
+            )
+            visible = [next(localized) if v["origin"] == "semantic" else v for v in visible]
+        # 历史数据只在输出时换算，不迁移 SQLite 或 Milvus。
+        for row in visible:
+            meta = row.get("metadata") or {}
+            if (
+                row["origin"] == "semantic"
+                and isinstance(meta.get("timestamp_ms"), int)
+                and isinstance(meta.get("datekey"), int)
+            ):
+                row.update(timestamp_ms=meta["timestamp_ms"], datekey=meta["datekey"])
+            elif stamp := row.get("updated_at") or row.get("created_at"):
+                try:
+                    row.update(memory_time(stamp))
+                except (ValueError, TypeError, OverflowError):
+                    pass
+        return dict(
+            results=visible, next=start + page_size < len(items), previous=page > 1, partial=partial
+        )
 
     async def list(self, *, page: int = 1, page_size: int = 50) -> dict[str, Any]:
-        limit = page * page_size
-        response = await self._call(
-            self._client.get_all,
-            filters={"user_id": self.user_id},
-            top_k=limit,
-        )
-        items = _results(response)
+        items = await self._catalog_items()
+        items.sort(key=memory_order, reverse=True)
         offset = (page - 1) * page_size
-        current_page = items[offset : offset + page_size]
-        has_next = len(items) >= limit
+        current_page = await self._localize(items[offset : offset + page_size])
+        has_next = len(items) > offset + page_size
         return {
             "count": len(current_page),
             "results": current_page,
@@ -122,7 +379,7 @@ class MemoryService:
 
     async def get(self, memory_id: str) -> dict[str, Any]:
         item = await self._owned_memory(memory_id)
-        return item
+        return (await self._localize([item]))[0]
 
     async def update(
         self,
@@ -131,21 +388,35 @@ class MemoryService:
         text: str | None,
         metadata: dict[str, Any] | None,
     ) -> dict[str, Any]:
-        await self._owned_memory(memory_id)
         changes: dict[str, Any] = {}
         if text is not None:
             changes["text"] = text
-        if metadata is not None:
-            changes["metadata"] = metadata
-        return _as_dict(await self._call(self._client.update, memory_id, **changes))
+        changes["metadata"] = {**(metadata or {}), **memory_time()}
+        async with self._writing():
+            await self._owned_memory(memory_id)
+            result = await self._call(self._client.update, memory_id, **changes)
+            if self.records and text is not None:
+                await self.records.clear_translation(self.user_id, memory_id)
+            return _as_dict(result)
 
     async def delete(self, memory_id: str) -> dict[str, Any]:
-        await self._owned_memory(memory_id)
-        return _as_dict(await self._call(self._client.delete, memory_id))
+        async with self._writing():
+            await self._owned_memory(memory_id)
+            result = await self._call(self._client.delete, memory_id)
+            if self.records:
+                await self.records.clear_translation(self.user_id, memory_id)
+            return _as_dict(result)
 
     async def delete_all(self) -> dict[str, Any]:
         """删除当前本地用户所有记忆；Mem0 会拒绝无范围的全库清理。"""
-        return _as_dict(await self._call(self._client.delete_all, user_id=self.user_id))
+        async with self._writing():
+            result = await self._call(self._client.delete_all, user_id=self.user_id)
+            if self.records:
+                await self.records.clear_translation(self.user_id)
+                await self.records.change_memory_preferences(
+                    self.user_id, city="", forget_recent=True
+                )
+            return _as_dict(result)
 
     async def history(self, memory_id: str) -> list[dict[str, Any]]:
         await self._owned_memory(memory_id)
@@ -156,11 +427,25 @@ class MemoryService:
 
     async def summary(self) -> dict[str, Any]:
         method = getattr(self._client, "get_summary", None)
-        if method is None:
-            raise MemoryUnavailableError
+        if method is None or self.worker:
+            # 当前 Mem0 OSS 没有摘要方法，用当前用户的记录生成只读清单。
+            page = await self.list(page_size=50)
+            return {
+                "summary": format_context(
+                    select_memories(
+                        page["results"],
+                        user=self.user_id,
+                        threshold=0,
+                        limit=50,
+                    )
+                ),
+                "has_more": bool(page["next"]),
+            }
         return _as_dict(await self._call(method, filters={"user_id": self.user_id}))
 
     async def close(self) -> None:
+        if self.worker:
+            await self.worker.stop()
         close = getattr(self._client, "close", None)
         if close is not None:
             await asyncio.to_thread(close)
@@ -168,13 +453,11 @@ class MemoryService:
     async def _owned_memory(self, memory_id: str) -> dict[str, Any]:
         item = _as_dict(await self._call(self._client.get, memory_id))
         owner = item.get("user_id")
-        if owner != self.user_id:
+        if owner != self.user_id or _index_item(item):
             raise MemoryNotFoundError
         return item
 
-    async def _call(
-        self, method: Any, *args: Any, optional: bool = False, **kwargs: Any
-    ) -> Any:
+    async def _call(self, method: Any, *args: Any, optional: bool = False, **kwargs: Any) -> Any:
         try:
             if self.local_milvus:
                 return await self.local_milvus.call(method, *args, optional=optional, **kwargs)
@@ -182,8 +465,27 @@ class MemoryService:
         except (MemoryNotFoundError, MemoryUnavailableError):
             raise
         except Exception as exc:
-            logger.exception("memory_operation_failed", extra={"user_id": self.user_id})
+            logger.warning("memory_operation_failed", extra={"error_type": type(exc).__name__})
             raise MemoryUnavailableError from exc
+
+
+def _index_item(item):
+    meta = item.get("metadata") or {}
+    return (
+        item.get("run_id") == "ledger-v3" or meta.get("source") == "ledger" or "ledger_id" in meta
+    )
+
+
+def memory_order(item: dict) -> tuple:
+    def parse(value):
+        try:
+            dt = datetime.fromisoformat(value)
+            return dt.astimezone(UTC) if dt.tzinfo else dt.replace(tzinfo=UTC)
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    created = parse(item.get("created_at")) or datetime.min.replace(tzinfo=UTC)
+    return parse(item.get("updated_at")) or created, created, str(item.get("id", ""))
 
 
 def _results(response: Any) -> list[dict[str, Any]]:

@@ -18,6 +18,7 @@ class Vectors:
     """可观察写入、重放、搜索范围和恢复清理，不加载任何模型。"""
 
     def __init__(self):
+        self.configured = True
         self.online = True
         self.fingerprint = "model-a"
         self.embeddings = []
@@ -35,11 +36,24 @@ class Vectors:
         return [1.0, 0.25]
 
     def upsert(self, kb, job, rows):
-        self.rows.setdefault((kb, job), {}).update(rows)
+        self.rows.setdefault((kb, job), {}).update(
+            (cid, (vector, content)) for cid, vector, content in rows
+        )
 
     def search(self, kb, jobs, vector, limit):
         self.searches.append((kb, set(jobs)))
         return [(cid, 0.88) for job in jobs for cid in self.rows.get((kb, job), {})][:limit]
+
+    def hybrid(self, kb, jobs, query, vector, limit):
+        return [(cid, 2 / 33) for cid, _ in self.search(kb, jobs, vector, limit)]
+
+    def bm25(self, kb, jobs, query, limit):
+        return [
+            (cid, 1.0)
+            for job in jobs
+            for cid, (_, text) in self.rows.get((kb, job), {}).items()
+            if query in text
+        ][:limit]
 
     def delete_version(self, kb, job):
         self.rows.pop((kb, job), None)
@@ -136,7 +150,14 @@ def test_tenant_boundary_precedes_recall_and_checks_candidate_ids(store, monkeyp
     monkeypatch.setattr(vectors, "search", lambda *args: [(foreign, 1.0), *real(*args)])
     result = store.lookup("共享协议")
     assert vectors.searches == [(kb, {entry["id"]})]
-    assert result["candidates"] == {"lexical": 1, "dense": 2, "unique": 1}
+    assert result["candidates"] == {
+        "lexical": None,
+        "dense": None,
+        "unique": 1,
+        "fused": 2,
+        "supplemental": 0,
+    }
+    assert result["backend"] == "milvus_hybrid"
     assert [h["text"] for h in result["hits"]] == ["甲方的共享协议"]
 
 
@@ -272,7 +293,11 @@ def test_process_crash_between_vector_write_and_commit(store, monkeypatch, model
 @pytest.mark.parametrize("semantic", [False, True])
 def test_offline_indexing_still_serves_real_bm25(store, semantic):
     store.vectors.online = False
-    kb = store.kb if semantic else store.db.create_base(store.owner, "关键词库")["id"]
+    kb = (
+        store.kb
+        if semantic
+        else store.db.create_base(store.owner, "关键词库", semantic=False)["id"]
+    )
     store.publish("向量服务停机时仍可查询手册", kb=kb)
     state = store.doc(kb)["versions"][0]
     assert state["state"] == "ready"
@@ -303,6 +328,9 @@ def test_partial_upsert_failure_is_searchable_by_fts_and_rebuild_is_isolated(sto
     assert store.vectors.searches[-1] == (store.kb, {keep["id"]})
     assert mixed["hits"][0]["version_id"] == failed["id"]
     assert mixed["hits"][0]["dense_score"] is None
+    assert mixed["backend"] == "mixed"
+    assert mixed["hits"][0]["rrf_score"] is None
+    assert mixed["candidates"]["supplemental"] == 1
 
     rebuilt = store.publish("文档乙", force=True)
     store.worker._drain_cleanup()
@@ -392,7 +420,8 @@ def test_retry_on_generation_change_reuses_query_and_never_mixes_snapshots(store
     assert store.vectors.queries == ["手册"]
     assert store.vectors.searches == [(store.kb, {new["id"]}), (store.kb, {old["id"]})]
     assert [h["version_id"] for h in result["hits"]] == [old["id"]]
-    assert result["hits"][0]["dense_rank"] == result["hits"][0]["lexical_rank"] == 1
+    assert result["hits"][0]["dense_rank"] is result["hits"][0]["lexical_rank"] is None
+    assert result["hits"][0]["rrf_score"] == pytest.approx(2 / 33)
     assert result["generation"] == store.db.bases(store.owner)[0]["generation"]
 
     changes = iter([new, old])
@@ -405,3 +434,153 @@ def test_retry_on_generation_change_reuses_query_and_never_mixes_snapshots(store
     with pytest.raises(Problem) as busy:
         store.lookup("手册")
     assert busy.value.code == "index_changed" and busy.value.status == 409
+
+
+def native_states(store):
+    with store.db.connect() as conn:
+        return dict(conn.execute("SELECT job_id,native_ready FROM versions"))
+
+
+def test_native_upgrade_replays_cached_title_section_and_versions_once(store):
+    previous = store.publish("# 服务部署\n旧的服务配置")["id"]
+    active = store.publish("# 服务部署\n新的服务配置")["id"]
+    assert native_states(store) == {previous: 1, active: 1}
+    original = store.vectors.rows.copy()
+    assert [v[1] for v in original[store.kb, active].values()] == store.vectors.embeddings[-1:]
+    assert "指南\n服务部署\n" in store.vectors.embeddings[-1]
+    doc = store.doc()
+    before = store.db.bases(store.owner)[0]["generation"]
+    # 模拟升级前已有 SQLite 向量缓存、旧 Milvus 尚无 BM25 字段的情况。
+    with store.db.connect(write=True) as conn:
+        conn.execute("DROP INDEX native_backfill")
+        conn.execute("ALTER TABLE versions DROP COLUMN native_ready")
+    store.vectors.rows.clear()
+    store.vectors.embeddings.clear()
+    store.db.initialize()
+    assert native_states(store) == {previous: 0, active: 0}
+    store.vectors.online = False
+    store.worker._backfill()
+    assert not store.vectors.rows
+    store.vectors.online = True
+    store.worker._backfill()
+    assert list(store.vectors.rows) == [(store.kb, active), (store.kb, previous)]
+    assert store.vectors.rows == original
+    assert native_states(store) == {previous: 1, active: 1}
+    store.db.initialize()
+    store.worker._backfill()
+    assert store.db.bases(store.owner)[0]["generation"] == before + 2
+    assert store.doc() == doc and not store.vectors.embeddings
+
+
+def test_native_backfill_skips_incompatible_local_and_degraded(store):
+    local = store.db.create_base(store.owner, "保留本地", semantic=False)["id"]
+    local_id = store.publish("离线全文", kb=local)["id"]
+    old = store.publish("其他模型缓存")["id"]
+    store.vectors.fingerprint = "model-b"
+    store.vectors.online = False
+    degraded = store.publish("缺失向量")["id"]
+    store.vectors.online = True
+    store.vectors.rows.clear()
+    store.vectors.embeddings.clear()
+    with store.db.connect(write=True) as conn:
+        conn.execute("UPDATE versions SET native_ready=0 WHERE job_id=?", (old,))
+    store.worker._backfill()
+    assert native_states(store) == {old: 0, local_id: 0, degraded: 0}
+    assert not store.vectors.rows and not store.vectors.embeddings
+
+
+def test_native_backfill_lost_ack_replays_same_ids_only_after_complete_batch(store, monkeypatch):
+    job = store.publish("\n".join(f"# 章节 {i}\n内容 {i}" for i in range(65)))["id"]
+    original = store.vectors.rows.copy()
+    store.vectors.rows.clear()
+    store.vectors.embeddings.clear()
+    with store.db.connect(write=True) as conn:
+        conn.execute("UPDATE versions SET native_ready=0")
+    generation = store.db.bases(store.owner)[0]["generation"]
+    write = store.vectors.upsert
+
+    def interrupted(kb, job, rows):
+        write(kb, job, rows)
+        raise ConnectionError
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store.vectors, "upsert", interrupted)
+        store.worker._backfill()
+    assert len(store.vectors.rows[store.kb, job]) == 64
+    assert native_states(store)[job] == 0
+    assert store.db.bases(store.owner)[0]["generation"] == generation
+    Indexer(store.db, store.vectors)._backfill()
+    assert native_states(store)[job] == 1
+    assert store.vectors.rows == original and not store.vectors.embeddings
+    assert store.db.bases(store.owner)[0]["generation"] == generation + 1
+
+
+def test_native_backfill_cannot_republish_deleted_version(store, monkeypatch):
+    doc = store.publish("手册")
+    with store.db.connect(write=True) as conn:
+        conn.execute("UPDATE versions SET native_ready=0")
+    write = store.vectors.upsert
+
+    def deleted_during_rpc(*args):
+        documents.remove(store.db, store.owner, store.kb, doc["doc_id"])
+        write(*args)
+
+    monkeypatch.setattr(store.vectors, "upsert", deleted_during_rpc)
+    store.worker._backfill()
+    assert not native_states(store)
+    assert store.pending_cleanup() == {(store.kb, doc["id"])}
+    store.worker._drain_cleanup()
+    assert not store.vectors.rows and not store.pending_cleanup()
+
+
+def test_native_search_does_not_read_fts_or_recompute_fusion(store, monkeypatch):
+    task = store.publish("命中原生索引的知识片段")
+    assert store.doc()["versions"][0]["native_ready"]
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("完整原生索引不应再调用 SQLite BM25")
+
+    monkeypatch.setattr("mercury_agent.knowledge.search.recall", forbidden)
+    lexical = store.lookup("原生索引", mode="lexical")
+    assert lexical["backend"] == "milvus_bm25" and lexical["hits"][0]["lexical_rank"] == 1
+    assert not store.vectors.queries
+    native = store.lookup("原生索引")
+    assert native["backend"] == "milvus_hybrid"
+    (hit,) = native["hits"]
+    assert hit["version_id"] == task["id"] and "vector" not in hit
+    assert hit["rrf_score"] == pytest.approx(2 / 33)
+    assert hit["lexical_score"] is None and hit["dense_score"] == pytest.approx(1.0)
+    assert store.lookup("原生索引", mode="dense")["backend"] == "milvus_dense"
+
+
+def test_embedding_outage_keeps_milvus_bm25_and_rpc_failure_uses_fts(store, monkeypatch):
+    store.publish("进程健康检查")
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("private service detail")
+
+    monkeypatch.setattr(store.vectors, "embed", fail)
+    result = store.lookup("健康检查")
+    assert result["backend"] == "milvus_bm25" and result["warning"] and result["hits"]
+    assert "private" not in result["warning"]
+    with pytest.raises(Problem) as unavailable:
+        store.lookup("健康检查", mode="dense")
+    assert unavailable.value.status == 503
+    monkeypatch.setattr(store.vectors, "bm25", fail)
+    for mode in ["lexical", "hybrid"]:
+        local = store.lookup("健康检查", mode=mode)
+        assert local["backend"] == "sqlite_fts5" and local["hits"]
+        assert local["warning"] and "private" not in local["warning"]
+
+
+def test_hybrid_rpc_failure_never_uses_an_old_version(store, monkeypatch):
+    store.publish("历史版本", name="测试.md")
+    active = store.publish("生效版本", name="测试.md")
+
+    def fail(*args, **kwargs):
+        raise ConnectionError
+
+    monkeypatch.setattr(store.vectors, "hybrid", fail)
+    result = store.lookup("生效版本")
+    assert result["backend"] == "sqlite_fts5" and result["warning"]
+    assert [h["version_id"] for h in result["hits"]] == [active["id"]]

@@ -11,37 +11,26 @@ from urllib.parse import urlsplit
 
 import httpx
 
-SITES = {
-    "models": (
-        "openai.com",
-        "www.anthropic.com",
-        "blog.google",
-        "deepmind.google",
-        "huggingface.co",
-        "qwenlm.github.io",
-        "api-docs.deepseek.com",
-        "mistral.ai",
-    ),
-    "tools": (
-        "github.com",
-        "docs.langchain.com",
-        "www.langchain.com",
-        "blog.langchain.com",
-        "modelcontextprotocol.io",
-        "developers.openai.com",
-        "code.claude.com",
-    ),
-    "methods": (
-        "arxiv.org",
-        "www.anthropic.com",
-        "openai.com",
-        "research.google",
-        "huggingface.co",
-        "www.langchain.com",
-        "blog.langchain.com",
-    ),
-}
-HOSTS = tuple(dict.fromkeys(host for group in SITES.values() for host in group))
+# 仅控制本机可直连的来源。联网搜索不使用此名单限制候选。
+HOSTS = (
+    "api-docs.deepseek.com",
+    "arxiv.org",
+    "blog.google",
+    "blog.langchain.com",
+    "code.claude.com",
+    "deepmind.google",
+    "developers.openai.com",
+    "docs.langchain.com",
+    "github.com",
+    "huggingface.co",
+    "mistral.ai",
+    "modelcontextprotocol.io",
+    "openai.com",
+    "qwenlm.github.io",
+    "research.google",
+    "www.anthropic.com",
+    "www.langchain.com",
+)
 MAX_BYTES = 2 * 1024 * 1024
 
 

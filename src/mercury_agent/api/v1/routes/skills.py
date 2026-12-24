@@ -1,15 +1,18 @@
 """管理 TOS 中的 Skill 文件及 Agent 的 Skill 授权清单。"""
 
-from fastapi import APIRouter, File, Form, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from mercury_agent.api.dependencies import ApplicationServicesDep
+from mercury_agent.api.identity import selected_actor
+from mercury_agent.api.v1.routes.agents import require_binding_manager
 from mercury_agent.api.v1.schemas import (
     AgentSkillBindingRequest,
     AgentSkillBindingResponse,
     SkillCatalogItem,
     SkillUploadResponse,
 )
+from mercury_agent.connectors.context import as_user
 from mercury_agent.core.errors import ServiceUnavailableError
 
 router = APIRouter(prefix="/skills", tags=["skills"])
@@ -22,9 +25,16 @@ def _service(services: ApplicationServicesDep):
 
 
 @router.get("", response_model=list[SkillCatalogItem], summary="列出已登记 Skill")
-async def list_skills(services: ApplicationServicesDep) -> list[SkillCatalogItem]:
+async def list_skills(
+    services: ApplicationServicesDep, user_id: str | None = None
+) -> list[SkillCatalogItem]:
     """同时展示本地 Skill 与 TOS 管理的 Skill，以及绑定 Agent。"""
-    return [SkillCatalogItem.model_validate(item) for item in await _service(services).list()]
+    user_id = selected_actor(user_id)
+    if services.records:
+        await services.records.get_user(user_id)
+    # Skill 服务通过 AgentService 取得绑定列表，使用本次请求对应的账号范围。
+    with as_user(user_id):
+        return [SkillCatalogItem.model_validate(item) for item in await _service(services).list()]
 
 
 @router.post("", response_model=SkillUploadResponse, status_code=201, summary="上传 Skill")
@@ -59,10 +69,16 @@ async def download_skill(name: str, services: ApplicationServicesDep) -> Respons
 async def get_agent_skills(
     agent_name: str,
     services: ApplicationServicesDep,
+    user_id: str | None = None,
 ) -> AgentSkillBindingResponse:
+    user_id = selected_actor(user_id)
+    if services.records:
+        await services.records.get_user(user_id)
+    definition = services.agent.definition(agent_name, user_id=user_id)
     return AgentSkillBindingResponse(
         agent_name=agent_name,
-        skill_names=await _service(services).bound(agent_name),
+        skill_names=definition.skill_names,
+        edit_revision=definition.edit_revision,
     )
 
 
@@ -70,8 +86,23 @@ async def get_agent_skills(
 async def bind_agent_skills(
     agent_name: str,
     body: AgentSkillBindingRequest,
+    request: Request,
     services: ApplicationServicesDep,
+    user_id: str | None = None,
 ) -> AgentSkillBindingResponse:
     """完整替换 Agent 的 Skill 授权清单；成功后立即重建该 Agent Runtime。"""
-    names = await _service(services).bind(agent_name, body.skill_names)
-    return AgentSkillBindingResponse(agent_name=agent_name, skill_names=names)
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "请从本机工作台保存配置")
+    user_id = selected_actor(user_id)
+    if services.records:
+        await services.records.get_user(user_id)
+    current = services.agent.editable_definition(agent_name, user_id=user_id)
+    require_binding_manager(current, services, user_id)
+    revision = current.edit_revision if body.expected_revision is None else body.expected_revision
+    with as_user(user_id):
+        updated = await _service(services).bind(
+            agent_name, body.skill_names, expected_revision=revision
+        )
+    return AgentSkillBindingResponse(
+        agent_name=agent_name, skill_names=updated.skill_names, edit_revision=updated.edit_revision
+    )

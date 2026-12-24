@@ -7,6 +7,7 @@ import re
 from pathlib import Path
 
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
+from mercury_agent.agent_definitions.models import AgentDefinition
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.services import AgentService
 from mercury_agent.core.errors import (
@@ -72,10 +73,7 @@ class SkillManagementService:
 
     async def list(self) -> list[dict[str, object]]:
         skills = []
-        binding_map = {
-            name: list(self._agents.agent_skill_names(name))
-            for name in self._agents.list_agents()
-        }
+        binding_map = {d.name: d.skill_names for d in self._agents.describe_agents()}
         for item in self._registry.describe():
             skills.append(
                 {
@@ -117,11 +115,7 @@ class SkillManagementService:
             source="tos",
             source_path=skill_directory,
         )
-        for agent_name in self._agents.list_agents():
-            if name in self._agents.agent_skill_names(agent_name):
-                self._agents.reconfigure_agent_skills(
-                    agent_name, list(self._agents.agent_skill_names(agent_name))
-                )
+        self._agents.refresh_agent_skill(name)
         return {
             "name": name,
             "version": row["version"],
@@ -135,20 +129,16 @@ class SkillManagementService:
         content = await self._storage.download(row["object_key"])
         return f"{name}-SKILL.md", content
 
-    async def bind(self, agent_name: str, skill_names: list[str]) -> list[str]:
-        self._agents.require_agent(agent_name)
+    async def bind(
+        self, agent_name: str, skill_names: list[str], *, expected_revision: int
+    ) -> AgentDefinition:
         try:
             self._registry.resolve_sources(skill_names, agent_name=agent_name)
-            # 先构造并切换 Runtime；构造失败时 SQLite 中的旧绑定保持不变。
-            self._agents.reconfigure_agent_skills(agent_name, skill_names)
+            return self._agents.reconfigure_agent_skills(
+                agent_name, skill_names, expected_revision=expected_revision
+            )
         except (SkillDefinitionLoadError, AgentDefinitionLoadError) as exc:
             raise SkillValidationError("agent_skill_binding_invalid", str(exc)) from exc
-        await self._records.replace_agent_skill_bindings(agent_name, skill_names)
-        return skill_names
-
-    async def bound(self, agent_name: str) -> list[str]:
-        self._agents.require_agent(agent_name)
-        return list(self._agents.agent_skill_names(agent_name))
 
 
 async def prepare_managed_skills(

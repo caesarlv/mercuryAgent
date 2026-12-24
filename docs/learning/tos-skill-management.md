@@ -11,8 +11,8 @@ flowchart LR
     U --> D[SQLite: managed_skills 元数据]
     U --> F[本地 skill-cache/name/SKILL.md]
     F --> G[SkillRegistry]
-    B[绑定接口] --> Q[SQLite: agent_skill_bindings]
-    B --> A[AgentService 重建指定 Runtime]
+    B[绑定接口] --> A[AgentService 校验版本并重建指定 Runtime]
+    A --> Q[原子写入 Agent 的 TOML 配置]
     A --> G
     A --> X[DeepAgents skills 参数 + FilesystemBackend]
 ```
@@ -23,10 +23,10 @@ flowchart LR
 |---|---|---|
 | TOS | Skill 的 `SKILL.md` 正文对象 | 正文的远端持久存储；对象键固定为 `skills/{name}/SKILL.md` |
 | SQLite `managed_skills` | 名称、版本、描述、对象键、时间 | 管理目录；不把正文塞进数据库 |
-| SQLite `agent_skill_bindings` | Agent 名称与 Skill 名称的关系 | 记住用户给每个 Agent 配了哪些 Skills；空清单也会被记录为一次显式配置 |
+| Agent 的 TOML 配置 | `skill_names` 和 `edit_revision` | 保存后台配置的 Skill 清单，供编辑和下次启动读取 |
 | 本地 `data/skill-cache` + `SkillRegistry` | TOS 文件缓存和进程内来源索引 | DeepAgents 通过受限的虚拟文件系统读取文件；Registry 按名称解析来源 |
 
-TOS 和 SQLite 不是两份相同内容：TOS 保存文件正文，SQLite 保存查找正文和绑定关系所需的结构化元数据。进程启动时会用 TOS 对象刷新本地缓存；TOS 暂时不可用时，如果缓存文件已存在，可继续从缓存启动。首次下载尚未缓存的托管 Skill 需要 TOS 可访问。
+TOS 保存正文，SQLite 的托管 Skill 目录记录对象键、版本和描述。进程启动时会用 TOS 对象刷新本地缓存；TOS 暂时不可用时，如果缓存文件已存在，可继续从缓存启动。首次下载尚未缓存的托管 Skill 需要 TOS 可访问。
 
 ## 1. 上传为什么先校验
 
@@ -59,11 +59,11 @@ TOS 客户端是同步 SDK，因此适配器把网络调用放进 `asyncio.to_th
 
 1. 展开 `POST /api/v1/skills`，填 Skill 名称和版本，选择 `SKILL.md` 上传。
 2. 调用 `GET /api/v1/skills` 查看已登记的本地和 TOS Skill。
-3. 展开 `PUT /api/v1/skills/agents/{agent_name}`，例如 `learning-agent`，请求体使用完整清单：
+3. 展开 `PUT /api/v1/skills/agents/{agent_name}`，例如 `python-coach`，请求体使用完整清单：
 
 ```json
 {
-  "skill_names": ["k12-edu-tutor", "python-coach-notes"]
+  "skill_names": ["python-concept-tutor", "python-coach-notes"]
 }
 ```
 
@@ -77,21 +77,18 @@ curl -X POST http://127.0.0.1:8000/api/v1/skills \
   -F 'version=1.0.0' \
   -F 'file=@SKILL.md;type=text/markdown'
 
-curl -X PUT http://127.0.0.1:8000/api/v1/skills/agents/learning-agent \
+curl -X PUT http://127.0.0.1:8000/api/v1/skills/agents/python-coach \
   -H 'Content-Type: application/json' \
-  -d '{"skill_names":["k12-edu-tutor","python-coach-notes"]}'
+  -d '{"skill_names":["python-concept-tutor","python-coach-notes"]}'
 ```
 
 ## 3. 绑定以后为什么需要重建 Runtime
 
-DeepAgents 在创建 graph 时接收 `skills=[...]`。这不是每次请求都动态查询数据库的配置：Skill 清单在 Runtime 构造时装入。因此绑定接口会先检查 Agent 和所有 Skill 名称，再基于新的 `AgentDefinition.skill_names` 创建 Runtime，构造成功后替换 `AgentService` 中该 Agent 的 Runtime，并把清单持久化到 SQLite。
+DeepAgents 在创建 graph 时接收 `skills=[...]`。快捷绑定和完整编辑都先校验配置版本，再按新的 `skill_names` 构建运行时。保存时原子写入 `agent_definitions/overrides/{name}.toml` 并替换内存中的配置，下一次调用即可生效。
 
-替换是针对一个 Agent 的原子引用更新。已经开始的请求保留它启动时取得的旧 Runtime；更新成功后进入的新请求使用新 Runtime。这样不需要中断在途请求，也不用重启整个 FastAPI 进程。其他 Agent 的 Runtime 不会重建。
+快捷绑定可在 PUT 请求体传入上次 GET 获得的 `edit_revision`，字段名为 `expected_revision`。如果期间有其他编辑已保存，服务返回 409，页面会提示载入最新配置。
 
-启动时，`agent_skill_binding_sets` 用来区分“从未通过 API 配置，应该使用 TOML 默认值”和“用户明确设置为空清单”。具体选取规则是：
-
-- 没有已保存的绑定集合：使用 `agent_definitions/*.toml` 的 `skill_names`。
-- 有已保存的绑定集合：使用 SQLite 清单，包括空清单。
+启动时优先使用已编辑的 TOML。对于尚未编辑的 Agent，服务会沿用旧 SQLite 中显式保存的清单（包括空清单），或在没有旧绑定时读取 Agent 声明的默认值。
 
 ## 4. DeepAgents 最终怎样读到 Skill
 

@@ -2,11 +2,14 @@
 
 from dataclasses import dataclass
 
+from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
+
 
 @dataclass(frozen=True)
 class Identity:
     user_id: str
     role: str = "editor"
+    agent_name: str = KNOWLEDGE_AGENT
 
     @property
     def tenant_id(self) -> str:

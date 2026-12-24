@@ -2,16 +2,19 @@
 
 import fcntl
 import json
+from collections import Counter
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from . import documents
 from .config import Identity, Problem
-from .database import Database, audit, now, uid
+from .database import Database, audit, now, require_agent_access, uid
 from .evaluation import summarize
 from .indexer import Indexer
-from .search import search
+from .search import hydrate, search
 from .vectors import KnowledgeVectors
 
 _DEMO = {
@@ -39,8 +42,27 @@ class KnowledgeService:
         self.db = Database(path)
         self.vectors = vectors
         self.model = model
+        self.instructions = ""
         self.indexer = Indexer(self.db, vectors)
         self._lock = None
+        self._turn_lock = Lock()
+        self._running: set[tuple[str, str]] = set()
+
+    @contextmanager
+    def question_slot(self, actor: Identity, thread_id: str | None):
+        """同一会话串行，单进程限制同时在途的问答。只在登记、释放时持锁。"""
+        key = (actor.user_id, thread_id or uid())
+        with self._turn_lock:
+            if key in self._running:
+                raise Problem(409, "turn_busy", "上一轮问答还在处理，请稍后再试。")
+            if len(self._running) >= 6:
+                raise Problem(429, "busy", "当前问答量较大，请稍后再试。")
+            self._running.add(key)
+        try:
+            yield
+        finally:
+            with self._turn_lock:
+                self._running.remove(key)
 
     def start(self) -> None:
         path = self.db.path
@@ -66,7 +88,7 @@ class KnowledgeService:
 
     def catalog(self, actor: Identity) -> dict:
         return {
-            "bases": self.db.bases(actor),
+            "bases": self.db.bases(actor, fingerprint=self.vectors.fingerprint),
             "vector_available": self.vectors.available(),
             "vector_configured": self.vectors.configured,
         }
@@ -76,7 +98,7 @@ class KnowledgeService:
         for kb in self.db.bases(actor):
             if kb["description"] == key:
                 return kb
-        kb = self.db.create_base(actor, "检索实验", key)
+        kb = self.db.create_base(actor, "检索实验", key, semantic=True)
         with self.db.scope(actor, kb["id"], write=True) as conn:
             for filename, text in _DEMO.items():
                 documents.enqueue(
@@ -88,32 +110,33 @@ class KnowledgeService:
     def enable_semantic(self, actor: Identity, kb: str) -> dict:
         """仅在用户显式请求后处理现有资料。升级标记与全库任务一次提交。"""
         with self.db.scope(actor, kb, manage=True) as conn:
-            if conn.execute("SELECT semantic FROM bases WHERE id=?", (kb,)).fetchone()[0]:
-                return {"queued": 0}
-        if not self.vectors.available():
-            raise Problem(409, "offline", "请先启动 Milvus 并检查方舟配置。")
-        with self.db.scope(actor, kb, manage=True) as conn:
-            changed = conn.execute(
-                """UPDATE bases SET semantic=1,generation=generation+1
-                   WHERE id=? AND semantic=0""",
-                (kb,),
-            ).rowcount
-            if not changed:
-                return {"queued": 0}
+            policy = conn.execute("SELECT index_policy FROM bases WHERE id=?", (kb,)).fetchone()[0]
             busy = conn.execute(
                 """SELECT 1 FROM documents d JOIN versions v ON d.id=v.document_id
                    WHERE d.kb_id=? AND v.status IN ('pending','processing') LIMIT 1""",
                 (kb,),
             ).fetchone()
-            if busy:
+            if busy and policy != "hybrid":
                 raise Problem(409, "busy", "此库有索引任务正在处理，请完成后再升级。")
             # SQL 内直接复制原件，避免一次把所有文件读进内存。
             rows = conn.execute(
                 """SELECT v.job_id,d.id,MAX(w.version)+1 FROM documents d
                    JOIN versions v ON v.document_id=d.id AND v.version=d.active_version
-                   JOIN versions w ON w.document_id=d.id WHERE d.kb_id=? GROUP BY d.id""",
-                (kb,),
+                   JOIN versions w ON w.document_id=d.id WHERE d.kb_id=?
+                   AND (v.vector_state!='ready' OR v.native_ready=0 OR v.embedding_model!=?)
+                   AND NOT EXISTS (SELECT 1 FROM versions n WHERE n.document_id=d.id
+                                   AND n.status IN ('pending','processing')) GROUP BY d.id""",
+                (kb, self.vectors.fingerprint),
             ).fetchall()
+            if not rows and policy == "hybrid":
+                return {"queued": 0}
+            if not self.vectors.available():
+                raise Problem(409, "offline", "请先启动 Milvus 并检查方舟配置。")
+            conn.execute(
+                """UPDATE bases SET semantic=1,index_policy='hybrid',generation=generation+1
+                   WHERE id=? AND index_policy!='hybrid'""",
+                (kb,),
+            )
             for current, doc, number in rows:
                 job = uid()
                 stamp = now()
@@ -174,7 +197,14 @@ class KnowledgeService:
                 != revision
             ):
                 raise Problem(409, "index_changed", "资料在回答期间发生了变更，请重新提问。")
+            require_agent_access(conn, kb, actor.agent_name)
             ids = [x["chunk_id"] for x in answer["sources"]]
+            live = hydrate(conn, kb, set(ids))
+            for source in answer["sources"]:
+                row = live.get(source["chunk_id"])
+                if not row or any(source.get(k) != v for k, v in row.items()):
+                    raise Problem(409, "stale_source", "引用的资料已变更，请重新提问。")
+            agentic = answer.get("strategy") == "agentic"
             entry = uid()
             conn.execute(
                 """INSERT INTO answers(id,kb_id,actor,query_hash,model,grounded,evidence,
@@ -184,7 +214,7 @@ class KnowledgeService:
                     kb,
                     actor.user_id,
                     sha256(query.encode()).hexdigest(),
-                    "verified-quotes-v1",
+                    "agentic-verified-v1" if agentic else "verified-quotes-v1",
                     int(answer["grounded"]),
                     json.dumps(ids),
                     round(answer["timings_ms"]["total"]),
@@ -198,8 +228,11 @@ class KnowledgeService:
         if len({r["generation"] for r in runs}) != 1:
             raise Problem(409, "index_changed", "评测中索引版本发生了变化，请重试。")
         report = summarize(cases, [r["hits"] for r in runs])
+        for item, run in zip(report["results"], runs, strict=True):
+            item["backend"] = run["backend"]
         report.update(
             settings=options,
+            backends=dict(Counter(r["backend"] for r in runs)),
             generation=runs[0]["generation"],
             warnings=sorted({r["warning"] for r in runs if r["warning"]}),
             mean_ms=round(sum(r["timings_ms"]["total"] for r in runs) / len(runs), 2),

@@ -15,8 +15,8 @@ function check(value, label) {
 const trace = createActivity(document.querySelector("main"));
 const panel = document.querySelector("main > div").shadowRoot;
 const calls = [
-  ["search_frontier", "coding agents"],
-  ["search_frontier", "并行开发"],
+  ["search_web", "coding agents"],
+  ["search_web", "并行开发"],
   ["read_source", "案例一"],
   ["read_source", "案例二"],
 ];
@@ -56,7 +56,7 @@ for (const [i, error] of legacy.entries()) {
 replay.finish();
 const historyList = historyHost.firstChild.shadowRoot.querySelector(".list");
 const group = historyList.querySelector(".skipped");
-check(replay.readCount === 1 && historyList.textContent.includes("未收录"), "已读未采用");
+check(historyHost.firstChild.shadowRoot.querySelector(".headline").textContent.includes("已读 1 篇"), "回放已读取的网页数量");
 check(group && !group.open && group.querySelectorAll("a").length === 2, "失败收起并保留原文");
 check(!/请查其他|不得以|工具执行/.test(group.textContent), "回放隐藏工具指令");
 check(group.textContent.includes("未能读取正文"), "回放解释失败原因");

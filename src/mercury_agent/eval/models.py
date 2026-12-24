@@ -5,15 +5,13 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, field_validator
 
-from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
-
 
 class GoldenCase(BaseModel):
     """一条黄金测试集条目；陷阱题不允许携带期望要点。"""
 
     id: str = Field(min_length=1, max_length=64)
     question: str = Field(min_length=1, max_length=2000)
-    agent_name: str = Field(default=DEFAULT_AGENT_NAME, min_length=1, max_length=63)
+    agent_name: str = Field(default="python-coach", min_length=1, max_length=63)
     expected_points: list[str] = Field(default_factory=list)
     trap: bool = False
     tags: list[str] = Field(default_factory=list)

@@ -1,0 +1,18 @@
+{
+  "generate_mindmap": {
+    "description": "根据输入内容生成思维导图",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "description": "要转换为思维导图的内容描述"
+        }
+      },
+      "required": [
+        "content"
+      ],
+      "description": "根据输入内容生成思维导图"
+    }
+  }
+}

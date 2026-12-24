@@ -1,0 +1,39 @@
+<header id="mercuryHeader">
+  <div class="mercury-bar">
+    <a class="mercury-brand" href="/" aria-label="Mercury 首页">
+      <svg width="31" height="31" viewBox="0 0 40 40" aria-hidden="true">
+        <defs><linearGradient id="mercuryBlue" x1="0" y1="1" x2=".87" y2="0"><stop stop-color="#2153e8"/><stop offset=".6" stop-color="#479bff"/><stop offset="1" stop-color="#76d9ff"/></linearGradient></defs>
+        <rect width="40" height="40" rx="12" fill="url(#mercuryBlue)"/><path d="M9 28V13q0-4 3-1l8 11 8-11q3-3 3 1v15" stroke="#fff" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+      </svg><span>Mercury</span>
+    </a>
+    <nav id="mercuryNav" aria-label="工作区">
+      <a href="/" id="chatLink">对话</a>
+      <a href="/knowledge" id="knowledgeLink">知识库</a>
+      <a href="/connectors" id="connectorsLink">连接器</a>
+      <a href="/memories" id="memoriesLink">记忆与偏好</a>
+      <a href="/admin" id="adminLink">管理后台</a>
+    </nav>
+    <div class="mercury-actions">
+      <!-- MERCURY_WORKSPACE_EXTRAS -->
+      <button id="accountButton" type="button" aria-haspopup="dialog" aria-controls="accountDialog">
+        <span id="accountAvatar" aria-hidden="true">人</span>
+        <span class="mercury-identity"><b id="accountName">当前用户</b><span id="accountHandle"></span></span>
+        <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path d="m3 6 5 5 5-5" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+<dialog id="accountDialog" aria-labelledby="accountTitle">
+  <div class="mercury-dialog-head"><strong id="accountTitle">当前用户</strong><button type="button" id="closeAccount" aria-label="关闭">×</button></div>
+  <div id="accountDisplay"></div>
+  <div id="accountId"></div>
+  <p><a href="/memories" style="color:#235ed2">记忆与偏好 ↗</a></p>
+  <div id="accountPicker">
+    <label for="userSelect">切换本地用户</label>
+    <select id="userSelect"></select>
+    <p>切换后将重新加载该用户的 Agent、会话、知识库和连接器权限。</p>
+    <button type="button" id="addUser">＋ 创建用户</button>
+  </div>
+  <p id="accountHelp" role="status"></p>
+  <button type="button" id="logout" hidden>退出并清除当前页面密钥</button>
+</dialog>

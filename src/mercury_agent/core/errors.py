@@ -22,6 +22,14 @@ class ConfigurationError(ApplicationError):
     status_code = 503
 
 
+class VisionModelNotConfiguredError(ApplicationError):
+    """带图片附件的请求需要视觉模型，但尚未配置。"""
+
+    code = "vision_model_not_configured"
+    message = "The vision model is not configured."
+    status_code = 422
+
+
 class UpstreamModelError(ApplicationError):
     """模型服务调用失败时抛出。"""
 
@@ -86,6 +94,11 @@ class ResourceConflictError(ApplicationError):
     status_code = 409
 
 
+class AgentEditConflict(ResourceConflictError):
+    code = "agent_edit_conflict"
+    message = "配置已变更，请刷新并核对最新配置。"
+
+
 class LocalDataUnavailableError(ApplicationError):
     """本地业务数据存储尚未初始化。"""
 
@@ -113,3 +126,31 @@ class SkillValidationError(ApplicationError):
         super().__init__(code)
         if message is not None:
             self.message = message
+
+
+class UploadValidationError(ApplicationError):
+    """图片类型、大小或存储用户标识不合法。"""
+
+    code = "invalid_upload"
+    message = "The uploaded file is invalid."
+    status_code = 422
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(code)
+        self.message = message
+
+
+class UploadNotFoundError(ApplicationError):
+    """当前存储中不存在指定图片或其元数据。"""
+
+    code = "file_not_found"
+    message = "The requested file does not exist."
+    status_code = 404
+
+
+class UploadAccessDeniedError(ApplicationError):
+    """指定图片存在，但属于另一个用户。"""
+
+    code = "file_access_denied"
+    message = "The requested file belongs to another user."
+    status_code = 403

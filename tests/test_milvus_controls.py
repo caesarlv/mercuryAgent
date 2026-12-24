@@ -9,7 +9,6 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
 from mercury_agent.api.error_handlers import register_error_handlers
 from mercury_agent.api.v1.router import router
 from mercury_agent.application.memory import MemoryService
@@ -36,10 +35,10 @@ def setup_app(monkeypatch):
     monkeypatch.setattr(local_milvus, "stop_local_milvus", Mock(side_effect=stop))
     monkeypatch.setattr(local_milvus, "start_local_milvus", Mock(side_effect=start))
     sdk = Mock()
-    sdk.search.return_value = [{"memory": "blue"}]
+    sdk.search.return_value = [{"memory": "blue", "user_id": "local-user"}]
     memory = MemoryService(sdk, user_id="u", app_id="a", local_milvus=local_milvus.LocalMilvus())
     runtime = Mock(chat=AsyncMock(return_value=AgentResult(answer="hi")))
-    agent = AgentService({DEFAULT_AGENT_NAME: runtime}, memory=memory)
+    agent = AgentService({"python-coach": runtime}, memory=memory)
     app = FastAPI()
     register_error_handlers(app)
     app.include_router(router)
@@ -71,12 +70,22 @@ def test_stop_and_resume_memory_during_chat(setup_app):
         assert client.get(URL).json() == {"status": "stopped"}
         assert client.get("/api/v1/memories").status_code == 503
         assert client.post("/api/v1/memories", json={"text": "test"}).status_code == 503
-        assert client.post("/api/v1/agent/chat", json={"message": "hello"}).json()["answer"] == "hi"
+        assert (
+            client.post(
+                "/api/v1/agent/chat", json={"message": "我喜欢吃苹果", "agent_name": "python-coach"}
+            ).json()["answer"]
+            == "hi"
+        )
         assert runtime.chat.await_args.kwargs["memory_context"] == ""
         assert not sdk.mock_calls
         assert client.post(URL + "/start").json() == {"status": "running"}
         assert client.get(URL).json() == {"status": "running"}
-        assert client.post("/api/v1/agent/chat", json={"message": "hello"}).status_code == 200
+        assert (
+            client.post(
+                "/api/v1/agent/chat", json={"message": "我喜欢吃苹果", "agent_name": "python-coach"}
+            ).status_code
+            == 200
+        )
         assert runtime.chat.await_args.kwargs["memory_context"] == "- blue"
         sdk.search.assert_called_once()
         sdk.add.assert_called_once()

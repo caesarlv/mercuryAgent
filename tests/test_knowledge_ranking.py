@@ -126,3 +126,17 @@ def test_exact_duplicates_ties_and_document_diversity():
     assert result[2]["diversity_penalty"] > 0
     assert result == fuse("备份", list(reversed(lexical)), [], rows)
     assert result[:2] == fuse("备份", lexical, [], rows, top_k=2)
+
+
+def test_native_scores_are_evidence_checked_without_invented_branch_ranks():
+    rows = chunks("重置密码", "备份方式", "共享链接", "发布状态", "打开目录", "导出流程")
+    fused = [(str(i), 1 / (33 + i)) for i in range(5)]
+    dense = [(str(i), score) for i, score in enumerate([0.43, 0.21, 0.22, 0.25, 0.28, 0.99])]
+    hits = fuse("口令遗失", [], dense, rows, native=fused)
+    assert [h["chunk_id"] for h in hits] == ["0"]
+    assert hits[0]["rrf_score"] == 1 / 33 and hits[0]["dense_score"] == 0.43
+    assert hits[0]["dense_rank"] is hits[0]["lexical_rank"] is None
+    flat = [(str(i), 0.43 - i * 0.01) for i in range(5)]
+    assert fuse("口令遗失", [], flat, rows, native=fused) == []
+    assert fuse("ERR-42", [], dense, rows, native=fused) == []
+    assert fuse("口令遗失", [], dense, rows, native=[]) == []

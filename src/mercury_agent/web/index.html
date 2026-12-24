@@ -23,17 +23,9 @@
     :focus-visible{outline:3px solid #0071e352;outline-offset:3px}
     button:disabled{opacity:.45;cursor:default}
     .icon{display:block;flex:none;width:19px;height:19px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
-    .masthead{position:sticky;top:0;z-index:5;background:#fbfbfdcf;backdrop-filter:blur(28px) saturate(170%);border-bottom:1px solid #10162c0f}
-    .topbar{height:70px;max-width:1470px;margin:auto;padding-inline:4%;display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
-    .brand,.account,.health,.switch,.switch a,.work-head,.quiet,.tools,.user-row,.panel-title,.suggestions,.suggestion,.agent-label,.mode-option{display:flex;align-items:center}
-    .brand{gap:10px;font-size:20px;font-weight:670;letter-spacing:-.85px}
-    .brand-mark{filter:drop-shadow(0 2px 3px #0068ff18)}
-    .switch{gap:2px;padding:4px;border-radius:24px;background:#e9e9ed;border:1px solid #00000004}
-    .switch a{justify-content:center;gap:7px;color:#57575f;text-decoration:none;border-radius:21px;font-weight:510;font-size:14px;padding:7px 18px;min-width:100px}
-    .switch svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
-    .switch a[aria-current]{color:var(--ink);font-weight:620;background:#fff;box-shadow:0 1px 4px #0000001c,0 0 0 .5px #00000005}
-    .switch a:hover{color:var(--accent)}
-    .account{justify-self:end;gap:21px}
+
+    .health,.work-head,.quiet,.tools,.panel-title,.suggestions,.suggestion,.agent-label,.mode-option{display:flex;align-items:center}
+
     .health{gap:8px;color:var(--muted);font-size:12px}
     .health-dot{width:7px;height:7px;border-radius:50%;background:#ff9500}
     .ready .health-dot{background:#34c759}
@@ -55,7 +47,7 @@
     .round{border-radius:50%;width:35px;height:35px;display:grid;place-items:center;background:#00000009}
     .round:hover,.quiet:hover,.suggestion:hover{background:#0000000e}
     .shell{background:#fff}
-    .work{height:calc(100dvh - 71px);display:flex;flex-direction:column;min-width:0;overflow:hidden}
+    .work{height:calc(100dvh - var(--mercury-header-height));display:flex;flex-direction:column;min-width:0;overflow:hidden}
     .work:has(.welcome){background:radial-gradient(ellipse 560px 300px at 50% 35%,#edf5ff99,transparent),linear-gradient(180deg,#fbfbfd 0%,white 85%);overflow:auto}
     .work-head{padding:17px 4%;justify-content:space-between;flex:none;max-width:1470px;width:100%;margin:0 auto}
     .quiet{gap:7px;padding:8px 13px;border-radius:20px;font-size:14px;font-weight:520;color:#414148}
@@ -82,14 +74,30 @@
     .agent-label:has(:disabled){opacity:.6}
     .tools .agent-label{min-width:0}
     .kb-picker{max-width:42%}
-    #kbName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #kbName,#agentName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     .composer.linked .kb-picker{color:var(--accent-dark);background:var(--accent-soft)}
     .composer.linked .kb-picker .icon{color:inherit}
-    .kb-scope{font-size:13px;white-space:nowrap;color:var(--accent-dark);font-weight:550}
+    .kb-strategy{display:flex;flex:none;gap:2px;border:0;margin:0;padding:3px;border-radius:20px;background:#f3f4f6;font-size:13px;color:var(--muted)}
+    .kb-strategy label{position:relative;white-space:nowrap;border-radius:16px;cursor:pointer;padding:4px 10px}
+    .kb-strategy input{position:absolute;inset:0;opacity:0;width:100%;height:100%;margin:0;cursor:inherit}
+    .kb-strategy label:has(:checked){background:white;box-shadow:0 1px 4px #0001;color:var(--accent-dark);font-weight:600}
+    .kb-strategy label:focus-within{outline:3px solid #0071e34d}
+    .kb-strategy:disabled{opacity:.65}
+    .kb-strategy:disabled label{cursor:default}
+    .kb-conditions{display:flex;align-items:center;gap:10px;margin:8px 4px 0;font-size:13px}
+    .kb-conditions button{flex:none;color:var(--accent-dark)}
+    #kbScopeOpen{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:16px;background:#f3f4f6;color:#50515a}
+    #kbScopeOpen .icon{height:15px;width:15px}
+    #kbScopeOpen:hover,.kb-conditions.active #kbScopeOpen{background:var(--accent-soft);color:var(--accent-dark)}
+    #kbScopeSummary{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;color:var(--muted)}
+    .kb-conditions.active #kbScopeSummary{color:var(--ink)}
+    #kbScopeClear:hover{text-decoration:underline}
     .kb-note{margin:10px 4px 0;padding-top:9px;border-top:1px solid #0000000e;font-size:12px;color:var(--muted)}
-    .kb-note a,.kb-sources a{color:var(--accent-dark);text-decoration:none}
-    .kb-note a:hover,.kb-sources a:hover{text-decoration:underline}
+    .kb-note a,.kb-note button,.kb-sources a{color:var(--accent-dark);text-decoration:none;white-space:nowrap}
+    .kb-note a:hover,.kb-note button:hover,.kb-sources a:hover{text-decoration:underline}
+    .kb-note button{margin-left:6px}
     .kb-warning{margin-top:12px;padding:8px 12px;background:#fff8e9;color:#835217;border-radius:10px;font-size:13px;overflow-wrap:anywhere}
+    .kb-filter{margin:10px 0 0;font-size:12px;color:var(--muted);overflow-wrap:anywhere;line-height:1.75}
     .kb-sources{margin-top:14px;border:1px solid #e8eaf0;border-radius:14px;background:#fafbfd;padding:0 13px;font-size:13px}
     .kb-sources details+details{border-top:1px solid #e8eaf0}
     .kb-sources summary{display:flex;align-items:center;gap:8px;padding:10px 0;cursor:pointer;list-style:none}
@@ -100,7 +108,12 @@
     .kb-sources small{color:var(--muted);font-size:12px}
     .kb-sources summary:hover,.kb-sources b{color:var(--accent-dark)}
     .kb-sources article{padding:0 0 12px 1.7em;overflow-wrap:anywhere}
+    .kb-sources blockquote{margin:6px 0 10px;padding:6px 10px;border-left:2px solid #8fc0fa;background:#eff6ff;white-space:pre-wrap;line-height:1.7}
     .kb-sources p{line-height:1.7;margin:6px 0 8px;white-space:pre-wrap;max-height:38vh;overflow:auto}
+    .kb-trace{margin:0 0 12px;list-style:none;padding:0}
+    .kb-trace li{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 10px;padding:6px 0;overflow-wrap:anywhere}
+    .kb-trace li>small:last-child{white-space:nowrap;font-variant-numeric:tabular-nums}
+    .kb-trace span small{display:block}
     .kb-ref{display:inline-block;font-size:.8em;line-height:1.45;padding:0 5px;border-radius:5px;margin:0 2px;color:var(--accent-dark);background:var(--accent-soft)}
     .kb-ref:hover{color:white;background:var(--accent)}
     .tools .quiet{color:var(--muted);font-size:13px;padding:7px 10px}
@@ -124,8 +137,20 @@
     .panel-title .round{height:29px;width:29px;font-size:20px;color:var(--muted)}
     .panel p,.session{color:var(--muted);font-size:13px;line-height:1.7;overflow-wrap:anywhere}
     .panel select{min-width:0;background:white;border:1px solid var(--line);border-radius:12px;padding:11px 13px;flex:1;font-size:14px}
-    .user-row{gap:12px}
-    .user-add,.view-agent-config{color:var(--accent);font-weight:510;font-size:14px}
+    #kbScopeDialog{width:min(480px,94vw)}
+    #kbScopeDialog .panel-title{margin-bottom:4px}
+    #kbScopeDialog p{margin:5px 0 12px}
+    #kbScopeDialog strong{color:var(--accent-dark);font-weight:550}
+    .condition-list{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);padding:5px 6px;max-height:48dvh;overflow:auto;overscroll-behavior:contain;margin:0 -6px}
+    .condition-list label{display:grid;grid-template-columns:minmax(0,1fr);font-size:14px;gap:4px;overflow-wrap:anywhere}
+    #kbScopeFields{display:contents}
+    .condition-list small{color:var(--muted);font-size:12px}
+    .condition-list select,.condition-list input{width:100%;min-width:0;background:white;border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:14px;text-overflow:ellipsis}
+    .condition-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;border-top:1px solid var(--line);padding-top:14px;margin-top:12px;font-size:14px}
+    .condition-actions button{color:var(--accent-dark);padding:7px 3px}
+    .condition-actions button[type=submit]{color:white;background:var(--accent);border-radius:19px;padding:8px 18px}
+
+    .view-agent-config{color:var(--accent);font-weight:510;font-size:14px}
     .conversation-list{max-height:60dvh;overflow:auto}
     .conversation-item{display:flex;align-items:center;border-bottom:1px solid #0000000b;gap:5px}
     .conversation-open{flex:1;min-width:0;white-space:nowrap;text-align:left;text-overflow:ellipsis;overflow:hidden;border-radius:10px;padding:12px 8px;font-size:14px}
@@ -199,7 +224,14 @@
     .approval-card { margin-top: 12px; padding: 13px; border: 1px solid #f0d39b; border-radius: 11px; background: #fffaf0; color: #594521; }
     .approval-title { font-size: 12px; font-weight: 750; }
     .approval-detail { margin: 7px 0 10px; color: #75613e; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
-    .approval-actions { display: flex; gap: 8px; }
+    .approval-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .feishu-consent {background:#f4f8ff;color:#213556;border-color:#ccddf5;font-size:13px;line-height:1.6;overflow-wrap:anywhere}
+    .feishu-consent .approval-title {font-size:15px}
+    .feishu-consent .approval-detail {color:#435979}
+    .feishu-consent a {color:#1759b5}
+    .feishu-consent .approve {background:#1c66d8;border-color:#1c66d8}
+    .feishu-consent .approval-actions {margin-top:10px}
+    .feishu-consent .scan-note {margin-top:8px}
     .approval-actions button { padding: 7px 10px; border-radius: 8px; border: 1px solid #e8d9bb; background: white; color: #594521; font-size: 12px; font-weight: 700; }
     .approval-actions .approve { border-color: #16976d; background: #16976d; color: white; }
     .approval-actions button:disabled { opacity: .5; cursor: wait; }
@@ -207,20 +239,10 @@
     .toast.show { transform: translate(-50%, 0); opacity: 1; }
 
     .toast{z-index:12}
-    @media(max-width:936px){
-      .switch a{min-width:85px;padding-inline:12px}
-      .account:has(.milvus-menu:not([hidden])) .health{display:none}
-    }
     @media(max-width:700px){
-      .topbar{height:61px;padding:0 16px}
-      .brand{font-size:0;gap:0}
-      .brand-mark{width:29px}
-      .account{gap:9px}
-      .account .round{width:31px;height:31px}
-      #healthText,.switch svg,.composer-hint span+span{display:none}
-      .switch{padding:3px}
-      .switch a{min-width:0;padding:6px 10px;font-size:13px;white-space:nowrap}
-      .work{height:calc(100dvh - 62px)}
+
+      .composer-hint span+span{display:none}
+
       .work-head{padding:10px}
       .welcome p{font-size:14px}
       .messages:has(.welcome){margin-bottom:24px}
@@ -231,7 +253,10 @@
       .suggestion .icon{height:15px;width:15px}
       .tools{gap:4px}
       .agent-label{max-width:47%}
-      #agentName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .composer.linked .tools{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:8px}
+      .composer.linked .tools .agent-label{max-width:100%;justify-self:start}
+      .composer.linked .kb-strategy{justify-self:start}
+      .composer.linked .send,.composer.linked .stop{grid-column:2;grid-row:2}
       .tools .quiet{font-size:12px;padding:6px;gap:5px}
       .composer-wrap{padding-bottom:max(12px,env(safe-area-inset-bottom))}
       .composer{padding:12px}
@@ -240,43 +265,33 @@
       .definition-grid{grid-template-columns:1fr}
     }
     @media(max-width:530px){
-      .topbar{grid-template-columns:auto 1fr auto;gap:6px;padding-inline:10px}
-      .switch{justify-self:center}
+
       .tools .agent-label{padding:7px 9px;gap:5px;font-size:12px}
       .tools .quiet #modeTitle{display:none}
       .tools .quiet .icon{width:19px}
       .tools .kb-picker{max-width:40%}
-      .kb-scope{font-size:12px}
+      .kb-strategy{font-size:12px}
+      .kb-strategy label{padding:5px 7px}
+      .kb-sources article{padding-left:0}
     }
     @media(max-width:370px){
-      .brand-mark{width:23px}
-      .account{gap:5px}
+
       .milvus-menu{padding-inline:6px}
-      .switch a{padding-inline:7px;font-size:12px}
+
       .tools .kb-picker .icon:first-child{display:none}
     }
     @media(max-height:640px){.art{width:90px}.welcome p{display:none}.work:has(.welcome) .composer-wrap{padding-bottom:18px}}
   </style>
 </head>
 <body>
-  <header class="masthead">
-    <div class="topbar">
-      <div class="brand"><svg class="brand-mark" width="33" height="33" viewBox="0 0 40 40"><defs><linearGradient id="ice" x1="0" y1="1" x2=".87" y2="0"><stop stop-color="#2153e8"/><stop offset=".6" stop-color="#479bff"/><stop offset="1" stop-color="#76d9ff"/></linearGradient></defs><rect width="40" height="40" fill="url(#ice)" rx="12"/><path d="M9 28V13q0-4 3-1l8 11 8-11q3-3 3 1v15" stroke="white" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>Mercury</div>
-      <nav class="switch" aria-label="工作区">
-        <a href="/" id="chatLink"><svg viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 012 2v10a2 2 0 01-2 2H9l-5 3V6a2 2 0 012-2Z"/><path d="M8 9h9M8 13h5"/></svg>对话</a>
-        <a href="/frontier" id="readerLink"><svg viewBox="0 0 24 24"><path d="M3 5q4-2 9 1 5-3 9-1v14q-4-2-9 1-5-3-9-1ZM12 6v14"/></svg>前沿手记</a>
-        <a href="/knowledge" id="knowledgeLink"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="5" height="16" rx="1.2"/><path d="M3 8h5M11 4v16M14 5l4-1 4 15-4 1zM17 16l4-1"/></svg>知识库</a>
-      </nav>
-      <div class="account"><div class="health" id="health"><span class="health-dot"></span><span id="healthText">连接服务中</span></div>
+  <!-- MERCURY_HEADER -->
+<div class="health" id="health"><span class="health-dot"></span><span id="healthText">连接服务中</span></div>
         <button class="milvus-menu" id="milvusMenu" data-open="milvusDialog" aria-haspopup="dialog" hidden>
           <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14a8 3 0 0 0 16 0V5M4 12a8 3 0 0 0 16 0"/></svg>
           Milvus<svg width="11" height="7" viewBox="0 0 12 8" aria-hidden="true"><path d="m1 1 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
         </button>
-        <button class="round" aria-label="本地用户" data-open="accountDialog"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-1a8 6 0 0 1 16 0v1"/></svg></button></div>
-    </div>
-  </header>
-  <div id="frontierHost" hidden></div>
-  <div class="shell" id="chatHost">
+<!-- /MERCURY_HEADER -->
+  <div class="shell">
     <main class="layout">
       <section class="work">
         <div class="work-head">
@@ -311,27 +326,42 @@
   <circle cx="159" cy="32" r="7.5" fill="url(#sky)"/><circle cx="39" cy="140" r="4.5" fill="url(#sky)"/>
 </svg>
             <h1>今天想探索什么？</h1>
-            <p>从一个问题开始，或把前沿手记里的方法带来试试。</p>
+            <p>从一个问题开始，或选择适合你的 Agent。</p>
           </div>
         </div>
         <div class="composer-wrap">
           <form class="composer" id="composer">
             <textarea id="messageInput" rows="1" placeholder="给 Mercury 发消息" aria-label="消息内容"></textarea>
             <div class="tools">
-              <label class="agent-label"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z"/></svg><span id="agentName">学习助手</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>          <select class="agent-select" id="agentSelect" aria-label="选择 Agent"><option>加载中…</option></select>
-</label>
+              <label class="agent-label"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2l2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6Z"/></svg><span id="agentName">选择 Agent</span><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>
+                <select class="agent-select" id="agentSelect" aria-label="选择 Agent" disabled><option>加载中…</option></select>
+              </label>
               <button class="quiet" data-open="modeDialog" type="button" aria-label="对话设置"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4M11 7a2 2 0 1 1-4 0 2 2 0 0 1 4 0Zm6 10a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg><span id="modeTitle">流式对话</span></button>
-              <label class="agent-label kb-picker">
+              <label class="agent-label kb-picker" id="kbPicker" hidden>
                 <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="5" height="16" rx="1.2"/><path d="M3 8h5M11 4v16M14 5l4-1 4 15-4 1zM17 16l4-1"/></svg>
                 <span id="kbName">知识库</span>
                 <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
-                <select id="kbSelect" aria-label="关联知识库" disabled><option value="">不关联知识库</option></select>
+                <select id="kbSelect" aria-label="选择知识库" disabled><option value="">选择知识库</option></select>
               </label>
-              <span id="kbScope" class="kb-scope" hidden>仅根据资料回答</span>
+              <fieldset class="kb-strategy" id="kbStrategy" aria-label="知识库回答方式" hidden>
+                <label title="结合多条资料回答，必要时补查或追问"><input type="radio" name="strategy" value="agentic" checked>智能问答</label>
+                <label title="仅列出可核对的原文"><input type="radio" name="strategy" value="direct">原文摘录</label>
+              </fieldset>
               <button class="stop" id="stopButton" type="button" aria-label="停止"><svg width="14" height="14"><rect fill="white" width="14" height="14" rx="3"/></svg></button>
               <button class="send" id="sendButton" type="submit" aria-label="发送消息"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M12 20V4M5 11l7-7 7 7"/></svg></button>
             </div>
-            <div class="kb-note" id="kbNote" hidden><span id="kbPrivacy"></span> <a id="kbManage" href="/knowledge">查看资料 ↗</a></div>
+            <div class="kb-conditions" id="kbScopeBar" hidden>
+              <button type="button" id="kbScopeOpen" aria-haspopup="dialog" aria-describedby="kbScopeSummary">
+                <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></svg>业务条件
+              </button>
+              <span id="kbScopeSummary" role="status"></span>
+              <button type="button" id="kbScopeClear" aria-label="清空业务条件" hidden>清空</button>
+            </div>
+            <div class="kb-note" id="kbNote" hidden>
+              <span id="kbPrivacy"></span>
+              <a id="kbManage" href="/knowledge" target="_blank" rel="noopener noreferrer">管理知识库 ↗</a>
+              <button type="button" id="kbDefinition" hidden>查看 Agent 声明</button>
+            </div>
           </form>
           <div class="suggestions">
             <button class="suggestion"><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5H5v14h4M15 5h4v14h-4M13 8l-2 8"/></svg><span>理解一段代码</span></button>
@@ -344,17 +374,30 @@
     </main>
   </div>
 <dialog class="panel" id="historyDialog" aria-label="历史对话"><div class="panel-title">历史对话<button class="round close" aria-label="关闭">×</button></div>        <div class="conversation-list" id="conversationList" aria-label="历史会话"><div class="empty-conversations">正在读取会话…</div></div>
-</dialog><dialog class="panel" id="accountDialog" aria-label="本地用户"><div class="panel-title">本地用户<button class="round close" aria-label="关闭">×</button></div>        <div class="user-row">
-          <select class="user-select" id="userSelect" aria-label="当前用户"><option value="local-user">本地学习用户</option></select>
-          <button class="user-add" id="addUser" type="button" title="创建本地用户">＋用户</button>
-        </div>
-<p>切换用户会同时切换对话历史、查新记录和收藏。</p></dialog><dialog class="panel" id="modeDialog" aria-label="对话设置"><div class="panel-title">对话设置<button class="round close" aria-label="关闭">×</button></div>        <div class="mode-list" role="radiogroup" aria-label="调用模式">
+</dialog><dialog class="panel" id="modeDialog" aria-label="对话设置"><div class="panel-title">对话设置<button class="round close" aria-label="关闭">×</button></div>        <div class="mode-list" role="radiogroup" aria-label="调用模式">
           <label class="mode-option active"><input type="radio" name="mode" value="stream" checked><span><span class="mode-title">Agent 流式</span><span class="mode-desc">实时事件，可停止和审批</span></span></label>
           <label class="mode-option"><input type="radio" name="mode" value="agent"><span><span class="mode-title">Agent 普通</span><span class="mode-desc">等待完整回答</span></span></label>
           <label class="mode-option"><input type="radio" name="mode" value="llm"><span><span class="mode-title">LangChain 单轮</span><span class="mode-desc">每条消息独立调用</span></span></label>
         </div>
-          <div class="config-actions"><button class="view-agent-config" id="viewAgentConfig" type="button" disabled>查看 Agent 声明 ↗</button></div>
+          <div class="config-actions"><a class="view-agent-config" href="/agents/new">创建 Agent</a> <button class="view-agent-config" id="viewAgentConfig" type="button" disabled>查看 Agent 声明 ↗</button></div>
 <p id="modeCaption">边生成边接收消息和工具事件</p><div class="session" id="sessionLabel">新会话</div></dialog>
+  <dialog class="panel" id="kbScopeDialog" aria-labelledby="kbScopeTitle">
+    <div class="panel-title"><span id="kbScopeTitle">业务条件</span><button class="round close" aria-label="关闭">×</button></div>
+    <p><strong id="kbScopeBase"></strong> · 仅用于当前对话的资料检索，不改变访问权限。每项可留空，切换或新建对话后需重新选择。</p>
+    <form id="kbScopeForm" autocomplete="off">
+      <div class="condition-list">
+        <div id="kbScopeFields"></div>
+        <label>适用日期
+          <small>按这一天生效的资料检索。</small>
+          <input id="kbScopeDate" type="date" min="0001-01-01" max="9999-12-31">
+        </label>
+      </div>
+      <div class="condition-actions">
+        <button type="reset">全部留空</button>
+        <button type="submit" id="kbScopeApply">应用条件</button>
+      </div>
+    </form>
+  </dialog>
   <dialog class="panel" id="milvusDialog" aria-labelledby="milvusTitle">
     <div class="panel-title"><span id="milvusTitle">本机 Milvus</span><button class="round close" aria-label="关闭">×</button></div>
     <div class="milvus-row" id="milvusRow" role="status"><span class="health-dot"></span><span id="milvusState"></span></div>
@@ -368,7 +411,7 @@
   <dialog class="agent-dialog" id="agentDefinitionDialog" aria-labelledby="agentDefinitionTitle">
     <div class="agent-dialog-inner">
       <header class="agent-dialog-head">
-        <div><h2 class="agent-dialog-title" id="agentDefinitionTitle">Agent 声明</h2><div class="agent-dialog-subtitle">只读查看 · 来源：agent_definitions/*.toml · 修改后重启服务生效</div></div>
+        <div><h2 class="agent-dialog-title" id="agentDefinitionTitle">Agent 声明</h2><div class="agent-dialog-subtitle">已发布配置 · 可在管理后台查看</div></div>
         <button class="agent-dialog-close" id="closeAgentDefinition" type="button" aria-label="关闭">×</button>
       </header>
       <div class="agent-dialog-body" id="agentDefinitionBody"></div>
@@ -378,29 +421,57 @@
 
   <script>
     /* MERCURY_ACTIVITY */
+    /* MERCURY_FEISHU_AUTH */
     const $ = (selector) => document.querySelector(selector);
     const messagesEl = $("#messages");
     const inputEl = $("#messageInput");
     const agentSelect = $("#agentSelect");
     const kbSelect = $("#kbSelect");
+    const kbStrategy = $("#kbStrategy");
+    const strategyLabels = {agentic:"智能问答", direct:"原文摘录"};
     const sendButton = $("#sendButton");
     const stopButton = $("#stopButton");
     const modeTitles = { stream: ["流式对话", "边生成边接收消息和工具事件"], agent: ["普通对话", "沿用当前对话的上下文"], llm: ["单轮对话", "每次请求独立，不会读取之前的消息"] };
-    const state = { mode: "stream", agent: "learning-agent", agentDefinitions: {}, userId: "local-user", threadId: null, runId: null, busy: false, pendingApproval: null, isComposing: false, kbId: "" };
-    const agentLabels = {"learning-agent":"学习助手","writing-coach":"写作教练","python-coach":"Python 教练","web-search-agent":"前沿查新"};
+    const knowledgeAgent = "knowledge-agent";
+    const state = {
+      mode:"stream", agent:"", agents:[], defaultAgent:"", agentDefinitions:{},
+      userId:workspaceAccount.id, threadId:null, runId:null, busy:false, pendingApproval:null,
+      isComposing:false, kbId:"", strategy:"agentic", readOnly:false
+    };
+    // 不同账号的上次会话与 Agent 独立保存，避免账号切换后恢复其他人的选择。
+    const chatKey = key => "mercury." + state.userId + "." + key;
+    const agentLabels = {[knowledgeAgent]:"知识库问答 Agent","writing-coach":"写作教练","python-coach":"Python 教练","web-search-agent":"联网搜索"};
+    const inKnowledge = () => state.agent === knowledgeAgent && !state.readOnly;
     const suggestions = [
       ["理解一段代码","请用一个输入输出示例解释下面这段代码，标出关键分支和可能的边界情况。\n"],
       ["评审技术方案","请审阅以下技术方案，按风险排序，列出遗漏的场景、依据和最小修改建议。\n"],
       ["制定学习计划","请为我制定一周的学习计划，每天包含一个例子和一个能自测的练习。我的学习目标是"]
     ];
     function syncAgent(){
-      $("#agentName").textContent = state.mode==="llm"?"基础模型":agentLabels[state.agent]||state.agent;
-      const research=state.agent==="web-search-agent"&&state.mode!=="llm";
-      const topics=state.kbId ? [
+      agentSelect.value = state.readOnly ? "" : state.agent;
+      const definition = state.agentDefinitions[state.agent];
+      $("#viewAgentConfig").disabled = !definition;
+      const editable=definition&&(definition.owner_id?definition.owner_id===state.userId:state.canManageShared);
+      const configure=editable&&!state.readOnly&&state.mode!=="llm"&&!inKnowledge()&&state.agent!=="web-search-agent";
+      $("#knowledgeLink").href=configure?"/agents/edit?"+new URLSearchParams({name:state.agent,from:"knowledge"})+"#knowledgeAccess":"/knowledge";
+      $("#knowledgeLink").title=configure?"配置 "+(definition.display_name||definition.name)+" 的知识库":"按 Agent 配置知识库";
+      $("#kbDefinition").hidden = !inKnowledge() || !definition;
+      $("#agentName").textContent = state.readOnly ? "选择 Agent" :
+        state.mode==="llm" && !inKnowledge() ? "基础模型" : state.agentDefinitions[state.agent]?.display_name || agentLabels[state.agent] || state.agent || "选择 Agent";
+      const research = state.agent === "web-search-agent" && state.mode !== "llm" && !state.readOnly;
+      if ($("#welcome") && state.agent === "web-search-agent") {
+        $("#welcome h1").textContent = research ? "想查点什么？" : welcomeTemplate.querySelector("h1").textContent;
+        $("#welcome p").textContent = research ? "搜索公开网页，查看答案和信息来源。" : welcomeTemplate.querySelector("p").textContent;
+      }
+      const topics=inKnowledge() ? [
         ["理解核心原理","请根据资料解释这个概念的定义和工作原理，并标出出处。\n"],
         ["查实现细节","请从资料中找出关键步骤、配置参数和注意事项。\n"],
         ["比较方案","请结合原文比较以下方案的适用条件和限制。\n"]
-      ] : research?[["最近的新模型","最近 7 天有哪些新模型？"],["实用工具","找一个适合 Python 开发的 Agent 工具。"],["效率方法","查找长任务交接的提效方法，给出实例。"]]:suggestions;
+      ] : research ? [
+        ["查出行路线","从北京南站到首都机场有哪些公共交通路线？请列出换乘和信息来源。"],
+        ["核对公开信息","帮我核对下面的信息，并附上原始出处。\n"],
+        ["查项目文档","请找出 DeepAgents 官方文档中关于工具调用的示例，附上链接。"]
+      ] : suggestions;
       document.querySelectorAll(".suggestion").forEach((b,i)=>{
         b.querySelector("span").textContent=topics[i][0];
         b.onclick=()=>{inputEl.value=topics[i][1];inputEl.dispatchEvent(new Event("input"));inputEl.focus()};
@@ -415,54 +486,6 @@
     }
     const welcomeTemplate = $("#welcome").cloneNode(true);
 
-    const chatHost = $("#chatHost");
-    const readerHost = $("#frontierHost");
-    const scrollPositions = {chat:0, reader:0};
-    let workspace;
-    function showWorkspace() {
-      const reader = location.pathname === "/frontier";
-      if (workspace) scrollPositions[workspace] = window.scrollY;
-      workspace = reader ? "reader" : "chat";
-      chatHost.hidden = reader;
-      readerHost.hidden = !reader;
-      for (const link of document.querySelectorAll(".switch a")) {
-        if (link.id === workspace + "Link") link.setAttribute("aria-current","page");
-        else link.removeAttribute("aria-current");
-      }
-      document.title = reader ? "Agent 前沿手记 · Mercury" : "对话 · Mercury";
-      window.scrollTo(0, scrollPositions[workspace]);
-      if (readerHost.shadowRoot && reader) readerHost.dispatchEvent(new Event("mercury-refresh"));
-      if (readerHost.shadowRoot && !reader && !state.busy && !state.pendingApproval && state.userId) {
-        loadConversations().catch(() => {});
-      }
-    }
-    function navigate(path) {
-      if (location.pathname !== path) history.pushState(null, "", path);
-      showWorkspace();
-    }
-    for (const link of [$("#chatLink"), $("#readerLink")]) {
-      link.onclick = event => {
-        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        navigate(link.pathname);
-      };
-    }
-    window.addEventListener("popstate", showWorkspace);
-    readerHost.addEventListener("mercury-draft", event => {
-      if (state.busy || state.pendingApproval) {
-        toast("请先完成当前对话或审批，再带入提示词。");
-        return;
-      }
-      const draft = inputEl.value;
-      navigate("/");
-      inputEl.value = (draft.trim() ? draft + "\n\n" : "") + event.detail;
-      inputEl.dispatchEvent(new Event("input"));
-      inputEl.focus();
-      toast(draft.trim() ? "已追加到现有草稿，尚未发送" : "已填入当前对话，确认后发送");
-    });
-    function syncReaderUser() {
-      readerHost.dispatchEvent(new CustomEvent("mercury-user", {detail:state.userId}));
-    }
     function toast(message) {
       const box = $("#toast");
       box.textContent = message;
@@ -473,13 +496,14 @@
     function renderAgentDefinition() {
       const definition = state.agentDefinitions[state.agent];
       if (!definition) return;
-      $("#agentDefinitionTitle").textContent = `${definition.name} · v${definition.version}`;
+      $("#agentDefinitionTitle").textContent = `${definition.display_name || definition.name} · v${definition.version}`;
       const body = $("#agentDefinitionBody");
       body.replaceChildren();
 
       const grid = document.createElement("div");
       grid.className = "definition-grid";
       for (const [label, value] of [
+        ["归属", definition.owner_id ? "个人 · " + workspaceAccount.label(definition.owner_id) : "共享 · 系统级"],
         ["Runtime", definition.runtime_type],
         ["模型", definition.model],
         ["版本", definition.version],
@@ -507,6 +531,11 @@
       promptSection.append(promptTitle, prompt);
       body.append(promptSection);
 
+      const child = definition.knowledge_delegate;
+      appendDefinitionList(body, "个人记忆", [({off:"关闭",read:"仅读取",write:"仅写入",read_write:"读取与写入"})[definition.memory_mode] || "未配置"]);
+      if (definition.private_knowledge) appendDefinitionList(body, "专属知识库", ["已启用 · 随当前 Agent 自动检索"]);
+      if (definition.private_agents?.length) appendDefinitionList(body, "私有子 Agent", definition.private_agents.map(c=>c.name+" · "+c.description));
+      if (child) appendDefinitionList(body, "共享知识库问答", [child.name, child.description, "知识库 " + child.kb_id]);
       appendDefinitionList(body, "授权工具", definition.tool_names);
       appendDefinitionList(body, "已选 Skills", definition.skill_names);
       appendDefinitionList(body, "调用前需审批", definition.approval_required_tools);
@@ -550,8 +579,8 @@
         return;
       }
       const states = {
-        running: ["运行中", "停止后，长期记忆会暂停读写，DBX 会断开连接。你仍可继续聊天，已有记忆会保留。知识库问答会改用关键词检索。", "停止 Milvus", "stop"],
-        stopped: ["已停止", "长期记忆已暂停，数据已保留。知识库仍可用关键词检索。你可以在这里启动 Milvus，也可以等下次启动 mercuryAgent 时自动恢复。", "启动 Milvus", "start"],
+        running: ["运行中", "停止后，记忆的语义查找和索引同步会暂停，DBX 会断开连接。你仍可继续聊天、使用本地记忆和天气偏好。知识库问答会改用关键词检索。", "停止 Milvus", "stop"],
+        stopped: ["已停止", "记忆的语义查找和索引同步已暂停，本地记忆和天气偏好仍可用。知识库仍可用关键词检索。你可以在这里启动 Milvus，也可以等下次启动 mercuryAgent 时自动恢复。", "启动 Milvus", "start"],
         stopping: ["正在停止…", "正在安全关闭数据库并释放空闲资源。", "正在停止…"],
         starting: ["正在启动…", "正在连接本机数据库，首次启动可能需要半分钟。", "正在启动…"],
         unknown: ["暂时无法获取状态", "请确认 mercuryAgent 正在运行。", "重新检查", "refresh"]
@@ -630,45 +659,204 @@
       }
     }
 
-    // 知识库问答单独路由，不复用 Agent 的线程与审批状态。
+    // 共享问答选择共享库，专属库始终由服务端按调用 Agent 解析。
     let bases = new Map();
+    let ownedBases = new Map();
     let baseRequest = 0;
     let conversationRequest = 0;
     let loadingBases = true;
+    let basesFailed = false;
+    let hasManagedBases = false;
+    let knowledgeController = null;
     let starting = true;
-    const requestedBase = new URLSearchParams(location.search).get("kb");
+    const entryParams = new URLSearchParams(location.search);
+    const requestedBase = entryParams.get("kb");
+    const requestedAgent = entryParams.get("agent");
     function knowledgeUnavailable() {
-      return Boolean(state.kbId && !bases.has(state.kbId));
-    }
-    function syncKnowledge() {
-      const linked = Boolean(state.kbId);
       const base = bases.get(state.kbId);
-      const missing = knowledgeUnavailable();
-      const label = base?.name || (missing ? (loadingBases ? "读取资料中" : "知识库不可用") : "知识库");
+      return inKnowledge() && (loadingBases || basesFailed || !base || base.chunk_count === 0);
+    }
+    // 检索条件只属于当前打开的对话，不从历史答案恢复。首轮返回 thread_id 时仍是同一对话。
+    const scopeDialog = $("#kbScopeDialog");
+    let scopeSession = null;
+    let scopeRequest = 0;
+    function currentScope() {
+      return inKnowledge() && scopeSession && scopeSession.userId === state.userId && scopeSession.kbId === state.kbId
+        ? scopeSession : null;
+    }
+    function renderScopeBar() {
+      const session = currentScope();
+      const selected = session?.selected;
+      const items = Object.entries(selected?.dimensions || {}).map(([key,value]) => key + " " + value);
+      if (selected?.as_of) items.push("适用日期 " + selected.as_of);
+      const blocked = state.busy || Boolean(state.pendingApproval) || knowledgeUnavailable();
+      $("#kbScopeBar").hidden = !session?.fields.length;
+      $("#kbScopeBar").classList.toggle("active",items.length > 0);
+      $("#kbScopeOpen").disabled = $("#kbScopeApply").disabled = blocked || !session?.fields.length;
+      $("#kbScopeClear").disabled = state.busy;
+      $("#kbScopeClear").hidden = !items.length;
+      const label = items.join(" · ") || "可选，仅用于本次对话检索";
+      $("#kbScopeSummary").textContent = $("#kbScopeSummary").title = label;
+    }
+    function resetScopeSession() {
+      ++scopeRequest;
+      scopeSession = null;
+      scopeDialog.close();
+      $("#kbScopeFields").replaceChildren();
+      $("#kbScopeBase").textContent = $("#kbScopeDate").value = "";
+      renderScopeBar();
+    }
+    async function syncScopeSchema() {
+      if (scopeSession && !currentScope()) resetScopeSession();
+      const request = ++scopeRequest;
+      if (!inKnowledge() || !state.kbId || loadingBases || basesFailed) { renderScopeBar(); return; }
+      if (knowledgeUnavailable()) { resetScopeSession(); return; }
+      const {kbId,userId} = state;
+      const query = new URLSearchParams({user_id:userId});
+      try {
+        const response = await fetch("/api/v1/knowledge/bases/" + encodeURIComponent(kbId) + "/metadata-schema?" + query, {cache:"no-store"});
+        if (!response.ok) throw new Error();
+        const schema = await response.json();
+        if (request !== scopeRequest) return;
+        const session = currentScope();
+        let selected = session?.selected;
+        if (session && schema.revision !== session.revision) {
+          const hadDraft = scopeDialog.open;
+          scopeDialog.close();
+          if (selected && (!schema.fields.length || Object.entries(selected.dimensions).some(
+            ([key,value]) => !schema.fields.some(f => f.name === key && f.values.includes(value))
+          ))) {
+            selected = undefined;
+            toast("字段定义已更新，原业务条件已失效，请重新选择。");
+          } else if (hadDraft) toast("字段定义已更新，请重新核对业务条件。");
+        }
+        scopeSession = {kbId,userId,fields:schema.fields,revision:schema.revision,selected};
+        renderScopeBar();
+      } catch (_) {
+        if (request !== scopeRequest) return;
+        renderScopeBar();
+        toast("业务条件暂时无法更新，请刷新后重试。");
+      }
+    }
+    $("#kbScopeOpen").onclick = () => {
+      const session = currentScope();
+      if (!session || $("#kbScopeOpen").disabled) return;
+      $("#kbScopeBase").textContent = bases.get(state.kbId).name;
+      $("#kbScopeFields").replaceChildren(...session.fields.map(field => {
+        const label = kbText("label",field.name);
+        if (field.description) label.append(kbText("small",field.description));
+        const select = document.createElement("select");
+        select.dataset.field = field.name;
+        select.add(new Option("不指定",""));
+        for (const value of field.values) select.add(new Option(value,value));
+        select.value = session.selected?.dimensions[field.name] || "";
+        label.append(select);
+        return label;
+      }));
+      $("#kbScopeDate").value = session.selected?.as_of || "";
+      scopeDialog.showModal();
+      $("#kbScopeDialog .condition-list").scrollTop = 0;
+    };
+    $("#kbScopeForm").onsubmit = event => {
+      event.preventDefault();
+      const session = currentScope();
+      if (!session || !scopeDialog.open || $("#kbScopeApply").disabled) return;
+      const dimensions = Object.create(null);
+      for (const select of $("#kbScopeFields").querySelectorAll("select")) {
+        if (select.value) dimensions[select.dataset.field] = select.value;
+      }
+      const as_of = $("#kbScopeDate").value || undefined;
+      session.selected = as_of || Object.keys(dimensions).length ? {dimensions,as_of} : undefined;
+      renderScopeBar();
+      scopeDialog.close();
+      inputEl.focus();
+    };
+    $("#kbScopeClear").onclick = () => {
+      const session = currentScope();
+      if (!session || state.busy) return;
+      session.selected = undefined;
+      renderScopeBar();
+      inputEl.focus();
+    };
+    window.addEventListener("storage", event => {
+      if (event.key === "mercury.userId" && event.newValue !== state.userId) resetScopeSession();
+    });
+    function syncStrategy() {
+      const direct = state.strategy === "direct";
+      kbStrategy.disabled = !inKnowledge() || knowledgeUnavailable() || state.busy || Boolean(state.pendingApproval);
+      for (const radio of kbStrategy.querySelectorAll("input")) radio.checked = radio.value === state.strategy;
+      inputEl.placeholder = state.readOnly ? "此历史会话只读" :
+        state.agent === "web-search-agent" && state.mode !== "llm" ? "输入要搜索的问题" :
+        !inKnowledge() ? "给 Mercury 发消息" :
+        knowledgeUnavailable() ? "请先选择有可用资料的知识库" :
+        direct ? "输入想查找的条款、编号或问题" : "向这份资料提问，回答附原文出处";
+      const intro = $("#welcome p");
+      if (inKnowledge() && intro) {
+        $("#welcome h1").textContent = "想从资料中了解什么？";
+        intro.textContent = direct ? "从资料中逐字摘录，点击引用编号查看上下文。"
+          : "综合资料回答，必要时补查或追问。点击引用编号核对原文。";
+      }
+    }
+    kbStrategy.addEventListener("change", event => {
+      if (!kbStrategy.disabled && event.target.checked) {
+        state.strategy = event.target.value === "direct" ? "direct" : "agentic";
+      }
+      syncStrategy();
+    });
+    function syncKnowledge() {
+      const linked = inKnowledge();
+      const privateEnabled = state.mode !== "llm" && !state.readOnly && state.agentDefinitions[state.agent]?.private_knowledge;
+      const privateBase = privateEnabled && ownedBases.get(state.agent);
+      if (linked && !loadingBases && !state.threadId && !state.kbId && bases.size === 1) {
+        state.kbId = bases.keys().next().value;
+      }
+      const base = bases.get(state.kbId);
+      const missing = state.kbId && !base;
+      const empty = !loadingBases && !basesFailed && !bases.size;
+      const manage = empty && !hasManagedBases ? "创建知识库" : "管理知识库";
+      const label = base?.name || (loadingBases ? "读取资料中" : missing || basesFailed ? "知识库不可用" :
+        empty ? manage : "选择知识库");
+      $("#kbPicker").hidden = !linked;
       $("#kbName").textContent = label;
-      kbSelect.title = linked ? label + " · 切换或取消关联会新建对话" : "选择知识库并新建资料问答";
-      kbSelect.replaceChildren(new Option(linked ? "不关联知识库 · 返回普通对话" : "不关联知识库", ""));
+      kbSelect.title = label + " · 切换知识库会新建对话";
+      const placeholder = new Option("选择知识库", "");
+      placeholder.disabled = true;
+      kbSelect.replaceChildren(placeholder);
       for (const item of bases.values()) kbSelect.add(new Option(item.name, item.id));
       if (missing) kbSelect.add(new Option(label, state.kbId));
-      kbSelect.add(new Option("管理知识库 ↗", "__manage__"));
+      kbSelect.add(new Option(manage + " ↗", "__manage__"));
       kbSelect.value = state.kbId;
-      kbSelect.disabled = loadingBases || state.busy || Boolean(state.pendingApproval);
-      agentSelect.closest("label").hidden = linked;
-      $('[data-open="modeDialog"]').hidden = linked;
+      kbSelect.disabled = !linked || loadingBases || state.busy || Boolean(state.pendingApproval);
+      $('[data-open="modeDialog"]').hidden = linked || state.readOnly;
       $("#composer").classList.toggle("linked", linked);
-      $("#kbScope").hidden = $("#kbNote").hidden = !linked;
-      $("#kbPrivacy").textContent = missing
-        ? (loadingBases ? "正在读取知识库…" : "无法访问此知识库，请选择其他资料或取消关联。")
-        : (base?.semantic ? "语义检索会把检索词发送至火山方舟。" : "") +
-          "对话模型接收当前及近期问题和候选资料片段，不使用工具或长期记忆。";
-      $("#kbManage").href = base ? "/knowledge?" + new URLSearchParams({kb: base.id}) : "/knowledge";
-      inputEl.placeholder = linked ? "向这份资料提问，回答附原文出处" : "给 Mercury 发消息";
+      kbStrategy.hidden = !linked;
+      inputEl.readOnly = state.readOnly;
+      $("#kbNote").hidden = !linked && !state.readOnly && !privateBase;
+      $("#kbManage").hidden = !linked && !privateBase;
+      $("#kbPrivacy").textContent = state.readOnly ? "此会话仅供查看。请选择 Agent 或点击「新建对话」继续。" :
+        privateBase ? (privateBase.chunk_count ? "回答涉及专属资料的问题时，Agent 可自行检索。" : "专属知识库还没有可检索的资料。") :
+        loadingBases ? "正在读取知识库…" : basesFailed ? "暂时无法读取知识库，请刷新页面重试。" :
+        missing ? "此知识库当前不可用，请检查 Agent 授权或选择其他知识库。" :
+        empty && hasManagedBases ? "暂时没有授权给知识库问答 Agent 的知识库。可在资料页开启读取权限。" :
+        empty ? "还没有知识库。请创建一个知识库并上传资料。" :
+        !base ? "请先选择本次问答使用的知识库。" :
+        base.chunk_count === 0 ? "这个库还没有可检索的片段。请添加资料或等待索引就绪。" :
+        "仅依据所选知识库回答。问题、近期问答、字段定义和候选片段可能发送给对话模型。" +
+          (base?.semantic ? "语义检索词会发送至火山方舟。" : "");
+      const managed = privateBase || base;
+      $("#kbManage").textContent = managed ? "管理资料 ↗" : manage + " ↗";
+      $("#kbManage").href = managed ? "/knowledge?" + new URLSearchParams({kb: managed.id}) :
+        empty && !hasManagedBases ? "/knowledge?view=create" : "/knowledge?view=libraries";
+      $("#hintText").textContent = !linked && state.mode === "llm" ? "Enter 发送 · 本模式不保留上下文" : "Enter 发送 · Shift + Enter 换行";
+      syncStrategy();
+      syncScopeSchema();
       updateSendButton();
     }
     async function loadBases() {
       const request = ++baseRequest;
       const userId = state.userId;
       loadingBases = true;
+      basesFailed = false;
       syncKnowledge();
       try {
         const query = new URLSearchParams({user_id: userId});
@@ -676,10 +864,16 @@
         if (!response.ok) throw new Error();
         const data = await response.json();
         if (request === baseRequest && userId === state.userId) {
-          bases = new Map(data.bases.map(base => [base.id, base]));
+          const shared = data.bases.filter(base => !base.owner_agent);
+          ownedBases = new Map(data.bases.filter(base => base.owner_agent).map(base => [base.owner_agent, base]));
+          hasManagedBases = shared.length > 0;
+          bases = new Map(shared.filter(base => base.agent_enabled !== false).map(base => [base.id, base]));
         }
       } catch (_) {
-        if (request === baseRequest) toast("知识库列表暂时不可用");
+        if (request === baseRequest) {
+          basesFailed = true;
+          if (inKnowledge()) toast("知识库列表暂时不可用");
+        }
       } finally {
         if (request === baseRequest) {
           loadingBases = false;
@@ -689,35 +883,26 @@
     }
     kbSelect.addEventListener("change", () => {
       const id = kbSelect.value;
+      if (!inKnowledge() || state.busy || state.pendingApproval) return;
       if (id === "__manage__") {
         kbSelect.value = state.kbId;
-        location.assign($("#kbManage").href);
+        window.open(!hasManagedBases&&!bases.size?"/knowledge?view=create":"/knowledge?view=libraries","_blank","noopener");
         return;
       }
-      if (state.busy || state.pendingApproval || state.kbId === id) return;
+      if (!bases.has(id) || state.kbId === id) return;
       state.kbId = id;
+      state.strategy = "agentic";
       clearConversation();
     });
-    function switchUser(userId) {
-      state.userId = userId;
-      state.kbId = "";
-      bases.clear();
-      $("#accountDialog").close();
-      $("#conversationList").replaceChildren();
-      inputEl.value = "";
-      inputEl.dispatchEvent(new Event("input"));
-      localStorage.setItem("mercury.userId", userId);
-      syncReaderUser();
-      clearConversation();
-      loadBases();
-      loadConversations().catch(error => toast(error.message));
-    }
-
+    window.addEventListener("focus", () => {
+      if ((inKnowledge() || state.agentDefinitions[state.agent]?.private_knowledge) && !starting && !loadingBases && !state.busy) loadBases();
+    });
     async function loadAgents() {
       try {
-        const response = await fetch("/api/v1/agents");
+        const response = await fetch("/api/v1/agents?" + new URLSearchParams({user_id:state.userId}), {cache:"no-store"});
         if (!response.ok) throw new Error("读取 Agent 列表失败");
         const catalog = await response.json();
+        state.canManageShared = catalog.can_manage_shared;
         state.agentDefinitions = Object.fromEntries(
           (catalog.definitions || []).map((definition) => [definition.name, definition])
         );
@@ -725,54 +910,49 @@
         for (const name of catalog.agents) {
           const option = document.createElement("option");
           option.value = name;
-          option.textContent = (agentLabels[name] || name) + "  ·  " + name;
+          option.textContent = (state.agentDefinitions[name]?.display_name || agentLabels[name] || name) + "  ·  " + name + (state.agentDefinitions[name]?.owner_id ? " · 个人" : " · 共享");
           agentSelect.append(option);
         }
-        state.agent = catalog.agents.includes(catalog.default_agent) ? catalog.default_agent : catalog.agents[0];
-        const savedAgent = sessionStorage.getItem("mercury.agentName");
-        if (savedAgent && catalog.agents.includes(savedAgent)) state.agent = savedAgent;
-        if (state.agent) agentSelect.value = state.agent;
+        state.agents = catalog.agents;
+        state.defaultAgent = catalog.agents.includes(catalog.default_agent) ? catalog.default_agent : catalog.agents[0];
+        const savedAgent = sessionStorage.getItem(chatKey("agentName"));
+        state.agent = catalog.agents.includes(savedAgent) ? savedAgent : state.defaultAgent;
+        const target = requestedBase ? knowledgeAgent : requestedAgent;
+        const unavailable = target && !catalog.agents.includes(target);
+        if (!catalog.agents.length) throw new Error("当前服务没有可用 Agent");
+        if (target) state.agent = unavailable ? "" : target;
+        if (unavailable) {
+          const placeholder = new Option("请选择其他 Agent", "");
+          placeholder.disabled = true;
+          agentSelect.prepend(placeholder);
+          toast("链接中的 Agent 当前不可用，请选择其他 Agent。");
+        }
         syncAgent();
-        $("#viewAgentConfig").disabled = !state.agentDefinitions[state.agent];
-        if (!state.agent) throw new Error("当前服务没有可用 Agent");
-        await loadUsers();
         const userId = state.userId;
-        if (requestedBase) {
-          state.kbId = requestedBase;
+        if (requestedBase || requestedAgent) {
+          state.kbId = unavailable ? "" : requestedBase || "";
           clearConversation();
           const url = new URL(location.href);
-          inputEl.value = url.searchParams.get("q") || "";
+          inputEl.value = unavailable ? "" : url.searchParams.get("q") || "";
           inputEl.dispatchEvent(new Event("input"));
           url.searchParams.delete("kb");
+          url.searchParams.delete("agent");
           url.searchParams.delete("q");
           history.replaceState(history.state, "", url);
         }
         await Promise.all([loadBases(), loadConversations().catch(error => toast(error.message))]);
-        const savedThread = sessionStorage.getItem("mercury.threadId");
-        if (userId === state.userId && !requestedBase && savedThread) await openConversation(savedThread);
+        const savedThread = sessionStorage.getItem(chatKey("threadId"));
+        if (userId === state.userId && !requestedBase && !requestedAgent && savedThread) await openConversation(savedThread);
       } catch (error) {
+        state.agent = "";
+        state.agents = [];
         agentSelect.replaceChildren(new Option("Agent 列表不可用", ""));
         toast(error.message);
       } finally {
         starting = false;
+        agentSelect.disabled = !state.agents.length || state.busy || Boolean(state.pendingApproval);
         updateSendButton();
       }
-    }
-
-    async function loadUsers() {
-      const response = await fetch("/api/v1/users");
-      if (!response.ok) throw new Error("读取用户列表失败");
-      const result = await response.json();
-      const select = $("#userSelect");
-      select.replaceChildren();
-      for (const user of result.users) {
-        const option = new Option(`${user.display_name} · ${user.username}`, user.id);
-        select.append(option);
-      }
-      const savedUser = localStorage.getItem("mercury.userId") || "local-user";
-      state.userId = result.users.some((user) => user.id === savedUser) ? savedUser : result.users[0]?.id;
-      select.value = state.userId;
-      syncReaderUser();
     }
 
     async function loadConversations() {
@@ -824,38 +1004,35 @@
       ]);
       if (request !== conversationRequest) return;
       if (!conversationResponse.ok || !messagesResponse.ok) {
-        if (state.threadId === threadId) setThreadId(null);
+        if (state.threadId === threadId) { resetScopeSession(); setThreadId(null); syncKnowledge(); }
         toast("读取会话失败或当前用户无权访问");
         return;
       }
       const conversation = await conversationResponse.json();
       const result = await messagesResponse.json();
       if (request !== conversationRequest) return;
+      resetScopeSession();
       state.kbId = result.messages.find(item => item.metadata?.kb_id)?.metadata.kb_id || "";
-      state.agent = conversation.agent_name;
-      agentSelect.value = state.agent;
+      const lastStrategy = result.messages.findLast(item => item.role === "assistant" && item.metadata?.strategy);
+      state.strategy = state.kbId && lastStrategy?.metadata.strategy === "direct" ? "direct" : "agentic";
+      // 旧版资料问答保存的 Agent 名称可能已停用，以逐条保存的知识库关联为准。
+      state.agent = state.kbId ? knowledgeAgent : conversation.agent_name;
+      state.readOnly = !state.agents.includes(state.agent) || (state.agent === knowledgeAgent && !state.kbId);
+      if (state.mode === "llm") setMode("stream");
       state.pendingApproval = null;
+      setThreadId(conversation.id);
       syncKnowledge();
       syncAgent();
-      setThreadId(conversation.id);
       messagesEl.replaceChildren();
       let question = "";
       for (const saved of result.messages) {
         if (saved.role === "user") question = saved.content;
         if (saved.role === "assistant" && saved.status === "waiting_approval" && !saved.content) continue;
-        const legacy = saved.role === "assistant" && state.agent === "web-search-agent"
-          && saved.content?.includes("尚无可发布的原文证据");
-        const message = addMessage(saved.role, legacy
-          ? "上次查新没能核实原文，未生成可用的结论。旧记录没有保留检索过程。" : saved.content);
+        const message = addMessage(saved.role, saved.content);
         if (message.activity) {
           for (const event of saved.metadata?.activity || []) message.activity.push(event.type, event.data);
           message.activity.finish();
-          if (state.agent === "web-search-agent" &&
-              saved.content?.includes("本轮没有可核实的新内容。部分原文不可读") &&
-              message.activity.readCount) {
-            setAssistantMarkdown(message, "## 上次读到了 "+message.activity.readCount+" 篇原文，未形成建议\n\n这轮没有保存通过核对的结论。可以展开查看已读来源，或按原问题再查一次。");
-          }
-          if (legacy || needsRetry(saved.content)) offerRetry(message, question);
+          if (needsRetry(saved.content)) offerRetry(message, question);
         }
         if (state.kbId && saved.role === "assistant") {
           renderKnowledgeSources(message, saved.metadata || {});
@@ -871,7 +1048,7 @@
       }
       $("#sessionLabel").textContent = `thread · ${conversation.id}`;
       await loadConversations();
-      if (request === conversationRequest && !state.kbId) await restorePendingApproval();
+      if (request === conversationRequest && !state.readOnly && !inKnowledge()) await restorePendingApproval();
     }
 
     async function renameConversation(conversation) {
@@ -895,54 +1072,38 @@
       await loadConversations();
     }
 
-    async function createUser() {
-      const username = window.prompt("输入用户标识（英文、数字、点、下划线或短横线）");
-      if (!username?.trim()) return;
-      const displayName = window.prompt("输入显示名称", username.trim());
-      if (!displayName?.trim()) return;
-      const response = await fetch("/api/v1/users", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), display_name: displayName.trim() }),
-      });
-      const result = await response.json();
-      if (!response.ok) { toast(result.error?.message || "创建用户失败"); return; }
-      localStorage.setItem("mercury.userId", result.id);
-      await loadUsers();
-      switchUser(result.id);
-    }
-
     function clearConversation() {
       ++conversationRequest;
+      resetScopeSession();
+      if (state.readOnly) {
+        state.readOnly = false;
+        state.agent = state.defaultAgent;
+        state.kbId = "";
+        state.strategy = "agentic";
+      }
       setThreadId(null);
       state.runId = null;
       state.pendingApproval = null;
       messagesEl.replaceChildren(welcomeTemplate.cloneNode(true));
-      if (state.kbId) {
-        $("#welcome h1").textContent = "想从资料中了解什么？";
-        $("#welcome p").textContent = "点击回答里的引用编号，核对原文和出处。";
-      } else if (state.agent === "web-search-agent") {
-        $("#welcome h1").textContent = "最近有什么值得上手的？";
-        $("#welcome p").textContent = "查一手来源，看优缺点，拿到可以直接复制的使用模板。";
-      }
       syncKnowledge();
       syncAgent();
       $("#sessionLabel").textContent = "新会话";
-      if(!chatHost.hidden)inputEl.focus();
+      inputEl.focus();
     }
 
     function setThreadId(threadId) {
       state.threadId = threadId;
       if (threadId) {
-        sessionStorage.setItem("mercury.threadId", threadId);
-        sessionStorage.setItem("mercury.agentName", state.agent);
+        sessionStorage.setItem(chatKey("threadId"), threadId);
+        sessionStorage.setItem(chatKey("agentName"), state.agent);
       } else {
-        sessionStorage.removeItem("mercury.threadId");
-        sessionStorage.setItem("mercury.agentName", state.agent);
+        sessionStorage.removeItem(chatKey("threadId"));
+        sessionStorage.setItem(chatKey("agentName"), state.agent);
       }
     }
 
     async function restorePendingApproval() {
-      const threadId = sessionStorage.getItem("mercury.threadId");
+      const threadId = sessionStorage.getItem(chatKey("threadId"));
       if (!threadId) return;
       setThreadId(threadId);
       $("#sessionLabel").textContent = `thread · ${threadId}`;
@@ -951,7 +1112,7 @@
         const response = await fetch(`/api/v1/agent/pending-approval?${query}`);
         if (!response.ok) return;
         const result = await response.json();
-        if (state.kbId || state.threadId !== threadId || result.status !== "waiting_approval" || !result.approval) return;
+        if (state.readOnly || inKnowledge() || state.threadId !== threadId || result.status !== "waiting_approval" || !result.approval) return;
         const assistant = addMessage("assistant", "");
         addEventLine(assistant.content, "已从 checkpoint 找回待审批操作");
         showApproval(assistant, result.approval);
@@ -964,11 +1125,15 @@
     function setMode(mode) {
       state.mode = mode;
       syncAgent();
+      syncKnowledge();
       $("#modeDialog").close();
-      document.querySelectorAll(".mode-option").forEach((label) => label.classList.toggle("active", label.querySelector("input").value === mode));
+      document.querySelectorAll(".mode-option").forEach(label => {
+        const radio = label.querySelector("input");
+        radio.checked = radio.value === mode;
+        label.classList.toggle("active",radio.checked);
+      });
       $("#modeTitle").textContent = modeTitles[mode][0];
       $("#modeCaption").textContent = modeTitles[mode][1];
-      agentSelect.disabled = mode === "llm";
       $("#hintText").textContent = mode === "llm" ? "Enter 发送 · 本模式不保留上下文" : "Enter 发送 · Shift + Enter 换行";
     }
 
@@ -986,7 +1151,7 @@
         scrollToBottom(true);
         return;
       }
-      // 查新整篇到达。让提问和正文开头留在屏幕上，用户翻阅时不抢滚动位置。
+      // 联网搜索结果整篇到达。让提问和正文开头留在屏幕上，用户翻阅时不抢滚动位置。
       const question = assistant.row.previousElementSibling || assistant.row;
       const offset = question.getBoundingClientRect().top - messagesEl.getBoundingClientRect().top;
       if (offset > 18) messagesEl.scrollTop += offset - 18;
@@ -1023,14 +1188,14 @@
 
     function needsRetry(answer) {
       return state.agent === "web-search-agent" &&
-        /这次查找还没有形成结论|本轮没有可核实的新内容|本次无法确认更新|没有找到匹配的发布页/.test(answer || "");
+        /本次联网查询超时|本次联网检索未能完成|没有找到匹配的公开网页|未能核实完整答案|仅获取到搜索摘要|链接未通过检查/.test(answer || "");
     }
 
     function offerRetry(message, question) {
       if (!question) return;
       const retry = document.createElement("button");
       retry.className = "retry-search";
-      retry.textContent = "重新查新";
+      retry.textContent = "重新搜索";
       retry.onclick = () => {
         if (state.busy || state.pendingApproval) return toast("请先完成当前对话");
         if (inputEl.value.trim()) return toast("请先处理输入框中的草稿");
@@ -1044,20 +1209,105 @@
       renderMarkdown(message.bubble, markdown);
     }
 
+    const knowledgeStatuses = {
+      answered:"已回答", clarify:"请补充信息", insufficient:"资料不足",
+      degraded:"核验未完成", conflict:"资料有冲突"
+    };
+    const traceStages = {
+      plan:"规划", retrieve:"检索", expand:"拓展", review:"复核", verify:"校验", finish:"完成"
+    };
+    const traceBackends = {
+      milvus_hybrid:"Milvus 混合检索", milvus_dense:"Milvus 向量检索", milvus_bm25:"Milvus BM25",
+      sqlite_fts5:"SQLite FTS5", mixed:"Milvus + SQLite"
+    };
+    function kbDuration(ms) {
+      if (!Number.isFinite(ms) || ms < 0) return "";
+      return ms >= 1000 ? (ms / 1000).toFixed(2) + " 秒" : Number(ms.toFixed(2)) + " ms";
+    }
+    function kbText(tag, text) {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      return el;
+    }
+    const filterOperators = {eq:"=",in:"属于",gt:">",gte:"≥",lt:"<",lte:"≤"};
+    function describeFilter(item) {
+      if (!item || !Object.hasOwn(filterOperators,item.op) || !Array.isArray(item.values)) return "";
+      return [item.field, filterOperators[item.op], item.values.join("、")].join(" ");
+    }
+    function knowledgePlan(plan) {
+      const detail = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.append(kbText("span","文档筛选"),kbText("small",plan.eligible_documents + " / " + plan.total_documents + " 份可检索"));
+      const body = document.createElement("article");
+      const labels = {explicit:"指定条件",rule:"原话或别名",model:"语义推断"};
+      for (const item of plan.filters || []) {
+        const text = describeFilter(item);
+        if (text) body.append(kbText("p",text + "　·　" + (labels[item.origin] || "已核对")));
+        if (item.origin === "model" && item.quote) body.append(kbText("small","依据原话“" + item.quote + "”"));
+      }
+      if (plan.required_fields?.length) body.append(kbText("p","问答必填　" + plan.required_fields.join("、")));
+      if (plan.incomplete_documents) body.append(kbText("p",plan.incomplete_documents + " 份资料缺少必填字段，已跳过"));
+      if (plan.excluded_chunks) body.append(kbText("p","已从保留文档中排除 " + plan.excluded_chunks + " 个不适用的章节片段"));
+      body.append(kbText("small","元数据模型 v" + plan.schema_revision + " · 各字段同时满足，未标注的可选字段不限"));
+      detail.append(summary,body);
+      return detail;
+    }
+    function knowledgeTrace(trace, elapsed) {
+      const detail = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.append(kbText("span","查询过程"),kbText("small",[trace.length + " 步",elapsed].filter(Boolean).join(" · ")));
+      const steps = document.createElement("ol");
+      steps.className = "kb-trace";
+      const units = {plan:" 条检索问题", retrieve:" 个片段", expand:" 个新增片段"};
+      for (const step of trace) {
+        const line = document.createElement("li");
+        const action = kbText("span",step.label);
+        const unit = step.stage === "plan" && step.label === "按章节适用范围排除片段" ? " 个片段" : units[step.stage];
+        const info = [
+          Number.isInteger(step.count) && step.count >= 0 && unit ? step.count + unit : "",
+          traceBackends[step.backend]
+        ].filter(Boolean);
+        if (info.length) action.append(kbText("small",info.join(" · ")));
+        line.append(kbText("small",traceStages[step.stage]),action,kbText("small",kbDuration(step.ms)));
+        steps.append(line);
+      }
+      detail.append(summary,steps);
+      return detail;
+    }
     function renderKnowledgeSources(message, result) {
       const answer = result.answer ?? message.rawText;
       message.bubble.textContent = answer;
       const sources = Array.isArray(result.sources) ? result.sources : [];
-      message.meta.textContent = "知识库问答" + (sources.length ? " · " + sources.length + " 条来源" : "");
-      if (result.warning || result.grounded === false) {
-        const note = document.createElement("p");
+      const trace = Array.isArray(result.trace) ? result.trace.filter(step =>
+        step && Object.hasOwn(traceStages,step.stage) && typeof step.label === "string") : [];
+      const elapsed = kbDuration(result.timings_ms?.total);
+      message.meta.textContent = [
+        strategyLabels[result.strategy] || "知识库问答",knowledgeStatuses[result.status],
+        sources.length ? sources.length + " 条来源" : "",trace.length ? "" : elapsed
+      ].filter(Boolean).join(" · ");
+      const filters = Object.entries(result.scope?.dimensions || {})
+        .filter(([,v]) => v).map(([name,value]) => name + " " + value);
+      for (const clause of result.scope?.filters || []) {
+        const text = describeFilter(clause);
+        if (text) filters.push(text);
+      }
+      if (result.scope?.as_of) filters.push("适用日期 " + result.scope.as_of);
+      if (filters.length) {
+        const scope = kbText("div","本次适用条件　" + filters.join(" · "));
+        scope.className = "kb-filter";
+        message.meta.before(scope);
+      }
+      const warning = result.warning || (!result.status && result.grounded === false ? "资料中没有找到充分依据。" : "");
+      if (warning && warning !== answer) {
+        const note = kbText("p",warning);
         note.className = "kb-warning";
-        note.textContent = result.warning || "资料中没有找到充分依据。";
         message.meta.before(note);
       }
-      if (!sources.length) return;
+      if (!sources.length && !trace.length && !result.query_plan) return;
       const list = document.createElement("div");
       list.className = "kb-sources";
+      if (result.query_plan) list.append(knowledgePlan(result.query_plan));
+      if (trace.length) list.append(knowledgeTrace(trace,elapsed));
       const entries = sources.map((source, i) => {
         const details = document.createElement("details");
         const summary = document.createElement("summary");
@@ -1077,9 +1327,20 @@
           heading.textContent = source.section;
           excerpt.append(heading);
         }
-        const text = document.createElement("p");
-        text.textContent = source.text || "此条记录没有保存原文摘录。";
-        excerpt.append(text);
+        const applicable = source.applicability;
+        for (const [key,values] of Object.entries(applicable?.dimensions || {})) {
+          const branch = applicable.section_fields?.[key];
+          excerpt.append(kbText("small",key + "　" + values.join("、") + " · " + (branch ? "章节 " + branch : "整份文档")));
+        }
+        const quotes = Array.isArray(source.quotes) ? source.quotes.filter(quote =>
+          typeof quote === "string" && quote.trim()) : [];
+        for (const quote of quotes) excerpt.append(kbText("blockquote",quote));
+        if (source.text && !quotes.includes(source.text)) {
+          if (quotes.length) excerpt.append(kbText("small","所在片段"));
+          excerpt.append(kbText("p",source.text));
+        } else if (!source.text && !quotes.length) {
+          excerpt.append(kbText("p","此条记录没有保存原文摘录。"));
+        }
         if (source.version_id && source.ordinal != null) {
           const link = document.createElement("a");
           link.href = "/knowledge?" + new URLSearchParams({
@@ -1095,10 +1356,11 @@
         return details;
       });
       message.meta.before(list);
-      // 原文摘录按纯文本展示，只将服务端追加的段尾编号转为出处按钮。
+      if (!entries.length) return;
+      // 只把存在对应来源的编号转成按钮，其余内容全部保留为纯文本。
       const fragment = document.createDocumentFragment();
       let cursor = 0;
-      for (const match of answer.matchAll(/\[([1-9]\d*)\](?=\n\n|$)/g)) {
+      for (const match of answer.matchAll(/\[([1-9]\d*)\]/g)) {
         const entry = entries[Number(match[1]) - 1];
         if (!entry) continue;
         fragment.append(answer.slice(cursor, match.index));
@@ -1120,22 +1382,43 @@
     }
 
     async function askKnowledge(query, assistant) {
-      assistant.meta.textContent = "正在检索资料…";
-      const params = new URLSearchParams({user_id: state.userId});
-      const response = await fetch("/api/v1/knowledge/bases/" + encodeURIComponent(state.kbId) + "/ask?" + params, {
-        method: "POST", headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({query, thread_id: state.threadId}),
-      });
-      const result = await response.json();
+      const {kbId, userId, strategy, threadId} = state;
+      assistant.meta.textContent = strategyLabels[strategy] + " · 正在处理…";
+      const controller = new AbortController();
+      knowledgeController = controller;
+      const timer = setTimeout(() => controller.abort("timeout"), 90000);
+      let response, result;
+      try {
+        response = await fetch("/api/v1/agent/chat", {
+          method: "POST", headers: {"Content-Type":"application/json"}, signal:controller.signal,
+          body: JSON.stringify({
+            agent_name:knowledgeAgent, user_id:userId, message:query, kb_id:kbId, strategy, thread_id:threadId,
+            scope:currentScope()?.selected
+          }),
+        });
+        result = await response.json();
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+        assistant.meta.textContent = controller.signal.reason === "timeout" ? "等待超时" : "已停止等待";
+        assistant.bubble.textContent = "服务端可能仍在处理，请先查看历史会话，避免重复发送。";
+        return;
+      } finally {
+        clearTimeout(timer);
+        knowledgeController = null;
+      }
+      if (!inKnowledge() || kbId !== state.kbId || userId !== state.userId || threadId !== state.threadId) return;
       if (!response.ok) {
         const detail = result.detail;
         throw new Error((typeof detail === "string" ? detail : detail?.message || detail?.[0]?.msg)
           || result.error?.message || "知识库问答失败");
       }
+      if (result.knowledge?.kb_id !== kbId || !result.thread_id) {
+        throw new Error("知识库回答与当前资料不匹配，请刷新会话。");
+      }
       const follow = isNearBottom();
       setThreadId(result.thread_id);
       $("#sessionLabel").textContent = "thread · " + state.threadId;
-      renderKnowledgeSources(assistant, result);
+      renderKnowledgeSources(assistant, {...result,...result.knowledge});
       if (follow) assistant.row.scrollIntoView({block:"start"});
     }
 
@@ -1149,7 +1432,7 @@
     }
 
     function agentLabel() {
-      return state.agent === "web-search-agent" ? "前沿查新" : state.agent;
+      return state.readOnly ? "历史会话" : state.agentDefinitions[state.agent]?.display_name || agentLabels[state.agent] || state.agent;
     }
 
     function formatTokenUsage(usage) {
@@ -1228,17 +1511,16 @@
           const toolbar = document.createElement("div");
           toolbar.className = "code-head";
           const label = document.createElement("span");
-          const prompt = language === "text" && state.agent === "web-search-agent";
-          label.textContent = prompt ? "可复制的提示词" : language || "代码";
+          label.textContent = language || "代码";
           const copy = document.createElement("button");
           copy.type = "button";
           copy.className = "copy-code";
           copy.textContent = "复制";
-          copy.setAttribute("aria-label", prompt ? "复制提示词" : "复制代码块");
+          copy.setAttribute("aria-label", "复制代码块");
           copy.addEventListener("click", async () => {
             try {
               await navigator.clipboard.writeText(codeText);
-              toast(prompt ? "提示词已复制" : "代码已复制");
+              toast("代码已复制");
             } catch (_) {
               toast("复制失败，请手动选择代码");
             }
@@ -1342,31 +1624,38 @@
       target.replaceChildren(fragment);
     }
 
+    function canSend(message) {
+      return Boolean(message.trim() && !starting && !state.readOnly && state.agents.includes(state.agent) &&
+        !knowledgeUnavailable() && !state.busy && !state.pendingApproval);
+    }
     function updateSendButton() {
-      sendButton.disabled = starting || knowledgeUnavailable() || state.busy ||
-        Boolean(state.pendingApproval) || !inputEl.value.trim();
+      sendButton.disabled = !canSend(inputEl.value);
     }
 
     function setBusy(busy) {
       state.busy = busy;
       updateSendButton();
+      renderScopeBar();
 
       sendButton.setAttribute("aria-label", busy ? "正在生成回复" : "发送消息");
       const blocked = busy || Boolean(state.pendingApproval);
       inputEl.disabled = blocked;
-      kbSelect.disabled = blocked || loadingBases;
+      kbSelect.disabled = blocked || !inKnowledge() || loadingBases;
+      kbStrategy.disabled = blocked || !inKnowledge() || knowledgeUnavailable();
       $("#newChat").disabled = blocked;
       $("#userSelect").disabled = blocked;
       $("#addUser").disabled = blocked;
       $('[data-open="historyDialog"]').disabled = busy;
-      agentSelect.disabled = blocked || state.mode === "llm";
+      agentSelect.disabled = blocked || !state.agents.length;
       document.querySelectorAll('input[name="mode"]').forEach((radio) => { radio.disabled = blocked; });
-      stopButton.classList.toggle("visible", busy && state.mode === "stream" && Boolean(state.runId));
+      stopButton.classList.toggle("visible", busy && Boolean(state.kbId || (state.mode === "stream" && state.runId)));
+      stopButton.title = state.kbId ? "停止等待知识库回答" : "停止生成";
+      stopButton.setAttribute("aria-label",stopButton.title);
       if (!busy) state.runId = null;
     }
 
     async function sendMessage(message) {
-      if (!message.trim() || starting || knowledgeUnavailable() || state.busy || state.pendingApproval) return;
+      if (!canSend(message)) return;
       ++conversationRequest;
       addMessage("user", message);
       inputEl.value = "";
@@ -1376,7 +1665,7 @@
       assistant.meta.textContent = state.mode === "llm" ? "正在生成…" : "正在思考…";
       const startedAt = Date.now();
       try {
-        if (state.kbId) {
+        if (inKnowledge()) {
           await askKnowledge(message, assistant);
         } else if (state.mode === "llm") {
           const response = await fetch("/api/v1/llm/invoke", {
@@ -1396,12 +1685,14 @@
           const result = await response.json();
           if (!response.ok) throw new Error(result.error?.message || "Agent 请求失败");
           setThreadId(result.thread_id);
+          if (result.memory_event) assistant.activity.push(result.memory_event.type,result.memory_event.data);
           const shouldFollow = isNearBottom();
           if (result.status === "waiting_approval" && result.approval) {
             showApproval(assistant, result.approval);
             assistant.meta.textContent = `${state.agent} · 等待你审批 · ${formatTokenUsage(result.token_usage)}`;
           } else {
             setAssistantMarkdown(assistant, result.answer || "");
+            if (needsRetry(result.answer)) offerRetry(assistant, message);
             assistant.meta.textContent = `${agentLabel()} · ${((Date.now() - startedAt) / 1000).toFixed(1)} 秒 · ${formatTokenUsage(result.token_usage)}`;
           }
           $("#sessionLabel").textContent = `thread · ${state.threadId}`;
@@ -1429,7 +1720,7 @@
         assistant.activity.finish();
         setBusy(false);
         if (state.kbId || state.mode !== "llm") loadConversations().catch(() => {});
-        if (!assistant.activity.open && !chatHost.hidden) inputEl.focus({preventScroll:true});
+        if (!assistant.activity.open) inputEl.focus({preventScroll:true});
       }
     }
 
@@ -1471,35 +1762,18 @@
             renderMarkdown(assistant.bubble, assistant.rawText);
           }
           if (event.type === "token_usage") assistant.tokenUsage = result.data;
-          if (event.type === "frontier_cards" && !result.data.preview) {
-            assistant.emptyReason = result.data.empty_reason;
-          }
-          if (event.type === "frontier_cards" && !result.data.preview && result.data.cards?.length) {
-            assistant.edition = {run_id:result.run_id, question:message, cards:result.data.cards,
-              created_at:new Date().toISOString()};
-          }
           if (assistant.activity.push(event.type, result.data)) assistant.meta.textContent = "";
           if (event.type === "approval_required") {
             const approval = result.data?.approvals?.[0];
             if (approval) showApproval(assistant, approval);
-            addEventLine(assistant.content, "Agent 已暂停，等待你审批工具调用");
+            addEventLine(assistant.content, approval?.request?.type === "memory_change" ? "确认前不会修改记忆" : "Agent 已暂停，等待你审批工具调用");
           }
           if (event.type === "turn_failed") throw new Error(result.data?.message || "Agent 执行失败");
           if (event.type === "turn_cancelled") terminal = "cancelled";
           if (event.type === "turn_waiting_approval") terminal = "waiting_approval";
           if (event.type === "turn_finished") {
             setAssistantMarkdown(assistant, result.data?.answer || assistant.rawText);
-            if (assistant.emptyReason || needsRetry(assistant.rawText)) offerRetry(assistant, message);
-            if (assistant.edition) {
-              const open = document.createElement("button");
-              open.className="retry-search";
-              open.textContent="在手记中查看步骤和提示词 →";
-              open.onclick=()=>{
-                navigate("/frontier");
-                readerHost.dispatchEvent(new CustomEvent("mercury-edition",{detail:assistant.edition}));
-              };
-              assistant.meta.before(open);
-            }
+            if (needsRetry(assistant.rawText)) offerRetry(assistant, message);
             terminal = "completed";
           }
           followAnswer(assistant, shouldFollow);
@@ -1534,7 +1808,81 @@
       return terminal;
     }
 
+    function showFeishuConsent(assistant, approval) {
+      const request = approval.request;
+      const card = document.createElement("section");
+      card.className = "approval-card feishu-consent";
+      const add = (parent, tag, text, cls) => {
+        const item = document.createElement(tag);
+        if (cls) item.className = cls;
+        item.textContent = text;
+        parent.append(item);
+        return item;
+      };
+      const title = add(card, "div", "飞书需要你的授权 · " + request.label, "approval-title");
+      const scopes = request.scopes.join("、");
+      const access = request.selected ? "本站已选此操作，仍需飞书授权。" :
+        "允许后会将这项只读操作追加到当前账号的飞书连接器，后续可在连接器页撤销。";
+      add(card,"div",request.description + "\n" + access, "approval-detail");
+      const details = add(card,"details","");
+      add(details,"summary","查看所需的 " + request.scopes.length + " 项权限");
+      add(details,"div",scopes);
+      const link = add(card,"a","管理飞书连接器 ↗");
+      link.href = "/connectors?" + new URLSearchParams({user_id:state.userId}) + "#feishu";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      const note = add(card,"div","","scan-note");
+      note.setAttribute("role","status");
+      const actions = add(card,"div","","approval-actions");
+      const scan = add(actions,"button","飞书扫码授权","approve");
+      const allow = add(actions,"button",request.selected ? "已授权，继续" : "允许追加并继续");
+      const reject = add(actions,"button","拒绝");
+      scan.type = allow.type = reject.type = "button";
+      const box = add(card,"div","");
+      assistant.content.append(card);
+      const pending = { ...approval, assistant, agentName:state.agent, threadId:state.threadId, card };
+      state.pendingApproval = pending;
+      const active = () => state.pendingApproval === pending && state.threadId === pending.threadId;
+      const missing = request.missing_scopes || [];
+      if (missing.length) {
+        note.textContent = "缺少 " + missing.join("、") + "。扫码可能改变本机 CLI 原有权限，请核对飞书确认页。";
+      } else {
+        note.textContent = "如已有飞书权限，只需确认本站追加。";
+        scan.className = "";
+        allow.className = "approve";
+        actions.prepend(allow);
+      }
+      const finish = (status, text) => {
+        if (!active()) return;
+        box.replaceChildren();
+        actions.hidden = false;
+        actions.style.display = "";
+        note.textContent = text;
+        if (status === "completed") {
+          title.textContent = "飞书已确认 · " + request.label;
+          scan.hidden = true;
+          allow.className = "approve";
+          note.textContent = "请确认" + (request.selected ? "继续原任务。" : "追加此操作并继续原任务。");
+        }
+        scrollToBottom(true);
+      };
+      scan.onclick = () => {
+        if (!active() || state.busy) return;
+        actions.style.display = "none";
+        note.textContent = "";
+        feishuScan(box,[request.name],{incremental:true, active, onFinish:finish})
+          .catch(() => finish("error","未能显示二维码，请重试。"));
+      };
+      allow.onclick = () => { if (active()) resolveApproval(assistant,"approve"); };
+      reject.onclick = () => { if (active()) resolveApproval(assistant,"reject"); };
+      updateSendButton();
+      scrollToBottom(true);
+    }
+
     function showApproval(assistant, approval) {
+      if (approval.request?.type === "feishu_authorization") {
+        return showFeishuConsent(assistant, approval);
+      }
       const request = approval.request || {};
       const card = document.createElement("section");
       card.className = "approval-card";
@@ -1553,6 +1901,19 @@
       const reject = document.createElement("button");
       reject.type = "button";
       reject.textContent = "拒绝";
+      if (request.type === "memory_change") {
+        const label = {add:"新增",update:"更新",delete:"删除"}[request.action];
+        const scope = {user:"当前账号",agent:"当前助手",project:"当前项目"}[request.scope];
+        title.textContent = "确认" + label + "记忆";
+        const lines = [scope + (request.target ? " · " + request.target : "")];
+        if (request.title) lines.push(request.title);
+        if (request.before) lines.push("原内容\n" + request.before);
+        if (request.after) lines.push("将保存\n" + request.after);
+        if (request.action === "delete") lines.push("删除记忆后仍会保留原聊天记录。");
+        detail.textContent = lines.join("\n\n");
+        approve.textContent = request.action === "delete" ? "确认删除" : "确认保存";
+        reject.textContent = "取消";
+      }
       approve.addEventListener("click", () => resolveApproval(assistant, "approve"));
       reject.addEventListener("click", () => resolveApproval(assistant, "reject"));
       actions.append(approve, reject);
@@ -1583,6 +1944,8 @@
             user_id: state.userId,
             agent_name: pending.agentName,
             interrupt_id: pending.interrupt_id,
+            ...(decision === "approve" && pending.request?.type === "feishu_authorization"
+              ? {feishu_action:pending.request.name} : {}),
             decision,
           }),
         });
@@ -1590,9 +1953,14 @@
         if (!response.ok) throw new Error(result.error?.message || "审批请求失败");
         // 决策已由服务端接收，移除旧卡片，避免界面仍停留在已完成的审批状态。
         pending.card.remove();
+        if (result.memory_event) {
+          assistant.activity.push(result.memory_event.type, result.memory_event.data);
+          assistant.activity.finish();
+        }
+        assistant.content.querySelectorAll(".event-line").forEach(line => line.remove());
         if (result.status === "waiting_approval" && result.approval) {
           state.pendingApproval = null;
-          addEventLine(assistant.content, decision === "approve" ? "已批准，Agent 继续执行" : "已拒绝，Agent 正在处理拒绝结果");
+          addEventLine(assistant.content, "还有一项操作需要你确认");
           showApproval(assistant, result.approval);
           assistant.meta.textContent = `${state.agent} · 还需要审批一项操作 · ${formatTokenUsage(result.token_usage)}`;
         } else {
@@ -1603,6 +1971,10 @@
         }
       } catch (error) {
         pending.card.querySelectorAll("button").forEach((button) => { button.disabled = false; });
+        if (pending.request?.type === "feishu_authorization") {
+          pending.card.querySelector(".scan-note").textContent = error.message || "请重新核对授权。";
+          pending.card.querySelector(".approval-actions button[hidden]")?.removeAttribute("hidden");
+        }
         toast(error.message || "审批请求失败");
       } finally {
         setBusy(false);
@@ -1627,11 +1999,15 @@
     }
 
     async function stopRun() {
+      if (knowledgeController) {
+        knowledgeController.abort();
+        return;
+      }
       if (!state.runId) return;
       stopButton.disabled = true;
       try {
         const response = await fetch("/api/v1/agent/stop", {
-          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: state.runId }),
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ run_id: state.runId, user_id: state.userId }),
         });
         const result = await response.json();
         toast(result.cancellation_requested ? "已发送停止请求" : "这次运行已经结束");
@@ -1663,31 +2039,36 @@
     });
     stopButton.addEventListener("click", stopRun);
     $("#newChat").addEventListener("click", clearConversation);
-    $("#viewAgentConfig").addEventListener("click", () => {
+    function showAgentDefinition() {
       renderAgentDefinition();
       $("#agentDefinitionDialog").showModal();
-    });
+    }
+    $("#viewAgentConfig").addEventListener("click", showAgentDefinition);
+    $("#kbDefinition").addEventListener("click", showAgentDefinition);
     $("#closeAgentDefinition").addEventListener("click", () => $("#agentDefinitionDialog").close());
     $("#agentDefinitionDialog").addEventListener("click", (event) => {
       if (event.target === $("#agentDefinitionDialog")) $("#agentDefinitionDialog").close();
     });
-    $("#addUser").addEventListener("click", createUser);
-    $("#userSelect").addEventListener("change", () => switchUser($("#userSelect").value));
+
     agentSelect.addEventListener("change", () => {
-      if (state.agent !== agentSelect.value) {
-        state.agent = agentSelect.value;
-        $("#viewAgentConfig").disabled = !state.agentDefinitions[state.agent];
-        clearConversation();
-      }
+      const name = agentSelect.value;
+      if (state.busy || state.pendingApproval || !state.agents.includes(name)) return;
+      if (!state.readOnly && state.agent === name) return;
+      state.readOnly = false;
+      state.agent = name;
+      state.kbId = "";
+      state.strategy = "agentic";
+      if (state.mode === "llm") setMode("stream");
+      if (inKnowledge()) loadingBases = true;
+      clearConversation();
+      if (inKnowledge()) loadBases();
     });
     document.querySelectorAll('input[name="mode"]').forEach((radio) => radio.addEventListener("change", () => setMode(radio.value)));
     syncAgent();
     updateSendButton();
-    showWorkspace();
     loadAgents();
     checkHealth();
     window.setInterval(checkHealth, 30000);
   </script>
-  <!-- MERCURY_READER -->
 </body>
 </html>

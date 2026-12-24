@@ -1,0 +1,1248 @@
+{
+  "get_weather_summary": {
+    "description": "Get a combined weather overview for a location in a SINGLE call — current conditions, forecast and alerts, optionally air quality and lightning. Best for broad questions like \"What's the weather like in Seattle?\", \"Is it safe to hike today?\", or \"Give me a weather rundown\". For a single specific data product (just the forecast, just alerts, etc.), call that specialized tool directly. Sections that are unavailable for a location (e.g. alerts in a country not yet covered) are noted rather than failing the whole summary.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "include": {
+          "type": "array",
+          "description": "Which sections to include (default: [\"current\", \"forecast\", \"alerts\"]). Add \"air_quality\" and/or \"lightning\" for a fuller picture.",
+          "items": {
+            "type": "string",
+            "enum": [
+              "current",
+              "forecast",
+              "alerts",
+              "air_quality",
+              "lightning"
+            ]
+          }
+        },
+        "days": {
+          "type": "number",
+          "description": "Number of forecast days to include when the forecast section is requested (1-16 for global, 1-7 for US NOAA, default: 7)",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 7
+        },
+        "source": {
+          "type": "string",
+          "description": "Source for the current and forecast sections: \"auto\" (default: NOAA in the US, Open-Meteo elsewhere), \"noaa\" or \"openmeteo\".",
+          "enum": [
+            "auto",
+            "noaa",
+            "openmeteo"
+          ],
+          "default": "auto"
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "units": {
+          "type": "string",
+          "description": "Unit system for output. Defaults to the server setting; individual *_unit overrides take precedence.",
+          "enum": [
+            "imperial",
+            "metric"
+          ]
+        },
+        "temperature_unit": {
+          "type": "string",
+          "description": "Override the temperature unit.",
+          "enum": [
+            "F",
+            "C"
+          ]
+        },
+        "wind_speed_unit": {
+          "type": "string",
+          "description": "Override the wind speed unit (\"kn\" is knots).",
+          "enum": [
+            "mph",
+            "kmh",
+            "ms",
+            "kn"
+          ]
+        },
+        "precipitation_unit": {
+          "type": "string",
+          "description": "Override the precipitation unit.",
+          "enum": [
+            "inch",
+            "mm"
+          ]
+        },
+        "pressure_unit": {
+          "type": "string",
+          "description": "Override the pressure unit.",
+          "enum": [
+            "inHg",
+            "hPa"
+          ]
+        },
+        "distance_unit": {
+          "type": "string",
+          "description": "Override the distance, visibility and elevation unit.",
+          "enum": [
+            "mi",
+            "km"
+          ]
+        },
+        "time_format": {
+          "type": "string",
+          "description": "Clock format for times.",
+          "enum": [
+            "12h",
+            "24h"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Get a combined weather overview for a location in a SINGLE call — current conditions, forecast and alerts, optionally air quality and lightning. Best for broad questions like \"What's the weather like in Seattle?\", \"Is it safe to hike today?\", or \"Give me a weather rundown\". For a single specific data product (just the forecast, just alerts, etc.), call that specialized tool directly. Sections that are unavailable for a location (e.g. alerts in a country not yet covered) are noted rather than failing the whole summary."
+    }
+  },
+  "get_forecast": {
+    "description": "Get future weather forecast for a location. Use this for upcoming weather predictions (e.g., \"tomorrow\", \"this week\", \"next 7 days\", \"hourly forecast\"). Automatically selects the best data source: NOAA for US locations (more detailed), Open-Meteo for international locations. For current weather, use get_current_conditions. For past weather, use get_historical_weather.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "days": {
+          "type": "number",
+          "description": "Number of days to include in forecast (1-16 for global, 1-7 for US NOAA, default: 7)",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 7
+        },
+        "granularity": {
+          "type": "string",
+          "description": "Forecast granularity: \"daily\" for day/night periods, \"hourly\" for hour-by-hour detail, or \"minutely\" for a 2-hour precipitation nowcast in 15-minute steps (contiguous US, Central Europe), or \"seasonal\" for monthly temperature and precipitation anomalies over the next several months (ECMWF SEAS5, global; not with source \"noaa\" or the other forecast options) (default: \"daily\")",
+          "enum": [
+            "daily",
+            "hourly",
+            "minutely",
+            "seasonal"
+          ],
+          "default": "daily"
+        },
+        "include_precipitation_probability": {
+          "type": "boolean",
+          "description": "Include precipitation probability in the forecast output (default: true)",
+          "default": true
+        },
+        "include_severe_weather": {
+          "type": "boolean",
+          "description": "Include severe weather probabilities such as thunderstorm chance, wind gust probabilities, and tropical storm/hurricane risks (default: false, US/NOAA only)",
+          "default": false
+        },
+        "include_normals": {
+          "type": "boolean",
+          "description": "Include climate normals (30-year averages) for comparison with forecasted temperatures, plus US daily records (default: false, daily forecasts only).",
+          "default": false
+        },
+        "include_astronomy": {
+          "type": "boolean",
+          "description": "Include astronomy details for each forecast day (default: false, daily forecasts only). Use when asked about the moon phase, a full moon or new moon, moonrise/moonset, golden hour, twilight, or \"when does it get dark\".",
+          "default": false
+        },
+        "include_discussion": {
+          "type": "boolean",
+          "description": "Append the latest Area Forecast Discussion and Hazardous Weather Outlook from the local National Weather Service office, verbatim (default: false; US NWS offices only).",
+          "default": false
+        },
+        "include_solar": {
+          "type": "boolean",
+          "description": "Append daily solar radiation (kWh/m², equal to peak sun hours) and sunshine hours for each forecast day (default: false; not with granularity \"minutely\", compare_models or ensemble_spread).",
+          "default": false
+        },
+        "source": {
+          "type": "string",
+          "description": "Data source: \"auto\" (default, selects NOAA for US or Open-Meteo for international), \"noaa\" (US only), or \"openmeteo\" (global)",
+          "enum": [
+            "auto",
+            "noaa",
+            "openmeteo"
+          ],
+          "default": "auto"
+        },
+        "compare_models": {
+          "type": "boolean",
+          "default": false,
+          "description": "Compare 5 global weather models (GFS, ECMWF, ICON, GEM, UKMO) and summarize their agreement/divergence instead of a single forecast. Use when asked how confident or certain a forecast is, or whether models agree. Daily granularity only; always Open-Meteo (default: false)."
+        },
+        "ensemble_spread": {
+          "type": "boolean",
+          "description": "Show one model's ensemble spread (ECMWF ENS, 50 members) instead of a single forecast — how confident the model itself is, day by day. Use when asked how certain/uncertain the forecast is. Daily only; always Open-Meteo (default: false).",
+          "default": false
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        },
+        "units": {
+          "type": "string",
+          "description": "Unit system for output. Defaults to the server setting; individual *_unit overrides take precedence.",
+          "enum": [
+            "imperial",
+            "metric"
+          ]
+        },
+        "temperature_unit": {
+          "type": "string",
+          "description": "Override the temperature unit.",
+          "enum": [
+            "F",
+            "C"
+          ]
+        },
+        "wind_speed_unit": {
+          "type": "string",
+          "description": "Override the wind speed unit (\"kn\" is knots).",
+          "enum": [
+            "mph",
+            "kmh",
+            "ms",
+            "kn"
+          ]
+        },
+        "precipitation_unit": {
+          "type": "string",
+          "description": "Override the precipitation unit.",
+          "enum": [
+            "inch",
+            "mm"
+          ]
+        },
+        "pressure_unit": {
+          "type": "string",
+          "description": "Override the pressure unit.",
+          "enum": [
+            "inHg",
+            "hPa"
+          ]
+        },
+        "distance_unit": {
+          "type": "string",
+          "description": "Override the distance, visibility and elevation unit.",
+          "enum": [
+            "mi",
+            "km"
+          ]
+        },
+        "time_format": {
+          "type": "string",
+          "description": "Clock format for times.",
+          "enum": [
+            "12h",
+            "24h"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Get future weather forecast for a location. Use this for upcoming weather predictions (e.g., \"tomorrow\", \"this week\", \"next 7 days\", \"hourly forecast\"). Automatically selects the best data source: NOAA for US locations (more detailed), Open-Meteo for international locations. For current weather, use get_current_conditions. For past weather, use get_historical_weather."
+    }
+  },
+  "get_current_conditions": {
+    "description": "Get the most recent weather observation for a location. Use this for current weather or when asking about \"today's weather\", \"right now\", or recent conditions without a specific historical date range. Returns NOAA station observations for US locations and Open-Meteo model data for international locations. Automatically includes frostbite-risk and heat-stress (WBGT) context when conditions are extreme. For specific past dates or date ranges, use get_historical_weather instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "include_fire_weather": {
+          "type": "boolean",
+          "description": "US locations get NOAA fire-weather indices (Haines, grassland, red-flag); elsewhere, and on source metar, a computed Fosberg Fire Weather Index. Dryness context is model-path only. (default: false)",
+          "default": false
+        },
+        "include_normals": {
+          "type": "boolean",
+          "description": "Include climate normals (30-year averages) for comparison with current conditions, plus US daily records (default: false).",
+          "default": false
+        },
+        "source": {
+          "type": "string",
+          "description": "Data source: \"auto\" (default, selects NOAA for US or Open-Meteo for international), \"noaa\" (US only), \"openmeteo\" (global), or \"metar\" (global airport station observations). Choose \"metar\" when the user wants an ACTUAL or REAL observation rather than a model estimate — \"what is the station actually reporting?\", \"measured\", \"observed conditions\", \"METAR\", \"airport weather\", \"flight category\", \"raw observation\". It returns real instrument readings outside the US, at airports worldwide. It reports from the nearest airport, which may be tens of kilometers from the requested point, and always states the station, its distance, and the age of the observation.",
+          "enum": [
+            "auto",
+            "noaa",
+            "openmeteo",
+            "metar"
+          ],
+          "default": "auto"
+        },
+        "units": {
+          "type": "string",
+          "description": "Unit system for output. Defaults to the server setting; individual *_unit overrides take precedence.",
+          "enum": [
+            "imperial",
+            "metric"
+          ]
+        },
+        "temperature_unit": {
+          "type": "string",
+          "description": "Override the temperature unit.",
+          "enum": [
+            "F",
+            "C"
+          ]
+        },
+        "wind_speed_unit": {
+          "type": "string",
+          "description": "Override the wind speed unit (\"kn\" is knots).",
+          "enum": [
+            "mph",
+            "kmh",
+            "ms",
+            "kn"
+          ]
+        },
+        "precipitation_unit": {
+          "type": "string",
+          "description": "Override the precipitation unit.",
+          "enum": [
+            "inch",
+            "mm"
+          ]
+        },
+        "pressure_unit": {
+          "type": "string",
+          "description": "Override the pressure unit.",
+          "enum": [
+            "inHg",
+            "hPa"
+          ]
+        },
+        "distance_unit": {
+          "type": "string",
+          "description": "Override the distance, visibility and elevation unit.",
+          "enum": [
+            "mi",
+            "km"
+          ]
+        },
+        "time_format": {
+          "type": "string",
+          "description": "Clock format for times.",
+          "enum": [
+            "12h",
+            "24h"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Get the most recent weather observation for a location. Use this for current weather or when asking about \"today's weather\", \"right now\", or recent conditions without a specific historical date range. Returns NOAA station observations for US locations and Open-Meteo model data for international locations. Automatically includes frostbite-risk and heat-stress (WBGT) context when conditions are extreme. For specific past dates or date ranges, use get_historical_weather instead."
+    }
+  },
+  "get_alerts": {
+    "description": "Get active weather alerts, watches, warnings, and advisories for a location. Coverage: the United States (NOAA), Canada (Environment and Climate Change Canada), European MeteoAlarm member countries, Japan (JMA), and the official national CAP feeds of India (NDMA SACHET), the Philippines (PAGASA), Indonesia (BMKG), Mexico (SMN-CONAGUA), Colombia (IDEAM), Saudi Arabia (NCM), New Zealand (MetService), Brazil (INMET), Argentina (SMN) and Thailand (TMD). At country level, like the Philippines: Bahrain, Belize, Botswana, Costa Rica, Ecuador, Libya, Madagascar, Nigeria, Panama, Paraguay, Qatar, Tanzania, the Solomon Islands and the Turks and Caicos Islands. For points in England, also returns Environment Agency flood warnings. All of the above are keyless. With an optional `GOOGLE_WEATHER_API_KEY`, official alerts are also available for ~45+ more territories (Australia and others) via the Google Weather API. Use this for safety-critical weather information when asked about \"any alerts?\", \"weather warnings?\", \"is it safe?\", \"dangerous weather?\", or \"weather watches?\". For forecast data, use get_forecast instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "active_only": {
+          "type": "boolean",
+          "description": "Whether to show only active alerts (default: true)",
+          "default": true
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Get active weather alerts, watches, warnings, and advisories for a location. Coverage: the United States (NOAA), Canada (Environment and Climate Change Canada), European MeteoAlarm member countries, Japan (JMA), and the official national CAP feeds of India (NDMA SACHET), the Philippines (PAGASA), Indonesia (BMKG), Mexico (SMN-CONAGUA), Colombia (IDEAM), Saudi Arabia (NCM), New Zealand (MetService), Brazil (INMET), Argentina (SMN) and Thailand (TMD). At country level, like the Philippines: Bahrain, Belize, Botswana, Costa Rica, Ecuador, Libya, Madagascar, Nigeria, Panama, Paraguay, Qatar, Tanzania, the Solomon Islands and the Turks and Caicos Islands. For points in England, also returns Environment Agency flood warnings. All of the above are keyless. With an optional `GOOGLE_WEATHER_API_KEY`, official alerts are also available for ~45+ more territories (Australia and others) via the Google Weather API. Use this for safety-critical weather information when asked about \"any alerts?\", \"weather warnings?\", \"is it safe?\", \"dangerous weather?\", or \"weather watches?\". For forecast data, use get_forecast instead."
+    }
+  },
+  "get_historical_weather": {
+    "description": "Get historical weather data for a specific date range in the past. Use this when the user asks about weather on specific past dates (e.g., \"yesterday\", \"last week\", \"November 4, 2024\", \"30 years ago\"). Automatically uses NOAA API for recent dates (last 7 days, US only) or Open-Meteo API for older dates (worldwide, back to 1940). Do NOT use for current conditions - use get_current_conditions instead. Dates are interpreted as UTC calendar days; for US timezones the range may include the prior local evening.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "start_date": {
+          "type": "string",
+          "description": "Start date (YYYY-MM-DD), 1940-01-01 or later"
+        },
+        "end_date": {
+          "type": "string",
+          "description": "End date (YYYY-MM-DD); the range is at most 366 days, both dates included"
+        },
+        "limit": {
+          "type": "number",
+          "description": "Maximum number of hourly observations to return (default: 168 = one week, max: 744 = full 31-day hourly window). Applies to hourly output only; daily-granularity output for ranges over 31 days always shows the full range.",
+          "minimum": 1,
+          "maximum": 744,
+          "default": 168
+        },
+        "units": {
+          "type": "string",
+          "description": "Unit system for output. Defaults to the server setting; individual *_unit overrides take precedence.",
+          "enum": [
+            "imperial",
+            "metric"
+          ]
+        },
+        "temperature_unit": {
+          "type": "string",
+          "description": "Override the temperature unit.",
+          "enum": [
+            "F",
+            "C"
+          ]
+        },
+        "wind_speed_unit": {
+          "type": "string",
+          "description": "Override the wind speed unit (\"kn\" is knots).",
+          "enum": [
+            "mph",
+            "kmh",
+            "ms",
+            "kn"
+          ]
+        },
+        "precipitation_unit": {
+          "type": "string",
+          "description": "Override the precipitation unit.",
+          "enum": [
+            "inch",
+            "mm"
+          ]
+        },
+        "pressure_unit": {
+          "type": "string",
+          "description": "Override the pressure unit.",
+          "enum": [
+            "inHg",
+            "hPa"
+          ]
+        },
+        "distance_unit": {
+          "type": "string",
+          "description": "Override the distance, visibility and elevation unit.",
+          "enum": [
+            "mi",
+            "km"
+          ]
+        },
+        "time_format": {
+          "type": "string",
+          "description": "Clock format for times.",
+          "enum": [
+            "12h",
+            "24h"
+          ]
+        }
+      },
+      "required": [
+        "start_date",
+        "end_date"
+      ],
+      "description": "Get historical weather data for a specific date range in the past. Use this when the user asks about weather on specific past dates (e.g., \"yesterday\", \"last week\", \"November 4, 2024\", \"30 years ago\"). Automatically uses NOAA API for recent dates (last 7 days, US only) or Open-Meteo API for older dates (worldwide, back to 1940). Do NOT use for current conditions - use get_current_conditions instead. Dates are interpreted as UTC calendar days; for US timezones the range may include the prior local evening."
+    }
+  },
+  "check_service_status": {
+    "description": "Check whether the upstream weather APIs (NOAA, Open-Meteo) are reachable. Call this after any weather tool returns an error, or before a batch of requests. Returns per-service status and links to the official status pages.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "description": "Check whether the upstream weather APIs (NOAA, Open-Meteo) are reachable. Call this after any weather tool returns an error, or before a batch of requests. Returns per-service status and links to the official status pages."
+    }
+  },
+  "search_location": {
+    "description": "Search for locations by name and get their coordinates. Uses Nominatim (OpenStreetMap) for coverage of cities, towns, villages and hamlets worldwide. The weather tools geocode city_name themselves, so use this to disambiguate an ambiguous place name or to show the candidate matches (e.g., \"Springfield\", \"San Francisco, CA\", \"Small Village, County\") — not as a required first step before a weather call.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Location name to search for (e.g., \"Paris\", \"New York, NY\", \"Tokyo\")"
+        },
+        "limit": {
+          "type": "integer",
+          "description": "Maximum number of results to return (1-50, default: 5)",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 5
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "description": "Search for locations by name and get their coordinates. Uses Nominatim (OpenStreetMap) for coverage of cities, towns, villages and hamlets worldwide. The weather tools geocode city_name themselves, so use this to disambiguate an ambiguous place name or to show the candidate matches (e.g., \"Springfield\", \"San Francisco, CA\", \"Small Village, County\") — not as a required first step before a weather call."
+    }
+  },
+  "get_air_quality": {
+    "description": "Get air quality data including AQI (Air Quality Index), pollutant concentrations, and UV index for a location, worldwide. Use this when asked about \"air quality\", \"pollution\", \"AQI\", \"UV index\", \"safe to exercise outside\", \"pollen count\", \"allergy day\", or health-related environmental conditions. Shows the appropriate AQI scale (US AQI for US locations, European EAQI elsewhere) with health recommendations. In Europe, pollen is included automatically in grains/m³ with no API key; elsewhere a grass/tree/weed Universal Pollen Index (0–5) is included only when an optional GOOGLE_POLLEN_API_KEY is configured, and without that key pollen is not available outside Europe. Near a Canadian AQHI community, Environment and Climate Change Canada's official Air Quality Health Index (observed and forecast) is added. In Singapore, NEA's official 24-hour PSI and measured PM2.5 are added.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "forecast": {
+          "type": "boolean",
+          "description": "Include hourly air quality forecast grouped by day (default: false, shows current only). Number of days controlled by forecast_days.",
+          "default": false
+        },
+        "forecast_days": {
+          "type": "number",
+          "description": "Number of forecast days when forecast=true (1-7, default: 5). 7 days is the maximum the air quality model provides (168 hours).",
+          "minimum": 1,
+          "maximum": 7,
+          "default": 5
+        }
+      },
+      "required": [],
+      "description": "Get air quality data including AQI (Air Quality Index), pollutant concentrations, and UV index for a location, worldwide. Use this when asked about \"air quality\", \"pollution\", \"AQI\", \"UV index\", \"safe to exercise outside\", \"pollen count\", \"allergy day\", or health-related environmental conditions. Shows the appropriate AQI scale (US AQI for US locations, European EAQI elsewhere) with health recommendations. In Europe, pollen is included automatically in grains/m³ with no API key; elsewhere a grass/tree/weed Universal Pollen Index (0–5) is included only when an optional GOOGLE_POLLEN_API_KEY is configured, and without that key pollen is not available outside Europe. Near a Canadian AQHI community, Environment and Climate Change Canada's official Air Quality Health Index (observed and forecast) is added. In Singapore, NEA's official 24-hour PSI and measured PM2.5 are added."
+    }
+  },
+  "get_marine_conditions": {
+    "description": "Get marine conditions including wave height, swell, ocean currents and sea state for any ocean or coastal point worldwide. Use this when asked about \"ocean conditions\", \"wave height\", \"surf conditions\", \"safe to boat\", \"marine forecast\", \"swell\", or \"sea state\". Shows a safety assessment for maritime activities. Near US coasts and the Great Lakes it also shows observed tide times, the current water level and the nearest buoy reading (NOAA). Worldwide it also shows modelled tide times and sea surface temperature (Open-Meteo Marine). NOTE: Data has limited accuracy in coastal areas and is NOT suitable for coastal navigation - always consult official marine forecasts.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "forecast": {
+          "type": "boolean",
+          "description": "Include daily marine forecast (default: false, shows current only). Number of days controlled by forecast_days.",
+          "default": false
+        },
+        "forecast_days": {
+          "type": "number",
+          "description": "Number of forecast days when forecast=true (1-16, default: 5). The marine model typically provides ~10 days of data; trailing days without data are omitted with a note.",
+          "minimum": 1,
+          "maximum": 16,
+          "default": 5
+        }
+      },
+      "required": [],
+      "description": "Get marine conditions including wave height, swell, ocean currents and sea state for any ocean or coastal point worldwide. Use this when asked about \"ocean conditions\", \"wave height\", \"surf conditions\", \"safe to boat\", \"marine forecast\", \"swell\", or \"sea state\". Shows a safety assessment for maritime activities. Near US coasts and the Great Lakes it also shows observed tide times, the current water level and the nearest buoy reading (NOAA). Worldwide it also shows modelled tide times and sea surface temperature (Open-Meteo Marine). NOTE: Data has limited accuracy in coastal areas and is NOT suitable for coastal navigation - always consult official marine forecasts."
+    }
+  },
+  "get_weather_imagery": {
+    "description": "Get weather imagery including radar, satellite and precipitation maps for a location. Use this when asked about \"show radar\", \"satellite image\", \"precipitation map\", \"weather map\", \"animated radar\", or \"what does radar show\". Precipitation/radar is global via RainViewer; satellite is GOES GeoColor (Americas, eastern Pacific) or Himawari-9 infrared (East Asia, Australia, western Pacific) via NASA GIBS. For numerical forecast data, use get_forecast instead.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "type": {
+          "type": "string",
+          "description": "Type of imagery: \"radar\" or \"precipitation\" (global, RainViewer) or \"satellite\" (GOES GeoColor in the Americas and eastern Pacific, Himawari-9 infrared in East Asia, Australia and the western Pacific; NASA GIBS). Default: \"precipitation\"",
+          "enum": [
+            "radar",
+            "satellite",
+            "precipitation"
+          ],
+          "default": "precipitation"
+        },
+        "animated": {
+          "type": "boolean",
+          "description": "Return animated frames showing progression over time (default: false)",
+          "default": false
+        },
+        "composite": {
+          "type": "boolean",
+          "description": "Return a finished map with a location marker as an MCP image block beside the text: radar over a base map, or the latest geostationary satellite scan (Americas, eastern Pacific, East Asia, Australia, western Pacific). Latest frame only; animation stays URL-based. You always receive the image and can describe it; whether it displays inline depends on the client. Default: false",
+          "default": false
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Get weather imagery including radar, satellite and precipitation maps for a location. Use this when asked about \"show radar\", \"satellite image\", \"precipitation map\", \"weather map\", \"animated radar\", or \"what does radar show\". Precipitation/radar is global via RainViewer; satellite is GOES GeoColor (Americas, eastern Pacific) or Himawari-9 infrared (East Asia, Australia, western Pacific) via NASA GIBS. For numerical forecast data, use get_forecast instead."
+    }
+  },
+  "get_lightning_activity": {
+    "description": "Get real-time lightning strike activity and a safety assessment for a location, worldwide. Use this when asked about \"lightning nearby\", \"lightning strikes\", \"thunderstorm activity\", \"is it safe from lightning\", or \"lightning danger\". Provides a 4-level safety assessment (safe/elevated/high/extreme) based on proximity. SAFETY-CRITICAL tool for outdoor activities and severe weather monitoring.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "radius": {
+          "type": "number",
+          "description": "Search radius in kilometers (1-500, default: 100)",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 100
+        },
+        "timeWindow": {
+          "type": "number",
+          "description": "Time window in minutes for historical strikes (5-120, default: 60)",
+          "minimum": 5,
+          "maximum": 120,
+          "default": 60
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Get real-time lightning strike activity and a safety assessment for a location, worldwide. Use this when asked about \"lightning nearby\", \"lightning strikes\", \"thunderstorm activity\", \"is it safe from lightning\", or \"lightning danger\". Provides a 4-level safety assessment (safe/elevated/high/extreme) based on proximity. SAFETY-CRITICAL tool for outdoor activities and severe weather monitoring."
+    }
+  },
+  "get_river_conditions": {
+    "description": "Monitor river levels and flood status for a location, worldwide. Use this when asked about \"river flooding\", \"river level\", \"flood stage\", \"streamflow\", \"safe to kayak\", or \"river conditions\". Four data modes: US locations return NOAA NWPS gauge observations within the search radius, with official flood categories and forecasts. Great Britain returns Environment Agency gauge observations, with no forecast and no flood categories. Canada returns Environment and Climate Change Canada hydrometric station observations (level and discharge), with no forecast and no flood categories. Everywhere else returns Open-Meteo Flood (GloFAS v4) modeled river discharge in m³/s, snapped to the nearest modeled river channel; no official flood-stage thresholds exist for model data. SAFETY-CRITICAL tool for flood-prone areas and water recreation.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "radius": {
+          "type": "number",
+          "description": "Gauge search radius in kilometers (1-500). The default depends on the path: 50 on the US gauge path, 25 on the Great Britain gauge path, 25 on the Canada hydrometric station path. Ignored on the global model path",
+          "minimum": 1,
+          "maximum": 500
+        },
+        "source": {
+          "type": "string",
+          "description": "Data source: \"auto\" (default, selects NOAA for the US, the Environment Agency gauge network in Great Britain, Environment and Climate Change Canada hydrometric stations in Canada, or Open-Meteo elsewhere), \"noaa\" (US only), \"ea\" (Environment Agency river gauges, Great Britain), \"eccc\" (Environment and Climate Change Canada hydrometric stations, Canada), or \"openmeteo\" (global)",
+          "enum": [
+            "auto",
+            "noaa",
+            "openmeteo",
+            "ea",
+            "eccc"
+          ],
+          "default": "auto"
+        },
+        "forecast_days": {
+          "type": "number",
+          "description": "Number of discharge forecast days (1-210, default: 7); global model path only, ignored for US gauge data",
+          "minimum": 1,
+          "maximum": 210,
+          "default": 7
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Monitor river levels and flood status for a location, worldwide. Use this when asked about \"river flooding\", \"river level\", \"flood stage\", \"streamflow\", \"safe to kayak\", or \"river conditions\". Four data modes: US locations return NOAA NWPS gauge observations within the search radius, with official flood categories and forecasts. Great Britain returns Environment Agency gauge observations, with no forecast and no flood categories. Canada returns Environment and Climate Change Canada hydrometric station observations (level and discharge), with no forecast and no flood categories. Everywhere else returns Open-Meteo Flood (GloFAS v4) modeled river discharge in m³/s, snapped to the nearest modeled river channel; no official flood-stage thresholds exist for model data. SAFETY-CRITICAL tool for flood-prone areas and water recreation."
+    }
+  },
+  "get_wildfire_info": {
+    "description": "Monitor active wildfires and fire activity for a location, worldwide. Use this when asked about \"wildfires nearby\", \"fire danger\", \"active fires\", \"wildfire smoke\", \"fire perimeters\", or \"evacuation risk\". Two data modes routed by country: US locations return NIFC named incidents; locations outside the US return NASA FIRMS satellite heat detections (VIIRS, near real-time), clustered by proximity — no fire names or containment exist in satellite data, and detections can include industrial heat sources or agricultural burns. SAFETY-CRITICAL tool for wildfire-prone areas.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "radius": {
+          "type": "number",
+          "description": "Search radius in kilometers (1-500, default: 100)",
+          "minimum": 1,
+          "maximum": 500,
+          "default": 100
+        },
+        "source": {
+          "type": "string",
+          "description": "Data source: \"auto\" (default, routes by country — NIFC named incidents for the US, NASA FIRMS satellite detections elsewhere), \"nifc\" (US incidents only; finds nothing outside the US), or \"firms\" (satellite detections, works anywhere including the US — useful for fires not yet catalogued as incidents)",
+          "enum": [
+            "auto",
+            "nifc",
+            "firms"
+          ],
+          "default": "auto"
+        },
+        "day_range": {
+          "type": "number",
+          "description": "Days of detection history (1-5, default: 1); FIRMS path only, and more than 1 day requires a configured FIRMS_MAP_KEY (keyless data covers the last 24 hours). The NIFC path ignores day_range.",
+          "minimum": 1,
+          "maximum": 5,
+          "default": 1
+        },
+        "detail": {
+          "type": "string",
+          "description": "Output verbosity: \"summary\" (shortest), \"standard\" (default, balanced), or \"full\" (everything the source provides).",
+          "enum": [
+            "summary",
+            "standard",
+            "full"
+          ]
+        }
+      },
+      "required": [],
+      "description": "Monitor active wildfires and fire activity for a location, worldwide. Use this when asked about \"wildfires nearby\", \"fire danger\", \"active fires\", \"wildfire smoke\", \"fire perimeters\", or \"evacuation risk\". Two data modes routed by country: US locations return NIFC named incidents; locations outside the US return NASA FIRMS satellite heat detections (VIIRS, near real-time), clustered by proximity — no fire names or containment exist in satellite data, and detections can include industrial heat sources or agricultural burns. SAFETY-CRITICAL tool for wildfire-prone areas."
+    }
+  },
+  "get_aviation_weather": {
+    "description": "Get aviation weather for an airport or a point, worldwide: SIGMET and G-AIRMET hazards that contain the point, the TAF of the airport (or the nearest TAF airport), that airport METAR, and nearby pilot reports (PIREPs). Use this when asked about a \"TAF\", \"SIGMET\", \"AIRMET\", \"PIREP\", \"turbulence or icing reports\", or \"flying conditions\" at an airport. Pass station as a four-letter ICAO identifier (e.g. KJFK, EGLL), or a location, not both. Output is always in aviation units (knots, statute miles, feet) and UTC times, whatever the unit settings. G-AIRMETs cover the contiguous US only; international SIGMETs are as received by the Aviation Weather Center. Not an official flight briefing.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "station": {
+          "type": "string",
+          "description": "ICAO airport identifier, four characters (e.g. \"KJFK\", \"EGLL\"). Use instead of a location, not with one.",
+          "minLength": 4,
+          "maxLength": 4
+        }
+      },
+      "required": [],
+      "description": "Get aviation weather for an airport or a point, worldwide: SIGMET and G-AIRMET hazards that contain the point, the TAF of the airport (or the nearest TAF airport), that airport METAR, and nearby pilot reports (PIREPs). Use this when asked about a \"TAF\", \"SIGMET\", \"AIRMET\", \"PIREP\", \"turbulence or icing reports\", or \"flying conditions\" at an airport. Pass station as a four-letter ICAO identifier (e.g. KJFK, EGLL), or a location, not both. Output is always in aviation units (knots, statute miles, feet) and UTC times, whatever the unit settings. G-AIRMETs cover the contiguous US only; international SIGMETs are as received by the Aviation Weather Center. Not an official flight briefing."
+    }
+  },
+  "get_space_weather": {
+    "description": "Get space weather from NOAA SWPC: the current planetary Kp index and NOAA geomagnetic storm, radio blackout and solar radiation storm scales, SWPC watches and warnings in effect, the 3-day Kp outlook, and the NOAA OVATION probability of aurora overhead at a location, with whether it is dark there now. Use this when asked about the aurora, northern or southern lights, a geomagnetic storm, or the Kp index. The probability is for aurora overhead, not a visibility forecast, and excludes cloud cover (cloud cover is in get_current_conditions).",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        }
+      },
+      "required": [],
+      "description": "Get space weather from NOAA SWPC: the current planetary Kp index and NOAA geomagnetic storm, radio blackout and solar radiation storm scales, SWPC watches and warnings in effect, the 3-day Kp outlook, and the NOAA OVATION probability of aurora overhead at a location, with whether it is dark there now. Use this when asked about the aurora, northern or southern lights, a geomagnetic storm, or the Kp index. The probability is for aurora overhead, not a visibility forecast, and excludes cloud cover (cloud cover is in get_current_conditions)."
+    }
+  },
+  "get_agricultural_weather": {
+    "description": "Get agricultural weather for the next 7 days: daily growing degree days (GDD), reference evapotranspiration (ET0) and precipitation, with soil temperature at four depths and soil moisture in five layers. Use this for planting, crop development and irrigation questions. Pass start_date for a season-to-date GDD total. The data is modelled (DWD ICON via Open-Meteo) for the grid cell, not measured in the field.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "units": {
+          "type": "string",
+          "description": "Unit system for output. Defaults to the server setting; individual *_unit overrides take precedence.",
+          "enum": [
+            "imperial",
+            "metric"
+          ]
+        },
+        "temperature_unit": {
+          "type": "string",
+          "description": "Override the temperature unit.",
+          "enum": [
+            "F",
+            "C"
+          ]
+        },
+        "wind_speed_unit": {
+          "type": "string",
+          "description": "Override the wind speed unit (\"kn\" is knots).",
+          "enum": [
+            "mph",
+            "kmh",
+            "ms",
+            "kn"
+          ]
+        },
+        "precipitation_unit": {
+          "type": "string",
+          "description": "Override the precipitation unit.",
+          "enum": [
+            "inch",
+            "mm"
+          ]
+        },
+        "pressure_unit": {
+          "type": "string",
+          "description": "Override the pressure unit.",
+          "enum": [
+            "inHg",
+            "hPa"
+          ]
+        },
+        "distance_unit": {
+          "type": "string",
+          "description": "Override the distance, visibility and elevation unit.",
+          "enum": [
+            "mi",
+            "km"
+          ]
+        },
+        "time_format": {
+          "type": "string",
+          "description": "Clock format for times.",
+          "enum": [
+            "12h",
+            "24h"
+          ]
+        },
+        "crop": {
+          "type": "string",
+          "description": "Crop for the GDD base and cap (project heuristic).",
+          "enum": [
+            "corn",
+            "soybean",
+            "wheat",
+            "cotton"
+          ]
+        },
+        "base_temperature": {
+          "type": "number",
+          "description": "Custom GDD base in the temperature unit; replaces the crop base and drops any cap."
+        },
+        "start_date": {
+          "type": "string",
+          "description": "Planting date YYYY-MM-DD, up to 366 days back, for a season-to-date GDD total."
+        }
+      },
+      "required": [],
+      "description": "Get agricultural weather for the next 7 days: daily growing degree days (GDD), reference evapotranspiration (ET0) and precipitation, with soil temperature at four depths and soil moisture in five layers. Use this for planting, crop development and irrigation questions. Pass start_date for a season-to-date GDD total. The data is modelled (DWD ICON via Open-Meteo) for the grid cell, not measured in the field."
+    }
+  },
+  "get_climate_trend": {
+    "description": "Get the observed change per decade in annual mean temperature and annual precipitation at a point, from 1950 to the last complete year, with a 90 % range. Use this when asked whether it has got warmer or wetter here. The data is ERA5 reanalysis for the grid cell, not a station record, and never a projection.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "latitude": {
+          "type": "number",
+          "description": "Latitude (-90 to 90). Not required if location_name or city_name is provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude (-180 to 180). Not required if location_name or city_name is provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "location_name": {
+          "type": "string",
+          "description": "A saved location alias, e.g. \"home\". List them with list_saved_locations."
+        },
+        "city_name": {
+          "type": "string",
+          "description": "A place name to geocode, e.g. \"Paris, France\". Include state or country to disambiguate."
+        },
+        "units": {
+          "type": "string",
+          "description": "Unit system for output. Defaults to the server setting; individual *_unit overrides take precedence.",
+          "enum": [
+            "imperial",
+            "metric"
+          ]
+        },
+        "temperature_unit": {
+          "type": "string",
+          "description": "Override the temperature unit.",
+          "enum": [
+            "F",
+            "C"
+          ]
+        },
+        "precipitation_unit": {
+          "type": "string",
+          "description": "Override the precipitation unit.",
+          "enum": [
+            "inch",
+            "mm"
+          ]
+        },
+        "start_year": {
+          "type": "integer",
+          "description": "First year of the trend, 1950 to 29 years before the last complete year.",
+          "minimum": 1950,
+          "default": 1950
+        }
+      },
+      "required": [],
+      "description": "Get the observed change per decade in annual mean temperature and annual precipitation at a point, from 1950 to the last complete year, with a 90 % range. Use this when asked whether it has got warmer or wetter here. The data is ERA5 reanalysis for the grid cell, not a station record, and never a projection."
+    }
+  },
+  "save_location": {
+    "description": "Save a location for easy reuse in weather queries. Use this when a user wants to save a frequently used location like \"home\", \"work\", \"cabin\", or \"aunt lisa's house\". Accepts either a location query (which will be geocoded automatically) or direct coordinates. Saved locations can then be used with any weather tool by providing location_name instead of coordinates. SMART UPDATES: If the alias already exists, any field you omit is preserved (including description, alternateNames, and notes) — provide only what you want to change (e.g. just name/activities, without location details, to update those while preserving coordinates and metadata). Pass an empty value (\"\" or []) to explicitly clear a field. (name cannot be cleared — an empty name keeps the current one.)",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "alias": {
+          "type": "string",
+          "description": "Short name/alias for this location (e.g., \"home\", \"work\", \"cabin\"). Will be lowercased automatically. Max 50 characters.",
+          "maxLength": 50
+        },
+        "location_query": {
+          "type": "string",
+          "description": "Location to geocode and save (e.g., \"Seattle, WA\", \"Paris, France\", \"Lake Tahoe, CA\"). Looked up the same way as city_name; search_location with the same text shows where it will be saved. Not required if latitude/longitude provided."
+        },
+        "latitude": {
+          "type": "number",
+          "description": "Latitude if providing coordinates directly. Not required if location_query provided.",
+          "minimum": -90,
+          "maximum": 90
+        },
+        "longitude": {
+          "type": "number",
+          "description": "Longitude if providing coordinates directly. Not required if location_query provided.",
+          "minimum": -180,
+          "maximum": 180
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name for the location (required when using latitude/longitude). E.g., \"My Home in Seattle\"",
+          "maxLength": 500
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description for natural language matching (e.g., \"My sister's house\", \"The lake house\"). Helps Claude understand contextual references.",
+          "maxLength": 500
+        },
+        "alternateNames": {
+          "type": "array",
+          "description": "Alternate names/aliases for this location (e.g., [\"sister's place\", \"Jane's house\"]). Enables more natural language queries.",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "maxItems": 20
+        },
+        "notes": {
+          "type": "string",
+          "description": "Freeform notes about this location for future reference",
+          "maxLength": 2000
+        },
+        "activities": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "maxItems": 20,
+          "description": "Optional activities you do at this location (e.g., [\"boating\", \"fishing\"], [\"hiking\", \"camping\"]). Helps AI provide relevant weather information. Each activity max 50 characters."
+        }
+      },
+      "required": [
+        "alias"
+      ],
+      "description": "Save a location for easy reuse in weather queries. Use this when a user wants to save a frequently used location like \"home\", \"work\", \"cabin\", or \"aunt lisa's house\". Accepts either a location query (which will be geocoded automatically) or direct coordinates. Saved locations can then be used with any weather tool by providing location_name instead of coordinates. SMART UPDATES: If the alias already exists, any field you omit is preserved (including description, alternateNames, and notes) — provide only what you want to change (e.g. just name/activities, without location details, to update those while preserving coordinates and metadata). Pass an empty value (\"\" or []) to explicitly clear a field. (name cannot be cleared — an empty name keeps the current one.)"
+    }
+  },
+  "list_saved_locations": {
+    "description": "List all saved locations. Use this when a user wants to see their saved locations or asks \"what locations do I have saved?\" or \"show my saved places\". Helpful for reminding users what location names they can use with weather tools.",
+    "parameters": {
+      "type": "object",
+      "properties": {},
+      "required": [],
+      "description": "List all saved locations. Use this when a user wants to see their saved locations or asks \"what locations do I have saved?\" or \"show my saved places\". Helpful for reminding users what location names they can use with weather tools."
+    }
+  },
+  "get_saved_location": {
+    "description": "Get details for a specific saved location. Use this when a user wants to view information about a particular saved location, like \"show me details for my home location\" or \"what are the coordinates for my cabin?\".",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "alias": {
+          "type": "string",
+          "description": "The alias/name of the saved location to retrieve (e.g., \"home\", \"work\")"
+        }
+      },
+      "required": [
+        "alias"
+      ],
+      "description": "Get details for a specific saved location. Use this when a user wants to view information about a particular saved location, like \"show me details for my home location\" or \"what are the coordinates for my cabin?\"."
+    }
+  },
+  "remove_saved_location": {
+    "description": "Remove a saved location. Use this when a user wants to delete a saved location, like \"remove my work location\" or \"delete the cabin from saved locations\".",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "alias": {
+          "type": "string",
+          "description": "The alias/name of the saved location to remove (e.g., \"home\", \"work\")"
+        }
+      },
+      "required": [
+        "alias"
+      ],
+      "description": "Remove a saved location. Use this when a user wants to delete a saved location, like \"remove my work location\" or \"delete the cabin from saved locations\"."
+    }
+  }
+}

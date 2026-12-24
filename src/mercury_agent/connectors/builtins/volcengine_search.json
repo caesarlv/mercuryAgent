@@ -1,0 +1,130 @@
+{
+  "web_search": {
+    "description": "\n    联网搜索 API 调用，支持网页和图片搜索\n    Args:\n        Query (str): 搜索 query，1~100 个字符\n        Count (int): 返回条数；默认 web 为 10 条，image 为 5 条；web 最多 50 条，image 最多 5 条\n        SearchType (str): 搜索类型，仅支持 web 或 image\n        TimeRange (str): web 搜索时间范围，可选 OneDay/OneWeek/OneMonth/OneYear 或日期区间\n        AuthLevel (int): 权威等级过滤，0 为默认，1 为非常权威\n        NeedContent (bool): 是否返回网页正文，仅支持 web\n        NeedUrl (bool): 是否返回网页 URL，仅支持 web\n        Sites (str): 仅搜索指定站点，以 | 分隔，最多 20 个，仅支持 web\n        BlockHosts (str): 排除指定站点，以 | 分隔，最多 5 个，仅支持 web\n        Industry (str): 行业搜索，可选 finance、game 或 gov，仅支持 web\n        QueryRewrite (bool): 是否启用查询改写\n        ContentFormats (str): 网页正文格式，可选 text 或 markdown，仅支持 web\n    Returns:\n        联网搜索结果返回结构\n    ",
+    "parameters": {
+      "properties": {
+        "Query": {
+          "title": "Query",
+          "type": "string"
+        },
+        "Count": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Count"
+        },
+        "SearchType": {
+          "default": "web",
+          "title": "Searchtype",
+          "type": "string"
+        },
+        "TimeRange": {
+          "default": "",
+          "title": "Timerange",
+          "type": "string"
+        },
+        "AuthLevel": {
+          "default": 0,
+          "title": "Authlevel",
+          "type": "integer"
+        },
+        "NeedContent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Needcontent"
+        },
+        "NeedUrl": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Needurl"
+        },
+        "Sites": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sites"
+        },
+        "BlockHosts": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Blockhosts"
+        },
+        "Industry": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Industry"
+        },
+        "QueryRewrite": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queryrewrite"
+        },
+        "ContentFormats": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contentformats"
+        }
+      },
+      "required": [
+        "Query"
+      ],
+      "title": "web_searchArguments",
+      "type": "object",
+      "description": "\n    联网搜索 API 调用，支持网页和图片搜索\n    Args:\n        Query (str): 搜索 query，1~100 个字符\n        Count (int): 返回条数；默认 web 为 10 条，image 为 5 条；web 最多 50 条，image 最多 5 条\n        SearchType (str): 搜索类型，仅支持 web 或 image\n        TimeRange (str): web 搜索时间范围，可选 OneDay/OneWeek/OneMonth/OneYear 或日期区间\n        AuthLevel (int): 权威等级过滤，0 为默认，1 为非常权威\n        NeedContent (bool): 是否返回网页正文，仅支持 web\n        NeedUrl (bool): 是否返回网页 URL，仅支持 web\n        Sites (str): 仅搜索指定站点，以 | 分隔，最多 20 个，仅支持 web\n        BlockHosts (str): 排除指定站点，以 | 分隔，最多 5 个，仅支持 web\n        Industry (str): 行业搜索，可选 finance、game 或 gov，仅支持 web\n        QueryRewrite (bool): 是否启用查询改写\n        ContentFormats (str): 网页正文格式，可选 text 或 markdown，仅支持 web\n    Returns:\n        联网搜索结果返回结构\n    "
+    }
+  }
+}

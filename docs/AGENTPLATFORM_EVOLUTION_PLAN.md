@@ -102,13 +102,13 @@ flowchart LR
 
 **对照 Aira：** `mcp_definitions/`、`skill_definitions/`、`agent_runtime.py` 的工具解析。
 
-**已完成：** 增加内存版 `ToolRegistry`，将 Python `count_words` 和 MCPAdapter 发现的工具按公开名登记，并记录 Python 模块或 MCP server/原始工具名、描述和 JSON 输入 schema。`learning-agent.toml` 已把 `mcp:*` 换成逐项清单；`writing-coach` 只获得 `count_words`。新增 `GET /api/v1/tools` 可在 Swagger 检查工具目录，启动时也会明确报告注册清单或配置中缺失的工具。教学说明见 [`docs/learning/tool-registry.md`](learning/tool-registry.md)。
+**已完成**　保留 `ToolRegistry` 与 Agent 精确清单，并完成[连接器四阶段演进](learning/connectors.md)。启动读取内置目录或 SQLite，注册工具代理。按用户和问题筛选，首次使用才建连。可通过 `/connectors` 同步目录、授权、预览和查看调用记录。
 
 **要理解：** MCP 是工具的连接/发现协议；Agent 的工具列表是授权与能力配置。连接了 MCP 服务器，不等于每个 Agent 都应该拿到它的所有工具。MCP server 配置、工具发现结果、Registry 目录、Agent 可用工具是四个不同对象。
 
 **完成标志：** 能在配置里为不同 Agent 指定不同工具；工具缺失时启动检查或调用时返回明确错误；工具说明和参数 schema 可以检查；不在定义中的 MCP 工具不会被 Agent 调用。本阶段已完成。
 
-**安全边界：** 当前项目只连接本地配置的 MCP。不要为了“插件化”允许任意用户上传命令并启动子进程；MCP 命令和可访问目录应由可信配置控制。
+**安全边界：** 当前项目连接本地可信配置的 stdio 服务和预设的 HTTPS MCP 地址。不要为了“插件化”允许任意用户上传命令并启动子进程；MCP 命令和可访问目录应由可信配置控制。
 
 ### 第 5 阶段：把 Skill 加入定义解析流程 ✅ 已完成
 

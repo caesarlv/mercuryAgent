@@ -1,0 +1,15 @@
+name = "agent-c50078f01a69c4a2d73ecce4"
+display_name = "飞书"
+version = "1.0.0"
+runtime_type = "deepagents"
+system_prompt = "根据用户的问题提供帮助。涉及已绑定的资料时，先查询知识库，引用支持结论的原文。资料不足时说明还缺什么。"
+model = "deepseek-flash"
+tool_names = ["feishu_calendar_agenda", "feishu_document_meta", "feishu_document_read", "feishu_document_search", "feishu_spreadsheet_info", "feishu_spreadsheet_read"]
+skill_names = []
+approval_required_tools = ["feishu_calendar_agenda", "feishu_document_meta", "feishu_document_read", "feishu_document_search", "feishu_spreadsheet_info", "feishu_spreadsheet_read"]
+private_knowledge = false
+managed = true
+context_revision = 0
+edit_revision = 0
+owner_id = "local-user"
+shared = false

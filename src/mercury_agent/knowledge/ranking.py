@@ -7,6 +7,7 @@ from collections import Counter
 from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import PurePath
+from statistics import median
 
 _HAN = r"\u3400-\u4dbf\u4e00-\u9fff\U00020000-\U0002fa1f"
 _WORD = re.compile(rf"[{_HAN}]+|[a-z0-9]+(?:[-_./][a-z0-9]+)*(?:\+\+|#)?")
@@ -30,7 +31,7 @@ _CODE = re.compile(
 )
 _NUMERIC_PREFIX = frozenset("http rfc iso port 端口 误码 障码 态码 编号 代码".split())
 _MAX_TERMS = 64
-_RRF_K = 32
+RRF_K = 32
 # 这是待结合本地标注样本校准的初始阈值，不能把“总有一个最近邻”当成有答案。
 _MIN_DENSE = 0.58
 _DENSE_MARGIN = 0.15
@@ -84,6 +85,34 @@ def _query_words(text: str) -> list[str]:
 def match_query(text: str) -> str:
     """生成有界 MATCH 表达式，调用方仍须通过 SQL 参数绑定整个返回值。"""
     return " OR ".join(f'"{_fts_atom(w)}"' for w in _query_words(text))
+
+
+def bm25_text(text: str, *, query: bool = False) -> str:
+    """给 Milvus whitespace 分词器提供词元，保留正文词频，限制查询词数量。"""
+    if query:
+        return " ".join(_fts_atom(w) for w in _query_words(text))
+    return " ".join(terms(text))
+
+
+def cosine(query: list[float], vector: list[float]) -> float:
+    """只对原生 RRF 候选复核语义证据，避免把融合排名当作相似度。"""
+    if len(query) != len(vector) or not query:
+        return 0.0
+    norm = math.hypot(*query) * math.hypot(*vector)
+    if not norm or not math.isfinite(norm):
+        return 0.0
+    return math.sumprod(query, vector) / norm
+
+
+def _semantic_floor(scores: list[float], *, adaptive: bool) -> float:
+    """高分候选保留原有门槛。中等相似度还需明显高于本次查询的背景分。"""
+    best = max(scores, default=0.0)
+    strict = max(_MIN_DENSE, best - _DENSE_MARGIN)
+    if not adaptive or len(scores) < 5:
+        return strict
+    # 同义改写的绝对余弦可能很低。背景分过于集中时保守拒绝，避免强行选最近邻。
+    relative = max(0.35, median(scores) + 0.12, best - 0.04)
+    return min(strict, relative)
 
 
 def _ranks(
@@ -148,8 +177,9 @@ def fuse(
     *,
     top_k: int = 5,
     mode: str = "hybrid",
+    native: list[tuple[str, float]] | None = None,
 ) -> list[dict]:
-    """先验证命中证据，再以加权 RRF、关键词覆盖和连续短语重排，最后贪心选取。"""
+    """原生混合保留 Milvus 融合分。独立分路仅用于单路、补充召回和离线基线。"""
     if mode not in {"lexical", "dense", "hybrid"}:
         raise ValueError("mode 须为 lexical、dense 或 hybrid")
     words = _query_words(query)
@@ -162,12 +192,19 @@ def fuse(
     codes.update(b for a, b in pairs if a in _NUMERIC_PREFIX and b.isdigit())
     lex = _ranks(lexical, chunks) if mode != "dense" else {}
     vec = _ranks(dense, chunks, dense=True) if mode != "lexical" else {}
+    fused = _ranks(native or [], chunks)
+    if native is not None:
+        # dense 在原生模式中只提供本地算出的余弦，不允许它额外引入候选或产生单路名次。
+        vec = {cid: pair for cid, pair in vec.items() if cid in fused}
     best_dense = max((score for _, score in vec.values()), default=0.0)
+    floor = _semantic_floor(
+        [v for _, v in vec.values()], adaptive=native is not None or mode == "dense"
+    )
     # 版本和错误码侧重精确通路，自然语言略偏向语义。单路时归一化到 1。
     wl = (0.70 if codes else 0.45) if lex and best_dense >= _WEAK_DENSE else float(bool(lex))
     wd = 1.0 - wl
     rows = []
-    for cid in sorted(lex.keys() | vec.keys()):
+    for cid in sorted(lex.keys() | vec.keys() | fused.keys()):
         row = chunks[cid]
         if not row["text"].strip():
             continue
@@ -179,9 +216,11 @@ def fuse(
             continue
         lr, ls = lex.get(cid, (None, None))
         dr, ds = vec.get(cid, (None, None))
+        if native is not None:
+            dr = None
         coverage = len(found) / len(wanted)
         # 单个无区分度的词、长问题偶然碰到的一个二元组，都不足以作为词法证据。
-        lexical_ok = lr is not None and (
+        lexical_ok = (lr is not None or cid in fused) and (
             bool(codes)
             or (
                 coverage >= 0.25
@@ -189,7 +228,7 @@ def fuse(
                 and (len(found) >= 2 or len(wanted) <= 2)
             )
         )
-        dense_ok = ds is not None and ds >= max(_MIN_DENSE, best_dense - _DENSE_MARGIN)
+        dense_ok = ds is not None and ds >= floor
         if not lexical_ok and not dense_ok:
             continue
         title = len(wanted.intersection(heading)) / len(wanted)
@@ -199,12 +238,22 @@ def fuse(
             else coverage
         )
         # rank 从 1 开始，原始 BM25 与余弦量纲不同，不直接相加。
-        rrf = wl / (_RRF_K + lr) if lr else 0.0
-        if dr and ds >= _WEAK_DENSE:
-            rrf += wd / (_RRF_K + dr)
+        if cid in fused:
+            # Milvus 使用两路倒数排名之和，理论上限为 2/(k+1)。
+            rrf = fused[cid][1]
+            rank_signal = min(1.0, (RRF_K + 1) * rrf / 2)
+        elif native is not None:
+            # 尚无向量的版本只能用 FTS5 补召回，不为其伪造 Milvus 分数。
+            rrf = None
+            rank_signal = (RRF_K + 1) / (RRF_K + lr)
+        else:
+            rrf = wl / (RRF_K + lr) if lr else 0.0
+            if dr and ds >= _WEAK_DENSE:
+                rrf += wd / (RRF_K + dr)
+            rank_signal = (RRF_K + 1) * rrf
         evidence = 0.70 * coverage + 0.20 * phrase + 0.10 * title
         semantic = max(0.0, min(1.0, ds or 0.0))
-        score = 0.32 * (_RRF_K + 1) * rrf + 0.38 * max(evidence, semantic) + 0.30 * evidence
+        score = 0.32 * rank_signal + 0.38 * max(evidence, semantic) + 0.30 * evidence
         hit = {
             **row,
             "score": min(1.0, score),

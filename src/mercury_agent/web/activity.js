@@ -1,4 +1,4 @@
-// 对话和手记使用同一份事件协议。每个工具调用只有一个可展开的节点。
+// 每个工具调用只有一个可展开的节点。
 function createActivity(parent) {
   const el = (tag, text, cls) => {
     const element = document.createElement(tag);
@@ -45,8 +45,6 @@ function createActivity(parent) {
     .failed i{background:#a6a9b0}
     .skipped>summary{color:#63666f;font-size:13px}
     .skipped>summary:after{margin-left:auto}
-    .accepted i{background:#24845a}
-    .accepted .label{color:#24704f}
     article{overflow-wrap:anywhere;padding:0 0 14px 22px;font-size:13px}
     p{margin:2px 0 6px;white-space:pre-wrap}
     a{display:block;color:#0066cc;text-decoration:none}
@@ -54,28 +52,36 @@ function createActivity(parent) {
     section{margin-top:10px}
     @media(max-width:580px){.list{padding:0 9px}.list summary{gap:6px}.title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}article{padding-left:0}summary{gap:7px}.headline{font-size:13px}}
   `), panel);
-  const names = {search_frontier:"检索", read_source:"阅读", save_insight:"核对"};
+  const names = {memory_search:"查询记忆", memory_add:"新增记忆", memory_update:"更新记忆", memory_delete:"删除记忆",search_web:"检索", read_source:"阅读",
+    query_agent_library:"查专属资料", ask_knowledge_agent:"查共享资料"};
   const rows = new Map();
   const sourcesByUrl = new Map();
   const hostName = source => {
     try { return new URL(source.url).hostname.replace(/^www[.]/,"") } catch { return "" }
   };
   let done = false;
+  let failedAction;
   function refresh() {
     const all = [...rows.values()];
     const running = all.filter(r => r.pending);
     const tools = all.filter(r => !r.memory);
     const totals = [];
-    const searches = tools.filter(r=>r.name==="search_frontier").length;
+    const searches = tools.filter(r=>r.name==="search_web").length;
     const count = accepts => [...sourcesByUrl.values()].filter(accepts).length;
-    const read = count(s=>s.state==="已读" || s.state==="已采纳");
-    const accepted = count(s=>s.state==="已采纳");
+    const read = count(s=>s.state==="已读");
     if (searches) totals.push("检索 "+searches+" 次");
     if (read) totals.push("已读 "+read+" 篇");
-    if (accepted) totals.push("采纳 "+accepted+" 篇");
-    if (!totals.length) totals.push(tools.length ? tools.length+" 次工具调用" : "记忆记录");
-    const failures = all.filter(r => r.failed);
-    if (failures.length && !accepted) {
+    const summaries = count(s=>s.state==="摘要");
+    if (summaries) totals.push("摘要 "+summaries+" 条");
+    if (!totals.length && tools.length) totals.push(tools.length+" 次工具调用");
+    const recalled=all.find(r=>r.name==="memory_retrieved" && r.origin);
+    if(recalled)totals.push("已参考"+recalled.origin);
+    // 连续审批时优先显示最近一次决定，之前的回执仍可展开查看。
+    const receipt = all.filter(r=>r.receipt).at(-1);
+    if(receipt)totals.unshift(receipt.receipt);
+    if(!totals.length)totals.push("记忆记录");
+    const failures = all.filter(r => r.failed && r!==receipt);
+    if (failures.length) {
       const onlyPages=failures.every(r=>r.name==="read_source");
       totals.push(failures.length+(onlyPages?" 次未读到正文":" 次未完成"));
     }
@@ -90,16 +96,28 @@ function createActivity(parent) {
   function failureText(name,text) {
     if (name==="read_source" && /原文不可读|未能完成正文读取|工具执行失败或超时|无效的当轮来源/.test(text))
       return "未能读取正文";
-    if (name==="search_frontier" && /请|不得|已查过/.test(text))
+    if (name==="search_web" && /请|不得|已查过/.test(text))
       return text.includes("已查过")?"已检索相同条件":"本次检索未返回可用资料";
-    if (name==="save_insight" && /请|不得|必须|写出|story|subject|quote|工具执行失败/.test(text))
-      return "这条建议未通过收录检查";
     return text;
   }
   function push(type, data = {}) {
-    const memory = {memory_retrieved:"检索记忆",memory_saved:"保存记忆",memory_save_failed:"保存记忆"}[type];
-    if (done || (!memory && type!=="tool_started" && type!=="tool_finished")) return false;
+    const memory = {memory_retrieved:"检索记忆",memory_queued:"整理记忆",memory_unchanged:"保存记忆",memory_saved:"保存记忆",memory_save_failed:"保存记忆"}[type];
+    if ((done && !memory) || (!memory && type!=="tool_started" && type!=="tool_finished")) return false;
+    const failed=data.status==="failed" || type==="memory_save_failed";
+    const explicit=data.source==="explicit" || data.status==="rejected" || data.action;
+    const count=data.count??data.origins?.length??0;
+    // 实时流和历史回放都在创建行之前过滤例行事件，避免留下空的过程栏。
+    if(memory && !explicit && !failed && data.status!=="unavailable" && (
+      type==="memory_queued" || type==="memory_unchanged" ||
+      (type==="memory_saved" || type==="memory_retrieved") && !count
+    ))return false;
     const name = data.tool_name || type;
+    // 取消也可能返回工具错误。优先采用独立的审批卡和最终回执，避免重复或误报。
+    if (["memory_add","memory_update","memory_delete"].includes(name)) {
+      if(failed)failedAction=name.slice("memory_".length);
+      return false;
+    }
+    if(memory && explicit)failedAction=null;
     const pending = type==="tool_started";
     const prior = !pending && !data.call_id && [...rows.values()].find(r=>r.name===name && r.pending);
     const key = data.call_id || prior?.key || Symbol();
@@ -117,34 +135,48 @@ function createActivity(parent) {
     if (pending && row.pending===false) return true;
     host.hidden=false;
     row.pending=pending;
-    row.failed=data.status==="failed" || type==="memory_save_failed";
+    row.failed=failed;
     row.item.className=pending?"busy":row.failed?"failed":"";
     row.input=data.input ?? row.input;
     const input=row.input;
     const args=typeof input==="string" ? input : Object.entries(input||{}).filter(([,v])=>v!=null && v!=="").map(([k,v])=>k+"　"+v).join("\n");
     const sources=data.sources || [];
-    row.title.textContent=memory || input?.关键词 || input?.文章 || sources[0]?.title ||
-      (name==="save_insight" ? "核对引用与建议" : names[name] || name);
+    row.title.textContent=memory || input?.关键词 || input?.文章 || sources[0]?.title || names[name] || name;
     row.title.title=row.title.textContent;
     row.time.textContent=Number.isFinite(data.duration_ms) ? (data.duration_ms<1000 ? data.duration_ms+" ms" : (data.duration_ms/1000).toFixed(1)+" 秒") : "";
-    const result=failureText(name,data.error || "") || data.output || (memory && !row.failed ? (data.count??0)+" 条" : "");
+    const result=failureText(name,data.error || "") || data.output || (memory && !row.failed ? count+" 条" : "");
     row.status.textContent=pending?"进行中":row.failed?(result||"未完成"):names[name]||memory?result||"已完成":"已完成";
-    if (name==="save_insight" && row.failed && !sources.length && !args)
-      row.status.textContent="这条建议未通过核对，未写入手记";
     row.body.replaceChildren();
+    if(memory){
+      const labels={profile:"默认天气城市",recent_weather:"近期天气查询",semantic:"语义记忆",explicit:"个人记忆与指令",preference:"范围偏好",fact:"个人事实",procedure:"已审核经验",episode:"历史任务"};
+      const origins=[...new Set((data.origins||[]).map(k=>labels[k]).filter(Boolean))];
+      if(data.action)row.title.title=row.title.textContent=({add:"新增记忆",update:"更新记忆",delete:"删除记忆"})[data.action] || memory;
+      if(type==="memory_retrieved" && !row.failed){
+        row.origin=origins.join("、");
+        row.status.textContent=({skipped:"本轮跳过",unavailable:"检索暂不可用，继续对话",explicit:"沿用本次指定地点"})[data.status]
+          || (count ? [count+" 条",...origins].join(" · ") : "没有匹配的记忆");
+        if(data.status==="unavailable")row.receipt="记忆检索暂不可用";
+      } else if(row.failed){
+        row.receipt=type==="memory_retrieved"?"记忆检索失败":"记忆操作未完成";
+        row.status.textContent=result || row.receipt;
+      } else if(type==="memory_queued"){
+        row.receipt=row.status.textContent="已排队 · 等待整理";
+      } else if(explicit){
+        const success = ({delete:"已删除记忆",update:"已更新记忆"})[data.action] || "已保存到记忆与偏好";
+        row.receipt = data.status==="rejected" ? "已取消，记忆未变" :
+          count>0 ? success : "内容相同，记忆未变";
+        row.status.textContent=row.receipt;
+      }
+      const link=el("a","管理我的记忆 ↗");link.href="/memories";link.target="_blank";link.rel="noopener";
+      row.body.append(link);
+    }
     if (name==="read_source" && sources.length) {
       const source=sources[0];
       const page=hostName(source);
       const info=row.failed?result:source.date||"日期待核";
       row.status.textContent=[page,info].filter(Boolean).join(" · ");
     }
-    if (name==="save_insight" && !pending && !row.failed && sources[0]?.title) {
-      row.title.textContent=sources[0].title;
-      row.title.title=row.title.textContent;
-      row.status.textContent=[hostName(sources[0]),sources[0].date,"原句已核对"].filter(Boolean).join(" · ");
-      row.item.classList.add("accepted");
-    }
-    if (name==="search_frontier" && sources.length) {
+    if (name==="search_web" && sources.length) {
       const sites = [...new Set(sources.map(hostName).filter(Boolean))];
       if (sites.length) row.status.textContent += " · " + sites.slice(0,3).join("、") + (sites.length>3?" 等":"");
     }
@@ -155,7 +187,8 @@ function createActivity(parent) {
     for (const source of sources) {
       let url;
       try {url=new URL(source.url)} catch {continue}
-      if (url.protocol!=="https:" || url.username || url.password) continue;
+      const publicGov = !!names[name] && url.protocol==="http:" && /(^|[.])gov[.]cn$/.test(url.hostname) && !url.port;
+      if ((url.protocol!=="https:" && !publicGov) || url.username || url.password) continue;
       const block=el("section"), link=el("a",(source.title || url.hostname)+" ↗");
       link.href=url.href;
       link.target="_blank";
@@ -163,27 +196,21 @@ function createActivity(parent) {
       const info=el("small");
       let record=sourcesByUrl.get(url.href);
       if (!record) {
-        record={labels:[],excerpts:[],state:""};
+        record={labels:[],state:""};
         sourcesByUrl.set(url.href,record);
       }
       record.labels.push(info);
-      if (source.state==="已采纳" || !record.state || record.state==="候选") record.state=source.state;
+      if (!record.state || record.state==="候选" ||
+          (["摘要","待阅读"].includes(record.state) && source.state==="已读")) record.state=source.state;
       if (source.date) record.date=source.date;
       if (name==="read_source" && row.failed) record.state="读取失败";
-      if (name==="read_source" && !row.failed && record.state!=="已采纳") record.state="已读";
+      if (name==="read_source" && !row.failed && source.state!=="摘要") record.state="已读";
       for (const label of record.labels)
         label.textContent=[url.hostname,record.date,record.state].filter(Boolean).join(" · ");
       block.append(link,info);
-      const excerpt=el("p");
-      record.excerpts.push(excerpt);
-      block.append(excerpt);
       if (source.quote && !/skip to (?:main )?content|press enter to search|opens in a new window/i.test(source.quote)) {
-        if (source.state==="已采纳") {
-          record.quote=source.quote;
-          for(const place of record.excerpts) place.textContent="“"+record.quote+"”";
-        } else if (!record.quote) excerpt.textContent=source.quote;
+        block.append(el("p",source.quote));
       }
-      if (record.quote) excerpt.textContent="“"+record.quote+"”";
       row.body.append(block);
     }
     if (!row.body.childElementCount) row.body.append(el("p",pending?"等待返回结果…":memory?"仅记录条数，不展示记忆正文。":"没有返回更多信息。"));
@@ -192,11 +219,8 @@ function createActivity(parent) {
   }
   function finish() {
     if (done) return;
+    if(failedAction)push("memory_save_failed",{action:failedAction});
     done=true;
-    for (const source of sourcesByUrl.values()) {
-      if (source.state!=="已读") continue;
-      for (const label of source.labels) label.textContent+=" · 未收录";
-    }
     for (const r of rows.values()) if (r.pending) {
       r.pending=false;
       r.failed=true;
@@ -216,7 +240,6 @@ function createActivity(parent) {
     refresh();
   }
   return {
-    push, finish, get open(){return panel.open},
-    get readCount(){return [...sourcesByUrl.values()].filter(s=>s.state==="已读"||s.state==="已采纳").length}
+    push, finish, get open(){return panel.open}
   };
 }

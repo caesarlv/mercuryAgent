@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -12,6 +13,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.core.errors import ResourceConflictError, ResourceNotFoundError
 
 
@@ -19,11 +21,88 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="milliseconds")
 
 
+def checkpoint_key(user_id: str, agent_name: str, thread_id: str, revision: int = 0) -> str:
+    """图的内部线程键。长度前缀允许账号和会话 ID 包含冒号。"""
+    version = f"@{revision}" if revision else ""
+    return f"@{len(user_id)}:{user_id}:{agent_name}{version}:{thread_id}"
+
+
+def _migrate_checkpoint_owners(db: sqlite3.Connection) -> None:
+    """仅在升级时复制有明确归属的旧图状态，永不按后续请求认领旧线程。"""
+    marker = db.execute(
+        "INSERT OR IGNORE INTO mercury_migrations(name, applied_at) VALUES (?, ?)",
+        ("checkpoint_user_namespace_v1", _now()),
+    )
+    if not marker.rowcount:
+        return
+
+    # 首次启动时 LangGraph 可能还没建表。即使没有任何旧记录也必须保留迁移标记。
+    tables = {
+        row[0]
+        for row in db.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN ('checkpoints','writes')"
+        )
+    }
+    if "checkpoints" not in tables:
+        return
+
+    # 旧版 writes 没有 task_path。只替换 thread_id，其余列在 SQLite 内按原样复制。
+    statements = {}
+    occupied = set()
+    for table in ("checkpoints", "writes"):
+        if table not in tables:
+            continue
+        columns = [row[1] for row in db.execute(f"PRAGMA table_info({table})")]
+        columns.remove("thread_id")
+        fields = ", ".join('"' + name.replace('"', '""') + '"' for name in columns)
+        statements[table] = (
+            f"INSERT INTO {table}(thread_id, {fields}) "
+            f"SELECT ?, {fields} FROM {table} WHERE thread_id=?"
+        )
+        # 任一命名空间已有图或待处理写入时，不能把另一个版本的历史拼进去。
+        for (key,) in db.execute(
+            f"SELECT DISTINCT thread_id FROM {table} WHERE thread_id LIKE '@%'"
+        ):
+            prefix, _, rest = key.partition(":")
+            if re.fullmatch(r"@[1-9][0-9]{0,5}", prefix):
+                size = int(prefix[1:])
+                if rest[size : size + 1] == ":":
+                    occupied.add(rest[size + 1 :])
+
+    owners = {
+        (row["agent_name"], row["id"]): row["user_id"]
+        for row in db.execute(
+            """SELECT c.id, c.agent_name, c.user_id
+               FROM conversations c JOIN users u ON u.id = c.user_id
+               WHERE trim(c.user_id) != '' AND trim(c.id) != ''
+                 AND NOT EXISTS (
+                    SELECT 1 FROM conversation_messages m
+                    WHERE m.conversation_id = c.id AND m.user_id <> c.user_id
+                 )"""
+        )
+    }
+    legacy = db.execute(
+        "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id NOT LIKE '@%'"
+    ).fetchall()
+    for (key,) in legacy:
+        if key in occupied:
+            continue
+        agent, _, thread = key.partition(":")
+        match = re.fullmatch(r"([a-z][a-z0-9-]{0,62})(?:@([1-9][0-9]{0,18}))?", agent)
+        if not match or not (owner := owners.get((match[1], thread))):
+            continue
+        target = checkpoint_key(owner, match[1], thread, int(match[2] or 0))
+        for statement in statements.values():
+            db.execute(statement, (target, key))
+
+
 class LocalDataService:
     """通过独立业务表管理用户、会话和消息；与 LangGraph checkpoint 共用文件。"""
 
     def __init__(self, database_path: Path) -> None:
         self._database_path = database_path
+        # 有后台消费者时才登记新消息。启动时不扫描历史对话。
+        self.track_memory_sessions = False
 
     async def initialize(self) -> None:
         await asyncio.to_thread(self._initialize)
@@ -47,14 +126,50 @@ class LocalDataService:
             connection.close()
 
     def _initialize(self) -> None:
+        from mercury_agent.application.memory_store import SCHEMA
+
         with self._connection() as connection:
             connection.executescript(
                 """
+                BEGIN IMMEDIATE;
+                CREATE TABLE IF NOT EXISTS mercury_migrations (
+                    name TEXT PRIMARY KEY,
+                    applied_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS users (
                     id TEXT PRIMARY KEY,
                     username TEXT NOT NULL UNIQUE COLLATE NOCASE,
                     display_name TEXT NOT NULL,
                     created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS user_profile (
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    field TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(user_id, field)
+                );
+                CREATE TABLE IF NOT EXISTS profile_on_demand (
+                    user_id TEXT NOT NULL, field TEXT NOT NULL,
+                    PRIMARY KEY (user_id,field),
+                    FOREIGN KEY (user_id,field) REFERENCES user_profile(user_id,field)
+                        ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS memory_translations (
+                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                    memory_id TEXT NOT NULL,
+                    original_digest TEXT NOT NULL,
+                    translated TEXT NOT NULL,
+                    PRIMARY KEY(user_id,memory_id)
+                );
+                CREATE TABLE IF NOT EXISTS memory_preferences (
+                    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                    weather_city TEXT NOT NULL DEFAULT '',
+                    recent_enabled INTEGER NOT NULL DEFAULT 1,
+                    recent_since TEXT NOT NULL DEFAULT '',
+                    source TEXT NOT NULL DEFAULT 'manual',
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS conversations (
@@ -79,16 +194,6 @@ class LocalDataService:
                 );
                 CREATE INDEX IF NOT EXISTS ix_messages_conversation_created
                     ON conversation_messages(conversation_id, created_at);
-                CREATE TABLE IF NOT EXISTS frontier_editions (
-                    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-                    run_id TEXT NOT NULL UNIQUE,
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    question TEXT NOT NULL,
-                    cards_json TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_frontier_editions_user_seq
-                    ON frontier_editions(user_id, seq DESC);
                 CREATE TABLE IF NOT EXISTS managed_skills (
                     name TEXT PRIMARY KEY,
                     version TEXT NOT NULL,
@@ -131,7 +236,10 @@ class LocalDataService:
                 CREATE INDEX IF NOT EXISTS ix_eval_results_run
                     ON eval_results(run_id, created_at);
                 """
+                + SCHEMA
             )
+            # 在补建默认用户之前核对历史归属。标记、图和写入记录随初始化一起提交或回滚。
+            _migrate_checkpoint_owners(connection)
             binding_foreign_keys = connection.execute(
                 "PRAGMA foreign_key_list(agent_skill_bindings)"
             ).fetchall()
@@ -358,18 +466,56 @@ class LocalDataService:
                 (conversation_id, user_id, title.strip() or "新会话", agent_name, now, now),
             )
 
+            self._pin_memory(connection, user_id, agent_name, conversation_id)
+
+    @staticmethod
+    def _pin_memory(db, user, agent, thread):
+        from mercury_agent.application.memory_store import binding
+
+        db.execute("INSERT INTO memory_threads VALUES (?,?,?)", (thread, *binding(db, user, agent)))
+
     async def get_or_create_for_chat(
-        self, *, user_id: str, conversation_id: str | None, agent_name: str, message: str
+        self,
+        *,
+        user_id: str,
+        conversation_id: str | None,
+        agent_name: str,
+        message: str,
+        memory_write: bool = True,
+        session_review: bool = True,
+        message_id: str | None = None,
+        auto_capture: bool = True,
+        attachments: list[dict[str, Any]] | None = None,
     ) -> str:
         resolved_id = conversation_id or str(uuid4())
         await asyncio.to_thread(
-            self._get_or_create_for_chat, resolved_id, user_id, agent_name, message
+            self._get_or_create_for_chat,
+            resolved_id,
+            user_id,
+            agent_name,
+            message,
+            memory_write,
+            session_review,
+            message_id or str(uuid4()),
+            auto_capture,
+            attachments,
         )
         return resolved_id
 
     def _get_or_create_for_chat(
-        self, conversation_id: str, user_id: str, agent_name: str, message: str
+        self,
+        conversation_id: str,
+        user_id: str,
+        agent_name: str,
+        message: str,
+        memory_write: bool,
+        session_review: bool,
+        message_id: str,
+        auto_capture: bool,
+        attachments: list[dict[str, Any]] | None,
     ) -> None:
+        from mercury_agent.application import memory_decisions
+
         now = _now()
         with self._connection() as connection:
             if (
@@ -386,6 +532,7 @@ class LocalDataService:
                     "INSERT INTO conversations VALUES (?, ?, ?, ?, ?, ?)",
                     (conversation_id, user_id, title, agent_name, now, now),
                 )
+                self._pin_memory(connection, user_id, agent_name, conversation_id)
             elif row["user_id"] != user_id or row["agent_name"] != agent_name:
                 raise ResourceConflictError("conversation_owner_or_agent_mismatch")
             else:
@@ -393,48 +540,172 @@ class LocalDataService:
                     "UPDATE conversations SET updated_at = ? WHERE id = ?",
                     (now, conversation_id),
                 )
+            flags = {}
+            if not memory_write:
+                flags["memory_excluded"] = True
+            if not session_review:
+                flags["review_excluded"] = True
+            if not auto_capture:
+                flags["capture_excluded"] = True
+            if attachments:
+                flags["attachments"] = attachments
             connection.execute(
                 """INSERT INTO conversation_messages
                    (id, conversation_id, user_id, role, content, status, metadata_json, created_at)
-                   VALUES (?, ?, ?, 'user', ?, 'completed', '{}', ?)""",
-                (str(uuid4()), conversation_id, user_id, message, now),
+                   VALUES (?, ?, ?, 'user', ?, 'completed', ?, ?)""",
+                (
+                    message_id,
+                    conversation_id,
+                    user_id,
+                    message,
+                    json.dumps(flags),
+                    now,
+                ),
             )
+            # 发言顺序在请求入口确定，审批或生成回复的耗时不会改变顺序。
+            memory_decisions.register(connection, user_id, conversation_id, message_id)
+
+    async def knowledge_history(
+        self, thread_id: str, *, user_id: str, kb_id: str
+    ) -> tuple[list[str], str, str | None, dict]:
+        """只读取最近两轮问题及待补的条件，避免反序列化整段会话的原文快照。"""
+
+        def load() -> tuple[list[str], str, str | None, dict]:
+            with self._connection() as conn:
+                owner = conn.execute(
+                    "SELECT agent_name FROM conversations WHERE id=? AND user_id=?",
+                    (thread_id, user_id),
+                ).fetchone()
+                if not owner:
+                    raise ResourceNotFoundError("conversation_not_found")
+                rows = conn.execute(
+                    """SELECT id, role, content, json_extract(metadata_json,'$.kb_id') AS kb,
+                       json_extract(metadata_json,'$.status') AS state,
+                       json_extract(metadata_json,'$.pending_scope') AS pending
+                       FROM conversation_messages WHERE conversation_id=? AND user_id=?
+                       ORDER BY rowid DESC LIMIT 4""",
+                    (thread_id, user_id),
+                ).fetchall()
+            if not rows and owner[0] == KNOWLEDGE_AGENT:
+                return [], "", None, {}
+            if (
+                owner[0] not in {KNOWLEDGE_AGENT, "learning-agent"}
+                or not rows
+                or rows[0]["role"] != "assistant"
+                or any(r["kb"] != kb_id for r in rows)
+            ):
+                raise ResourceConflictError("knowledge_thread_mismatch")
+            questions = [r["content"] for r in reversed(rows) if r["role"] == "user"]
+            clarification = rows[0]["content"] if rows[0]["state"] == "clarify" else ""
+            pending = json.loads(rows[0]["pending"] or "{}") if clarification else {}
+            return questions[-2:], clarification, rows[0]["id"], pending
+
+        return await asyncio.to_thread(load)
 
     async def save_knowledge_turn(
-        self, *, user_id: str, thread_id: str | None, query: str, answer: str, metadata: dict
+        self,
+        *,
+        user_id: str,
+        thread_id: str | None,
+        query: str,
+        answer: str,
+        metadata: dict,
+        previous_id: str | None = None,
+        new_thread_id: str | None = None,
     ) -> str:
         """成对写入问题和引用回答，不把检索片段写入工具 Agent 的 checkpoint。"""
+
         def save() -> str:
             stamp = _now()
-            thread = thread_id or str(uuid4())
+            thread = thread_id or new_thread_id or str(uuid4())
             with self._connection() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 if thread_id:
                     row = conn.execute(
-                        """SELECT metadata_json FROM conversation_messages
-                        WHERE conversation_id=? AND user_id=? AND role='assistant'
-                        ORDER BY rowid DESC LIMIT 1""", (thread,user_id)
+                        """SELECT metadata_json,id,role FROM conversation_messages
+                        WHERE conversation_id=? AND user_id=?
+                        ORDER BY rowid DESC LIMIT 1""",
+                        (thread, user_id),
                     ).fetchone()
-                    if not row or json.loads(row[0]).get("kb_id") != metadata["kb_id"]:
+                    if (row is None and previous_id is not None) or (
+                        row is not None
+                        and (
+                            row["role"] != "assistant"
+                            or row["id"] != previous_id
+                            or json.loads(row[0]).get("kb_id") != metadata["kb_id"]
+                        )
+                    ):
                         raise ResourceConflictError("knowledge_thread_mismatch")
-                    conn.execute("UPDATE conversations SET updated_at=? WHERE id=?",
-                                 (stamp,thread))
+                    if not conn.execute(
+                        "UPDATE conversations SET updated_at=?, agent_name=? "
+                        "WHERE id=? AND user_id=?",
+                        (stamp, KNOWLEDGE_AGENT, thread, user_id),
+                    ).rowcount:
+                        raise ResourceConflictError("knowledge_thread_mismatch")
                 else:
                     conn.execute(
-                        "INSERT INTO conversations VALUES (?, ?, ?, 'learning-agent', ?, ?)",
-                        (thread, user_id, " ".join(query.split())[:48], stamp, stamp),
+                        "INSERT INTO conversations VALUES (?, ?, ?, ?, ?, ?)",
+                        (
+                            thread,
+                            user_id,
+                            " ".join(query.split())[:48],
+                            KNOWLEDGE_AGENT,
+                            stamp,
+                            stamp,
+                        ),
                     )
-                for role,content,meta in [("user",query,{"kb_id":metadata["kb_id"]}),
-                                          ("assistant",answer,metadata)]:
+                for role, content, meta in [
+                    ("user", query, {"kb_id": metadata["kb_id"]}),
+                    ("assistant", answer, metadata),
+                ]:
                     conn.execute(
                         """INSERT INTO conversation_messages
                            (id,conversation_id,user_id,role,content,status,metadata_json,created_at)
                            VALUES (?,?,?,?,?,'completed',?,?)""",
-                        (str(uuid4()),thread,user_id,role,content,
-                         json.dumps(meta,ensure_ascii=False),stamp),
+                        (
+                            str(uuid4()),
+                            thread,
+                            user_id,
+                            role,
+                            content,
+                            json.dumps(meta, ensure_ascii=False),
+                            stamp,
+                        ),
                     )
             return thread
+
         return await asyncio.to_thread(save)
+
+    @staticmethod
+    def _pending_reply(db, user_id, conversation_id, interrupt_id):
+        return db.execute(
+            """SELECT * FROM conversation_messages
+               WHERE conversation_id=? AND user_id=? AND role='assistant'
+                 AND status='waiting_approval'
+                 AND json_extract(metadata_json,'$.approval.interrupt_id')=?""",
+            (conversation_id, user_id, interrupt_id),
+        ).fetchone()
+
+    async def approval_origin(
+        self, conversation_id: str, *, user_id: str, agent_name: str, interrupt_id: str
+    ) -> str:
+        """从本地待审批记录取原始消息 ID。缺少配对时让记忆流程跳过这次恢复。"""
+
+        def load():
+            with self._connection() as db:
+                if not db.execute(
+                    "SELECT 1 FROM conversations WHERE id=? AND user_id=? AND agent_name=?",
+                    (conversation_id, user_id, agent_name),
+                ).fetchone():
+                    raise ResourceNotFoundError("conversation_not_found")
+                pending = self._pending_reply(db, user_id, conversation_id, interrupt_id)
+                return (
+                    json.loads(pending["metadata_json"]).get("user_message_id", "")
+                    if pending
+                    else ""
+                )
+
+        return await asyncio.to_thread(load)
 
     async def save_assistant_message(
         self,
@@ -444,7 +715,9 @@ class LocalDataService:
         content: str,
         status: str = "completed",
         metadata: dict[str, Any] | None = None,
-        edition: dict[str, Any] | None = None,
+        user_message_id: str | None = None,
+        resume_interrupt_id: str | None = None,
+        can_write=None,
     ) -> dict[str, Any]:
         return await asyncio.to_thread(
             self._save_assistant_message,
@@ -453,7 +726,9 @@ class LocalDataService:
             content,
             status,
             metadata or {},
-            edition,
+            user_message_id,
+            resume_interrupt_id,
+            can_write,
         )
 
     def _save_assistant_message(
@@ -463,10 +738,15 @@ class LocalDataService:
         content: str,
         status: str,
         metadata: dict[str, Any],
-        edition: dict[str, Any] | None = None,
+        user_message_id: str | None,
+        resume_interrupt_id: str | None,
+        can_write,
     ) -> dict[str, Any]:
+        from mercury_agent.application import memory_decisions
+
         now = _now()
         with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
             if (
                 connection.execute(
                     "SELECT 1 FROM conversations WHERE id = ? AND user_id = ?",
@@ -475,16 +755,45 @@ class LocalDataService:
                 is None
             ):
                 raise ResourceNotFoundError("conversation_not_found")
-            serialized_metadata = json.dumps(metadata, ensure_ascii=False)
+            metadata = dict(metadata)
+            if user_message_id:
+                metadata["user_message_id"] = user_message_id
             pending = None
-            if status != "waiting_approval":
-                pending = connection.execute(
-                    """SELECT id, metadata_json FROM conversation_messages
-                       WHERE conversation_id = ? AND user_id = ? AND role = 'assistant'
-                         AND status = 'waiting_approval'
-                       ORDER BY created_at DESC LIMIT 1""",
-                    (conversation_id, user_id),
-                ).fetchone()
+            if resume_interrupt_id:
+                # 只有审批恢复可以改写待审批回复。连续暂停仍使用原来的消息对。
+                pending = self._pending_reply(
+                    connection, user_id, conversation_id, resume_interrupt_id
+                )
+                if not pending:
+                    # 审批期间原回复已删除，或旧记录没有配对依据，不补写孤立回复。
+                    return {}
+                saved = json.loads(pending["metadata_json"])
+                if saved.get("user_message_id", "") != user_message_id:
+                    return {}
+                saved.pop("approval", None)
+                if saved.get("activity"):
+                    metadata["activity"] = saved["activity"] + metadata.get("activity", [])
+                metadata = {**saved, **metadata}
+            elif status == "waiting_approval" and (approval := metadata.get("approval")):
+                # 尚有审批时再次发送，图会返回同一中断，不要替换其原始发言。
+                origin = memory_decisions.current.get()
+                if origin and origin.resumed_existing:
+                    # 即使原回复已删除，也不能把旧中断配给图未处理的新发言。
+                    connection.execute(
+                        """UPDATE conversation_messages
+                           SET metadata_json=json_set(
+                               metadata_json,'$.memory_excluded',json('true'))
+                           WHERE id=? AND conversation_id=? AND user_id=? AND role='user'""",
+                        (user_message_id, conversation_id, user_id),
+                    )
+                    return {}
+                existing = self._pending_reply(
+                    connection, user_id, conversation_id, approval["interrupt_id"]
+                )
+                if existing:
+                    return self._message_dict(existing)
+            memory_decisions.allow_remainder(connection, user_message_id, metadata)
+            serialized_metadata = json.dumps(metadata, ensure_ascii=False)
             if pending is None:
                 message_id = str(uuid4())
                 connection.execute(
@@ -504,69 +813,282 @@ class LocalDataService:
                 )
             else:
                 message_id = pending["id"]
-                saved = json.loads(pending["metadata_json"])
-                serialized_metadata = json.dumps({**saved, **metadata}, ensure_ascii=False)
                 connection.execute(
                     """UPDATE conversation_messages
                        SET content = ?, status = ?, metadata_json = ?, created_at = ?
                        WHERE id = ?""",
                     (content, status, serialized_metadata, now, message_id),
                 )
-            if status == "completed" and edition and edition["cards"]:
-                # 与消息同事务落盘。重复消费同一轮结束事件不会新增另一份手记。
-                connection.execute(
-                    """INSERT INTO frontier_editions
-                       (run_id, user_id, question, cards_json, created_at)
-                       VALUES (?, ?, ?, ?, ?) ON CONFLICT(run_id) DO NOTHING""",
-                    (
-                        edition["run_id"],
-                        user_id,
-                        edition["question"][:140],
-                        json.dumps(edition["cards"], ensure_ascii=False),
-                        now,
-                    ),
-                )
             connection.execute(
                 "UPDATE conversations SET updated_at = ? WHERE id = ?",
                 (now, conversation_id),
             )
+            if (
+                self.track_memory_sessions
+                and status == "completed"
+                and content.strip()
+                and user_message_id != ""
+            ):
+                from mercury_agent.application.memory_session import track_turn
+
+                track_turn(
+                    connection,
+                    user_id,
+                    conversation_id,
+                    message_id,
+                    metadata,
+                    now,
+                    message_id=user_message_id,
+                    can_write=can_write,
+                )
             row = connection.execute(
                 "SELECT * FROM conversation_messages WHERE id = ?", (message_id,)
             ).fetchone()
         return self._message_dict(row)
 
-    async def read_activity(self, user_id: str, run_id: str) -> list[dict]:
-        def load():
+    async def profile_fields(self, user_id: str) -> dict:
+        def read():
+            with self._connection() as db:
+                rows = db.execute(
+                    """SELECT field,value,source,updated_at,d.field IS NULL AS always_on
+                       FROM user_profile LEFT JOIN profile_on_demand d USING(user_id,field)
+                       WHERE user_id=? ORDER BY updated_at DESC, field""",
+                    (user_id,),
+                )
+                return {
+                    row["field"]: dict(row) | {"always_on": bool(row["always_on"])} for row in rows
+                }
+
+        return await asyncio.to_thread(read)
+
+    async def set_profile(
+        self,
+        user_id: str,
+        fields: dict[str, str],
+        *,
+        source: str,
+        always_on: bool | None = None,
+        create_only: bool = False,
+        default_on_demand: bool = False,
+        thread: str = "",
+    ) -> None:
+        """只改动明确提交的字段。同一条指令里的多项修改在一次事务里提交。"""
+
+        def write():
+            with self._connection() as db:
+                db.execute("BEGIN IMMEDIATE")
+                self.write_profile(
+                    db,
+                    user_id,
+                    fields,
+                    source=source,
+                    thread=thread,
+                    always_on=always_on,
+                    create_only=create_only,
+                    default_on_demand=default_on_demand,
+                )
+
+        await asyncio.to_thread(write)
+
+    @staticmethod
+    def write_profile(
+        db,
+        user_id,
+        fields,
+        *,
+        source,
+        thread,
+        always_on=None,
+        create_only=False,
+        default_on_demand=False,
+    ):
+        """在调用方的写事务内校验、写入并记录变更，避免追加时覆盖并发编辑。"""
+        from mercury_agent.application import memory_decisions
+        from mercury_agent.application.profile import valid_field
+
+        if any(not valid_field(key, value) for key, value in fields.items()):
+            raise ValueError("不支持的个人偏好")
+        now = _now()
+        for key, value in fields.items():
+            exists = db.execute(
+                "SELECT value FROM user_profile WHERE user_id=? AND field=?", (user_id, key)
+            ).fetchone()
+            if create_only and exists:
+                raise ResourceConflictError("profile_entry_exists")
+            memory_decisions.change_profile(db, user_id, key, exists[0] if exists else "", value)
+            db.execute(
+                "INSERT INTO preference_changes VALUES (?,?,?,?,?,?)",
+                (
+                    user_id,
+                    key,
+                    "DELETE" if not value else "UPDATE" if exists else "ADD",
+                    source,
+                    now,
+                    thread,
+                ),
+            )
+            if not value:
+                db.execute("DELETE FROM user_profile WHERE user_id=? AND field=?", (user_id, key))
+                continue
+            db.execute(
+                """INSERT INTO user_profile(user_id,field,value,source,updated_at)
+                VALUES (?,?,?,?,?) ON CONFLICT(user_id,field) DO UPDATE SET
+                value=excluded.value,source=excluded.source,updated_at=excluded.updated_at""",
+                (user_id, key, value, source, now),
+            )
+            if always_on is False or (not exists and default_on_demand and key.startswith("note:")):
+                db.execute("INSERT OR IGNORE INTO profile_on_demand VALUES (?,?)", (user_id, key))
+            elif always_on is True:
+                db.execute(
+                    "DELETE FROM profile_on_demand WHERE user_id=? AND field=?",
+                    (user_id, key),
+                )
+
+    async def localized_memories(self, user_id: str, items: list[dict]) -> list[dict]:
+        """历史记忆按用户、记录 ID 和原文摘要匹配，编辑后旧译文立即失效。"""
+        import hashlib
+
+        ids = [i["id"] for i in items if i.get("id")]
+        if not ids:
+            return items
+
+        def read():
+            with self._connection() as db:
+                rows = db.execute(
+                    "SELECT memory_id,original_digest,translated FROM memory_translations "
+                    "WHERE user_id=? AND memory_id IN (SELECT value FROM json_each(?))",
+                    (user_id, json.dumps(ids)),
+                )
+                return {row[0]: (row[1], row[2]) for row in rows}
+
+        translations = await asyncio.to_thread(read)
+        output = []
+        for item in items:
+            match = translations.get(item.get("id"))
+            text = item.get("memory")
+            if (
+                match
+                and isinstance(text, str)
+                and hashlib.sha256(text.encode()).hexdigest() == match[0]
+            ):
+                item = {**item, "original_memory": text, "memory": match[1]}
+            output.append(item)
+        return output
+
+    async def clear_translation(self, user_id: str, memory_id: str | None = None) -> None:
+        from mercury_agent.application import memory_decisions
+
+        def remove():
+            with self._connection() as db:
+                db.execute(
+                    "DELETE FROM memory_translations WHERE user_id=? "
+                    "AND (? IS NULL OR memory_id=?)",
+                    (user_id, memory_id, memory_id),
+                )
+                if memory_id is None:
+                    memory_decisions.clear(db, user_id)
+                    db.execute("DELETE FROM user_profile WHERE user_id=?", (user_id,))
+                    for table in (
+                        "memory_cards",
+                        "memory_session_turns",
+                        "memory_jobs",
+                        "preference_changes",
+                        "memory_runs",
+                    ):
+                        db.execute(f"DELETE FROM {table} WHERE user_id=?", (user_id,))
+
+        await asyncio.to_thread(remove)
+
+    async def memory_preferences(self, user_id: str) -> dict:
+        def read():
             with self._connection() as db:
                 row = db.execute(
-                    """SELECT metadata_json FROM conversation_messages
-                        WHERE role='assistant' AND user_id=?
-                        AND json_extract(metadata_json, '$.run_id')=? LIMIT 1""",
-                    (user_id, run_id),
+                    "SELECT * FROM memory_preferences WHERE user_id=?", (user_id,)
                 ).fetchone()
-            return json.loads(row[0]).get("activity", []) if row else []
+            if not row:
+                return {"weather_city": "", "recent_enabled": True, "recent_since": ""}
+            return dict(row) | {"recent_enabled": bool(row["recent_enabled"])}
 
-        return await asyncio.to_thread(load)
+        return await asyncio.to_thread(read)
 
-    async def list_editions(
-        self, user_id: str, before: int | None = None, limit: int = 25
-    ) -> list[dict[str, Any]]:
-        """用稳定序号分页，新查到的内容不会打乱正在浏览的旧页。"""
+    @staticmethod
+    def write_preferences(
+        db, user_id, *, city=None, recent=None, source="manual", forget_recent=False
+    ):
+        """在当前事务内写入账号设置。页面与对话共用。"""
+        now = _now()
+        db.execute(
+            """INSERT INTO memory_preferences
+               (user_id,weather_city,recent_enabled,recent_since,source,updated_at)
+               VALUES (?,coalesce(?,''),coalesce(?,1),?,?,?)
+               ON CONFLICT(user_id) DO UPDATE SET
+               weather_city=coalesce(?,weather_city),
+               recent_enabled=coalesce(?,recent_enabled),
+               recent_since=CASE WHEN recent_enabled=0 AND ?=1
+                                 THEN excluded.updated_at
+                                 ELSE max(recent_since,excluded.recent_since) END,
+               source=CASE WHEN ? IS NULL THEN source ELSE excluded.source END,
+               updated_at=excluded.updated_at""",
+            (
+                user_id,
+                city,
+                recent,
+                now if forget_recent or city == "" or recent is False else "",
+                source,
+                now,
+                city,
+                recent,
+                recent,
+                city,
+            ),
+        )
 
-        def load() -> list[dict[str, Any]]:
-            with self._connection() as connection:
-                rows = connection.execute(
-                    """SELECT seq, run_id, question, cards_json, created_at
-                       FROM frontier_editions WHERE user_id = ? AND (? IS NULL OR seq < ?)
-                       ORDER BY seq DESC LIMIT ?""",
-                    (user_id, before, before, limit),
+    async def change_memory_preferences(
+        self,
+        user_id: str,
+        *,
+        city: str | None = None,
+        recent: bool | None = None,
+        source: str = "manual",
+        forget_recent: bool = False,
+    ) -> dict:
+        """局部更新。清空城市或关闭历史参考后，不再从旧消息自动找回。"""
+
+        def save():
+            with self._connection() as db:
+                self.write_preferences(
+                    db,
+                    user_id,
+                    city=city,
+                    recent=recent,
+                    source=source,
+                    forget_recent=forget_recent,
+                )
+
+        await asyncio.to_thread(save)
+        return await self.memory_preferences(user_id)
+
+    async def weather_history(self, user_id: str, agent_name: str, since: str) -> list[dict]:
+        """只读当前账号和 Agent 的最近短问句，不把回答、文档或工具输出送给记忆服务。"""
+
+        def read():
+            with self._connection() as db:
+                rows = db.execute(
+                    """SELECT m.conversation_id,m.content,m.created_at,m.id
+                       FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
+                       WHERE c.user_id=? AND c.agent_name=? AND m.user_id=? AND m.role='user'
+                       AND m.created_at>? AND length(m.content)<=80 AND m.status='completed'
+                       AND coalesce(json_extract(m.metadata_json,'$.memory_excluded'),0)=0
+                       AND (SELECT r.role || ':' || r.status FROM conversation_messages r
+                            WHERE r.conversation_id=m.conversation_id AND r.user_id=m.user_id
+                            AND r.rowid>m.rowid
+                            ORDER BY r.rowid LIMIT 1)='assistant:completed'
+                       ORDER BY m.created_at DESC,m.rowid DESC LIMIT 80""",
+                    (user_id, agent_name, user_id, since),
                 ).fetchall()
-            entries = [dict(row) for row in rows]
-            for item in entries:
-                item["cards"] = json.loads(item.pop("cards_json"))
-            return entries
+            return [dict(row) for row in rows]
 
-        return await asyncio.to_thread(load)
+        return await asyncio.to_thread(read)
 
     async def list_conversations(
         self, *, user_id: str, limit: int = 50, offset: int = 0

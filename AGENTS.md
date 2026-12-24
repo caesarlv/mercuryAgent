@@ -8,6 +8,10 @@
 FastAPI + LangChain/DeepAgents 的学习型 Agent 服务：单进程 Web 服务，
 SQLite 做对话持久化，Milvus Lite（Mem0）做长期记忆，可选火山引擎搜索 MCP。
 
+## 项目迭代约定
+
+用户明确要求练手项目默认不做历史数据迁移或回填。直接实现新功能，保留已有数据，未经要求不要清库。
+
 ## 标准安装流程（macOS）
 
 1. 前置只有两条：macOS + 能联网。**不需要**预装 Python（uv 会自动装 3.12）。

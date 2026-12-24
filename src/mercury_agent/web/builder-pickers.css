@@ -1,0 +1,105 @@
+#toolDialog, #privateDialog {
+  width: min(660px, calc(100vw - 32px));
+  max-height: min(780px, 88dvh);
+  padding: 0;
+  background: #fff;
+  color: #202733;
+  border: 1px solid #d8dee7;
+  border-radius: 17px;
+  box-shadow: 0 22px 80px #121d3540;
+  overflow: hidden;
+}
+#toolDialog::backdrop, #privateDialog::backdrop {
+  background: rgb(20 29 48 / 36%);
+  backdrop-filter: blur(3px);
+}
+.editorSheet {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  max-height: min(778px, calc(88dvh - 2px));
+  margin: 0;
+  padding: 0;
+}
+.editorSheet > * { flex-shrink: 0 }
+.editorSheet .pickerHead { display: block; padding: 22px 24px 16px }
+.editorSheet .pickerHead h2 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -.035em }
+.editorSheet .catalogSearch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(126px, .52fr); gap: 8px; padding-inline: 24px }
+.editorSheet .catalogSearch select, .editorSheet .catalogSearch input { height: 39px; font-size: 14px }
+.editorSheet .searchField { display: block; position: relative; min-width: 0 }
+.editorSheet .searchField input { padding-left: 32px }
+.editorSheet .searchField::before, .editorSheet .searchField::after {
+  content: ""; position: absolute; display: block; pointer-events: none;
+}
+.editorSheet .searchField::before { left: 12px; top: 12px; width: 9px; height: 9px; border: 1.5px solid #738092; border-radius: 50% }
+.editorSheet .searchField::after { left: 21px; top: 23px; width: 5px; height: 1.5px; background: #738092; transform: rotate(45deg) }
+.editorSheet .catalogFilters { display: flex; justify-content: space-between; align-items: center; padding: 9px 24px; color: #626e7e; font-size: 12px }
+.editorSheet .pickerFilter { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer }
+.editorSheet input[type=checkbox] { width: 15px; height: 15px; margin: 0; flex: none }
+.editorSheet #toolGroups, .editorSheet .privateFields {
+  min-height: 0; flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain;
+}
+.editorSheet #toolGroups { padding: 0 24px 14px; min-height: min(260px, 27dvh) }
+.editorSheet .bundle { background: #fff; border: 1px solid #dce2e9; border-radius: 9px; margin: 0 0 7px }
+.editorSheet .bundleHead { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; gap: 8px }
+.editorSheet .groupLabel { display: flex; align-items: center; gap: 10px; min-width: 0 }
+.editorSheet .groupLabel strong { font-size: 14px; font-weight: 590; overflow-wrap: anywhere }
+.editorSheet .groupLabel small { display: block; margin-top: 1px; color: #626d7b; font-size: 12px; font-weight: 400 }
+.editorSheet .bundleDisclosure { border: 0; font-size: 12px; padding: 6px; background: transparent; color: #475975; white-space: nowrap }
+.editorSheet .bundleDisclosure:hover { background: #eff3f9 }
+.editorSheet .bundleBody { margin: 0; padding: 2px 12px 4px; border-top: 1px solid #e2e7ee; background: #fafbfd; border-radius: 0 0 9px 9px }
+.editorSheet .toolRow { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 8px; padding: 7px 0 }
+.editorSheet .toolRow + .toolRow { border-top: 1px solid #e7ebf0 }
+.editorSheet .toolRow .toolOption { display: flex; align-items: center; gap: 9px; min-width: 0; line-height: 1.4 }
+.editorSheet .toolOption span { overflow-wrap: anywhere; font-size: 13px }
+.editorSheet .toolOption small { margin: 2px 0 0; display: block; color: #6b7584; font: 11px/1.35 ui-monospace, monospace }
+.editorSheet .confirm { flex: none; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; white-space: nowrap }
+.editorSheet .confirm:has(:disabled) { color: #747d87 }
+.editorSheet .catalogEmpty { padding: 32px 12px; text-align: center; color: #566274 }
+.editorSheet .pickerFoot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 13px 24px; border-top: 1px solid #dfe4ed; background: #f9fafb;
+}
+.editorSheet .pickerFoot > span { color: #596675; font-size: 12px }
+.editorSheet .sheetActions { display: flex; flex: none; align-items: center; gap: 8px }
+.editorSheet .sheetActions button { font-size: 13px; min-height: 35px; padding: 7px 13px }
+.editorSheet .privateFields { padding: 0 24px 16px }
+.editorSheet .privateIdentity { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+.editorSheet #privateCapabilities { border: 1px solid #dce2ea; border-radius: 9px; margin: 8px 0 0 }
+.editorSheet #privateCapabilities summary { display: flex; align-items: center; gap: 8px; cursor: pointer; padding: 10px 12px; list-style: none; font-size: 14px }
+.editorSheet #privateCapabilities summary::-webkit-details-marker { display: none }
+.editorSheet #privateCapabilities summary > span { margin-inline-start: auto; color: #657080; font-size: 12px }
+.editorSheet #privateCapabilities summary::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); margin-inline: 3px }
+.editorSheet #privateCapabilities[open] summary::after { transform: rotate(225deg) }
+.editorSheet .capabilityFields { padding: 10px 12px 0; border-top: 1px solid #e2e7ec }
+.editorSheet .capabilityFields legend { font-size: 13px; margin: 0 }
+.editorSheet .capabilityFields .hint { font-size: 12px; margin: 2px 0 }
+.editorSheet .privateChoices { display: flex; flex-wrap: wrap; gap: 5px; margin: 5px 0 12px; font-size: 12px; color: #5b687a }
+.editorSheet .privateChoices label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid #d8dfe8; border-radius: 5px; padding: 5px 7px; color: #364050; cursor: pointer }
+.editorSheet .privateChoices label:has(:checked) { border-color: #b2c5e7; background: #f1f5fc }
+#privateList .privatePurpose, #privateList .privateMeta { display: block; color: #536174; overflow-wrap: anywhere }
+#privateList .privatePurpose { font-size: 13px; margin-top: 3px }
+#privateList .privateMeta { font-size: 11px; margin-top: 5px }
+.privateRow > div:first-child { min-width: 0 }
+.privateSummary { display: grid; grid-template-columns: 3em minmax(0,1fr); gap: 4px 8px; margin-top: 8px; color: #364050; font-size: 12px; font-weight: 400; line-height: 1.6; overflow-wrap: anywhere }
+.privateSummary > span:nth-child(odd) { color: #657080 }
+#previewPrivate .privateSummary { margin: 4px 0 10px }
+#choosePrivateTools { flex: none; font-size: 13px }
+#privateTools .toolChip { overflow-wrap: anywhere; margin: 0 }
+#privateSkills label { max-width: 100%; overflow-wrap: anywhere }
+@media(max-width: 560px){
+  #toolDialog, #privateDialog { width: calc(100vw - 16px); max-height: 94dvh; border-radius: 13px }
+  .editorSheet { max-height: calc(94dvh - 2px) }
+  .editorSheet .pickerHead { padding: 16px 14px 12px }
+  .editorSheet .catalogSearch { padding-inline: 14px; grid-template-columns: minmax(0,1fr) minmax(85px,33%); gap: 6px }
+  .editorSheet .catalogFilters { padding-inline: 14px }
+  .editorSheet #toolGroups { padding-inline: 12px }
+  .editorSheet .privateFields { padding-inline: 14px }
+  .editorSheet .privateIdentity { grid-template-columns: minmax(0,1fr); gap: 0 }
+  .editorSheet .pickerFoot { padding: 10px 12px max(10px,env(safe-area-inset-bottom)); flex-wrap: wrap }
+  .editorSheet .sheetActions { margin-inline-start: auto }
+  .editorSheet .bundleHead { padding-inline: 8px }
+  .editorSheet .bundleBody { padding-inline: 8px }
+}
+@media(max-height: 500px){.editorSheet #toolGroups{min-height: 50px}}

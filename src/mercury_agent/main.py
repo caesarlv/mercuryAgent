@@ -8,19 +8,22 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
-from langchain.mcp import MCPAdapter
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from mercury_agent.api.error_handlers import register_error_handlers
+from mercury_agent.api.identity import credential_error
 from mercury_agent.api.router import router as api_router
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
+from mercury_agent.application.memory_worker import MemoryWorker
 from mercury_agent.application.services import ApplicationServices
 from mercury_agent.application.skills import SkillManagementService, prepare_managed_skills
+from mercury_agent.connectors.credentials import CredentialError
+from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.core.config import Settings
 from mercury_agent.infra.local_milvus import LocalMilvus, is_local_milvus
 from mercury_agent.infra.mcp import mcp_server_config
-from mercury_agent.infra.memory import create_mem0_client
+from mercury_agent.infra.memory import create_mem0_client, milvus_catalog
 from mercury_agent.infra.runtime import _create_chat_model, build_application_services
 from mercury_agent.infra.tos import TosSkillStorage
 from mercury_agent.knowledge.config import Problem
@@ -98,45 +101,48 @@ def create_app(
                     user_id=app_settings.memory_user_id,
                     app_id=app_settings.memory_app_id,
                     search_top_k=app_settings.memory_search_top_k,
+                    min_score=app_settings.memory_min_score,
+                    recall_timeout=app_settings.memory_recall_timeout,
+                    records=local_data,
+                    catalog=lambda user: milvus_catalog(mem0_client, user),
                     local_milvus=LocalMilvus()
                     if is_local_milvus(app_settings.memory_milvus_uri)
                     else None,
                 )
-                logger.info(
-                    "Mem0 memory service initialized",
-                    extra={"user_id": app_settings.memory_user_id},
-                )
+                logger.info("memory_service_initialized")
 
             async with AsyncSqliteSaver.from_conn_string(str(database_path)) as checkpointer:
                 mcp_config = mcp_server_config(
                     filesystem_root,
                     app_settings.volcengine_search_api_key,
                 )
-                mcp_server_names = list(mcp_config["mcpServers"])
-                logger.info("正在启动并连接 MCP 服务: %s", mcp_server_names)
-                async with MCPAdapter(mcp_config) as mcp_adapter:
-                    mcp_tools = await mcp_adapter.list_tools()
-                    mcp_tool_names = [tool.name for tool in mcp_tools]
-                    logger.info("MCP 工具发现完成: %s", mcp_tool_names)
+                vectors = KnowledgeVectors(app_settings)
+                # 启动只装配目录和代理，连接在真正调用或管理员同步时创建。
+                async with ConnectorService(
+                    app_settings,
+                    database_path.with_suffix(".connectors.sqlite3"),
+                    mcp_config["mcpServers"],
+                    embed=vectors.embed_tool,
+                ) as connectors:
+                    application.state.connectors = connectors
+                    knowledge = KnowledgeService(
+                        database_path.parent / "knowledge.sqlite3",
+                        vectors,
+                        _create_chat_model(app_settings, app_settings.openai_model),
+                    )
+                    await asyncio.to_thread(knowledge.start)
                     application.state.services = build_application_services(
                         app_settings,
                         checkpointer,
-                        mcp_tools=mcp_tools,
-                        mcp_server_names=mcp_server_names,
+                        knowledge=knowledge,
+                        records=local_data,
+                        connectors=connectors,
                         memory_service=memory_service,
                         skills_root=skill_cache_root,
                         managed_skills=managed_skills,
                         skill_bindings=persisted_skill_bindings,
                         skill_registry=skill_registry,
                     )
-                    knowledge = KnowledgeService(
-                        database_path.parent / "knowledge.sqlite3",
-                        KnowledgeVectors(app_settings),
-                        _create_chat_model(app_settings, app_settings.openai_model),
-                    )
-                    await asyncio.to_thread(knowledge.start)
-                    application.state.services.knowledge = knowledge
-                    application.state.services.records = local_data
                     application.state.services.skills = SkillManagementService(
                         records=local_data,
                         storage=tos_storage,
@@ -150,14 +156,29 @@ def create_app(
                             "mode": "configured",
                             "sqlite_db_path": str(database_path),
                             "mcp_filesystem_root": str(filesystem_root),
-                            "mcp_servers": mcp_server_names,
-                            "mcp_tool_names": mcp_tool_names,
+                            "mcp_servers": list(connectors.registry.catalogs),
+                            "mcp_tool_count": len(connectors.registry.tools),
                             "memory_enabled": memory_service is not None,
                         },
                     )
+                    if memory_service:
+                        memory_service.worker = MemoryWorker(
+                            memory_service,
+                            _create_chat_model(
+                                app_settings,
+                                app_settings.memory_llm_model or app_settings.openai_model,
+                            ),
+                            app_settings.memory_dream_interval_seconds,
+                            auto_capture=app_settings.memory_auto_capture_enabled,
+                            idle_seconds=app_settings.memory_session_idle_seconds,
+                            max_turns=app_settings.memory_session_max_turns,
+                            can_write=application.state.services.agent.can_write_memory,
+                        )
+                        await memory_service.worker.start()
                     try:
                         yield
                     finally:
+                        application.state.connectors = None
                         application.state.services = None
                         logger.info("application_stopped")
         finally:
@@ -172,10 +193,13 @@ def create_app(
         version="0.1.0",
         lifespan=lifespan,
     )
+    application.state.require_api_key = bool(app_settings.connector_access_keys)
+    application.state.connector_settings = app_settings
     application.add_middleware(RequestIdMiddleware)
     application.include_router(api_router)
     register_error_handlers(application)
     application.add_exception_handler(Problem, problem_handler)
+    application.add_exception_handler(CredentialError, credential_error)
     return application
 
 

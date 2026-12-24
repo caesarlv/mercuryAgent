@@ -5,6 +5,13 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
+from mercury_agent.agent_definitions.models import (
+    DisplayName,
+    KnowledgeDelegate,
+    MemoryMode,
+    PrivateAgent,
+)
+from mercury_agent.knowledge.scope import QueryScope
 
 
 class StrictRequest(BaseModel):
@@ -23,20 +30,22 @@ class InvokeResponse(BaseModel):
 
 class AgentChatRequest(StrictRequest):
     message: str = Field(min_length=1, max_length=20_000)
+    attachments: list[str] = Field(default_factory=list, max_length=5)
     user_id: str = Field(
         default="local-user",
         min_length=1,
         max_length=128,
-        description="本地学习环境中的用户 ID；本项目当前未接入登录认证。",
+        description="本地用户 ID。启用 API 密钥后，必须与登录身份一致。",
     )
     agent_name: str = Field(
         default=DEFAULT_AGENT_NAME,
         min_length=1,
         max_length=63,
-        description=(
-            "要执行的本地 Agent 定义名称；默认 learning-agent。不同 Agent 的图状态互相隔离。"
-        ),
+        description="默认 knowledge-agent，使用知识库问答时同时指定 kb_id。",
     )
+    kb_id: str | None = Field(default=None, min_length=1, max_length=128)
+    scope: QueryScope | None = None
+    strategy: Literal["agentic", "direct"] | None = None
     thread_id: str | None = Field(
         default=None,
         min_length=1,
@@ -49,6 +58,12 @@ class AgentChatRequest(StrictRequest):
 
 
 class AgentChatResponse(BaseModel):
+    memory_event: dict[str, Any] | None = Field(
+        default=None, description="应用返回的记忆处理结果，事件格式与流式接口一致。"
+    )
+    knowledge: dict[str, Any] | None = Field(
+        default=None, description="知识库回答的状态、逐字引文、版本、检索过程与调用计数。"
+    )
     thread_id: str = Field(
         description=(
             "本轮对话 ID。客户端应保存并在下一轮请求中原样传回；"
@@ -75,10 +90,12 @@ class AgentApprovalRequest(StrictRequest):
     agent_name: str = Field(default=DEFAULT_AGENT_NAME, min_length=1, max_length=63)
     interrupt_id: str = Field(min_length=1, max_length=256)
     decision: Literal["approve", "reject"]
+    feishu_action: str | None = Field(default=None, max_length=100)
     reason: str | None = Field(default=None, max_length=2000)
 
 
 class AgentApprovalResponse(BaseModel):
+    memory_event: dict | None = None
     thread_id: str
     status: Literal["completed", "waiting_approval"]
     answer: str | None = None
@@ -87,6 +104,7 @@ class AgentApprovalResponse(BaseModel):
 
 
 class AgentStopRequest(StrictRequest):
+    user_id: str | None = Field(default=None, min_length=1, max_length=128)
     run_id: str = Field(min_length=1, max_length=128, description="流式请求返回的运行 ID。")
 
 
@@ -101,6 +119,8 @@ class AgentDefinitionView(BaseModel):
     """供本地页面只读展示的 Agent 声明。"""
 
     name: str
+    owner_id: str | None = None
+    display_name: DisplayName | None = None
     version: str
     runtime_type: str
     system_prompt: str
@@ -109,9 +129,31 @@ class AgentDefinitionView(BaseModel):
     skill_names: list[str]
     approval_required_tools: list[str] = Field(default_factory=list)
 
+    memory_mode: MemoryMode = "read_write"
+    private_agents: list[PrivateAgent] = Field(default_factory=list)
+    knowledge_delegate: KnowledgeDelegate | None = None
+    private_knowledge: bool = False
+    edit_revision: int = 0
+
+
+class AgentEditRequest(StrictRequest):
+    original: AgentDefinitionView
+    display_name: DisplayName | None = None
+    model: str = Field(min_length=1, max_length=128)
+    system_prompt: str = Field(min_length=1)
+    tool_names: list[str]
+    skill_names: list[str]
+    approval_required_tools: list[str]
+    memory_mode: MemoryMode = "read_write"
+    private_agents: list[PrivateAgent] = Field(default_factory=list)
+    knowledge_delegate: KnowledgeDelegate | None = None
+    private_knowledge: bool = Field(default=False, strict=True)
+
 
 class AgentCatalogResponse(BaseModel):
     agents: list[str]
+    can_manage_shared: bool = False
+    memory_available: bool = False
     default_agent: str = DEFAULT_AGENT_NAME
     definitions: list[AgentDefinitionView] = Field(default_factory=list)
 
@@ -138,11 +180,13 @@ class SkillCatalogItem(BaseModel):
 
 class AgentSkillBindingRequest(StrictRequest):
     skill_names: list[str] = Field(max_length=50)
+    expected_revision: int | None = Field(default=None, ge=0)
 
 
 class AgentSkillBindingResponse(BaseModel):
     agent_name: str
     skill_names: list[str]
+    edit_revision: int
 
 
 class SkillUploadResponse(BaseModel):
@@ -153,8 +197,27 @@ class SkillUploadResponse(BaseModel):
     object_key: str
 
 
-class MemoryAddRequest(StrictRequest):
-    text: str = Field(min_length=1, max_length=20_000)
+class FileUploadResponse(BaseModel):
+    file_id: str
+    filename: str
+    content_type: str
+    size: int
+
+
+class MemoryText(StrictRequest):
+    text: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @model_validator(mode="after")
+    def validate_memory(self):
+        from mercury_agent.application.memory_policy import safe_text
+
+        if self.text is not None and not safe_text(self.text):
+            raise ValueError("请填写简短的个人事实，避免敏感信息和外部链接")
+        return self
+
+
+class MemoryAddRequest(MemoryText):
+    text: str = Field(min_length=1, max_length=500)
 
 
 class MemorySearchRequest(StrictRequest):
@@ -162,9 +225,8 @@ class MemorySearchRequest(StrictRequest):
     top_k: int = Field(default=5, ge=1, le=20)
 
 
-class MemoryUpdateRequest(StrictRequest):
-    text: str | None = Field(default=None, min_length=1, max_length=20_000)
-    metadata: dict[str, Any] | None = None
+class MemoryUpdateRequest(MemoryText):
+    metadata: dict[Literal["label"], str] | None = None
 
     @model_validator(mode="after")
     def require_change(self) -> "MemoryUpdateRequest":

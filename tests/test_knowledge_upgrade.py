@@ -57,7 +57,9 @@ def legacy(tmp_path):
     entries = {}
 
     def upsert(kb, job, rows):
-        entries.setdefault((kb, job), {}).update(rows)
+        entries.setdefault((kb, job), {}).update(
+            (cid, (vector, content)) for cid, vector, content in rows
+        )
 
     def search(kb, jobs, vector, limit):
         return [(key, 0.97) for job in jobs for key in entries.get((kb, job), {})][:limit]
@@ -118,6 +120,66 @@ def test_upgrade_reindexes_active_original_once_and_allows_rollback(legacy):
     assert search("dense").status_code == 503
     assert client.post(f"{PATH}/versions/{job}/activate").is_success
     assert search("dense").json()["hits"][0]["version_id"] == job
+
+
+def test_new_upload_in_legacy_base_uses_both_indexes_without_reembedding_history(legacy):
+    client, service = legacy
+    assert client.get(BASES).json()["bases"][0]["index_policy"] == "legacy"
+    assert service.indexer._claim() is None
+    uploaded = client.post(
+        f"{PATH}/documents", files={"file": ("新的流程.md", "月槐登记".encode())}
+    )
+    job = uploaded.json()["id"]
+    assert service.indexer._claim() == job
+    service.indexer._process(job)
+    assert service.indexer._claim() is None
+    service.vectors.embed.assert_called_once()
+    assert "月槐登记" in service.vectors.embed.call_args.args[0]
+    base = client.get(BASES).json()["bases"][0]
+    assert base["index_policy"] == "hybrid" and base["hybrid_document_count"] == 1
+    docs = client.get(f"{PATH}/documents").json()["documents"]
+    states = {v["id"]: v["index_status"] for doc in docs for v in doc["versions"]}
+    assert states[job] == "hybrid_ready" and states["legacy-1"] == "keyword_only"
+    cid = client.get(f"{PATH}/versions/{job}/chunks").json()["chunks"][0]["chunk_id"]
+    service.vectors.hybrid.return_value = [(cid, 0.03)]
+    result = client.post(f"{PATH}/search", json={"query": "月槐登记"}).json()
+    assert result["mode"] == "hybrid" and result["backend"] == "mixed"
+    assert service.vectors.hybrid.call_args.args[:2] == (KB, [job])
+    assert client.post(f"{PATH}/semantic").json() == {"queued": 1}
+    assert client.post(f"{PATH}/semantic").json() == {"queued": 0}
+
+
+def test_hybrid_default_local_opt_out_and_retry_after_vectors_configured(legacy):
+    client, service = legacy
+    service.vectors.configured = False
+    hybrid = client.post(BASES, json={"name": "默认资料"}).json()
+    local = client.post(BASES, json={"name": "本地资料", "semantic": False}).json()
+    assert hybrid["index_policy"] == "hybrid" and local["index_policy"] == "local"
+    for base in [hybrid, local]:
+        url = f"{BASES}/{base['id']}"
+        upload = client.post(url + "/documents", files={"file": ("手册.txt", b"JOB-201")})
+        job = upload.json()["id"]
+        assert service.indexer._claim() == job
+        service.indexer._process(job)
+        v = client.get(url + "/documents").json()["documents"][0]["versions"][0]
+        assert v["index_status"] == "keyword_only" and not v["native_ready"]
+        assert v["vector_state"] == ("off" if base == local else "degraded")
+        if base == hybrid:
+            assert "配置" in v["error"]
+        dense = client.post(url + "/search", json={"query": "JOB-201", "mode": "dense"})
+        assert dense.status_code == 503 and dense.json()["error"]["code"] == "dense_unavailable"
+    service.vectors.embed.assert_not_called()
+    service.vectors.configured = True
+    url = f"{BASES}/{hybrid['id']}"
+    assert client.post(url + "/semantic").json() == {"queued": 1}
+    service.indexer._process(service.indexer._claim())
+    v = client.get(url + "/documents").json()["documents"][0]["versions"][0]
+    assert v["index_status"] == "hybrid_ready" and v["native_ready"]
+    service.vectors.embed.assert_called_once()
+    service.vectors.bm25.return_value = []
+    debug = client.post(url + "/search", json={"mode": "lexical", "query": "JOB-201"})
+    assert debug.json()["backend"] == "milvus_bm25"
+    service.vectors.embed.assert_called_once()
 
 
 @pytest.mark.parametrize("condition", ["offline", "pending", "processing"])

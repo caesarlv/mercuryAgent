@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>管理后台 · Mercury</title>
+<style>
+:root{font:15px/1.55 system-ui,-apple-system,"PingFang SC",sans-serif;color:#222631;background:#f7f8fa}
+*{box-sizing:border-box}body{margin:0}a{color:#205bb7;text-decoration:none}
+main{max-width:1050px;margin:auto;padding:0 24px}
+.heading,.actions,nav,.tabs,summary{display:flex;align-items:center;gap:16px}
+nav{gap:4px}nav a,.tabs a{padding:6px 12px;border-radius:7px;color:#474f59}
+[aria-current=page]{background:#eaf1fd;color:#164e9d;font-weight:600}
+main{padding-block:34px 60px}.heading{justify-content:space-between}h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-.04em}
+.tabs{margin:20px 0 16px;gap:3px}.tabs a[aria-current]{background:white;box-shadow:0 0 0 1px #dce0e6}
+button,.primary{font:inherit;cursor:pointer;border:1px solid #cdd3dc;background:white;color:#264565;padding:6px 13px;border-radius:8px}
+.primary{background:#195fc0;border-color:#195fc0;color:white;font-weight:600}button:disabled{opacity:.5;cursor:default}
+details,article{border:1px solid #dce0e6;border-radius:12px;background:#fff;margin:9px 0;overflow-wrap:anywhere}
+summary,article{padding:14px 18px}summary{list-style:none;cursor:pointer;min-height:66px;justify-content:space-between}
+summary::-webkit-details-marker{display:none}summary::after{content:"展开";font-size:13px;color:#42628a}
+details[open] summary::after{content:"收起"}.meta,small{color:#606978;font-size:13px}
+.body{border-top:1px solid #e6e9ef;padding:16px 18px}.body dl{display:grid;grid-template-columns:max-content 1fr;gap:8px 20px;margin:0 0 16px}
+dt{color:#57606c}dd{margin:0;white-space:pre-wrap}.actions{flex-wrap:wrap;margin-top:12px;gap:10px}.actions a,.bound a{color:#205bb7;text-decoration:underline;text-underline-offset:3px}.bound a+a{margin-left:.8em}#status button{margin-left:.6em}#content>.error{margin:10px 0}a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid #185db8;outline-offset:3px}
+fieldset{margin:10px 0 0;border:1px solid #dce0e6;border-radius:7px}.options{display:flex;flex-wrap:wrap;gap:8px 16px;padding:6px}
+h2{font-size:16px}article p{margin-top:7px}.error{color:#a52a22}a:hover,summary:hover{color:#1457ae}.primary:hover{color:white;background:#124e9f}
+@media(max-width:600px){main{padding-inline:14px}nav{flex-wrap:wrap}nav a{font-size:13px;padding:5px 7px}.body dl{display:block}dd{margin:2px 0 10px}main{padding-top:22px}}
+.agentRow{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:start}.agentRow details{min-width:0}.editLink{margin-top:24px;padding:7px 13px;border-radius:8px;background:#e9f0ff;font-weight:590;white-space:nowrap}
+#ownerNote{margin-top:10px;color:#59687d;font-size:14px}
+.agentRow{scroll-margin-top:calc(var(--mercury-header-height) + 14px)}
+@media(max-width:500px){.heading h1{font-size:23px}.heading .primary{font-size:13px;padding:7px 9px}}
+</style></head>
+<body>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main><div class="heading"><h1>管理后台</h1><a class="primary" href="/agents/new">创建个人 Agent</a></div>
+<p id="ownerNote">个人 Agent 仅创建者可用，共享 Agent 面向所有用户。</p>
+<nav class="tabs" aria-label="管理内容"><a href="#agents" id="agentsTab">Agent 列表</a><a href="#skills" id="skillsTab">Skill 目录</a><a href="/knowledge">管理知识库 ↗</a></nav>
+<div role="status" id="status"></div><section id="content" aria-label="管理内容列表"></section></main>
+<script>
+const content=document.getElementById("content"), statusLine=document.getElementById("status");
+const activeUser=()=>workspaceAccount.id;
+const skillDrafts=new Map();
+function readSkillDraft(key){
+ try{
+  const saved=JSON.parse(sessionStorage.getItem(key)||"null");
+  if(Number.isInteger(saved?.revision)&&Array.isArray(saved.names)&&saved.names.every(n=>typeof n==="string"))return saved;
+ }catch{}
+ return skillDrafts.get(key);
+}
+function saveSkillDraft(key,value){
+ if(value)skillDrafts.set(key,value);else skillDrafts.delete(key);
+ try{if(value)sessionStorage.setItem(key,JSON.stringify(value));else sessionStorage.removeItem(key)}catch{}
+}
+const labels={"knowledge-agent":"知识库问答","web-search-agent":"联网搜索","writing-coach":"写作教练","python-coach":"Python 教练"};
+function node(tag,text,cls){
+ const el=document.createElement(tag);
+ if(text!==undefined)el.textContent=text;
+ if(cls)el.className=cls;
+ return el;
+}
+async function api(path,options){
+ const res=await fetch("/api/v1/"+path,{cache:"no-store",...options});
+ const data=await res.json().catch(()=>null);
+ if(!res.ok||data===null)throw Object.assign(Error(data?.error?.message||(typeof data?.detail==="string"?data.detail:"请求失败")), {status:res.status});
+ return data;
+}
+function field(dl,label,value){dl.append(node("dt",label),node("dd",value||"无"))}
+function actionLink(text,href,cls){const link=node("a",text,cls);link.href=href;return link}
+function retry(message){
+ const box=node("div",undefined,"error"),button=node("button","重新加载");
+ button.type="button";button.onclick=()=>render();box.append(document.createTextNode(message+" "),button);return box;
+}
+function skillEditor(agent,skills,user){
+ const form=node("form"),group=node("fieldset"),options=node("div",undefined,"options");
+ const key="mercury.admin.skills."+JSON.stringify([user,agent.name]);
+ const ids=()=>Array.from(options.querySelectorAll("input:checked"),box=>box.value);
+ const draft=readSkillDraft(key);
+ const button=node("button","保存 Skill 绑定"),feedback=node("span"),reset=node("button","载入最新绑定");
+ reset.type="button";reset.hidden=true;reset.onclick=()=>{saveSkillDraft(key,null);render(agent.name)};
+ const revision=()=>agent.edit_revision??0;
+ function changed(){
+  return Array.from(options.querySelectorAll("input")).some(box=>box.checked!==agent.skill_names.includes(box.value));
+ }
+ function sync(){
+  const dirty=changed();
+  saveSkillDraft(key,dirty?{revision:revision(),names:ids()}:null);
+  button.disabled=!dirty;feedback.textContent=dirty?"尚未保存":"";
+ }
+ group.append(node("legend","绑定 Skill"),options);
+ const available=new Set(skills.map(s=>s.name));
+ const stale=Boolean(draft&&draft.revision!==revision());
+ for(const name of new Set([...available,...agent.skill_names,...(draft?.names||[])])){
+  const choice=node("label"),box=node("input");
+  box.type="checkbox";box.value=name;box.checked=(draft?.names||agent.skill_names).includes(name);
+  choice.append(box,document.createTextNode(name+(available.has(name)?"":"（当前不可用）")));options.append(choice);
+ }
+ feedback.setAttribute("role","status");
+ const actions=node("div",undefined,"actions");actions.append(button,reset,feedback);form.append(group,actions);
+ function conflict(){
+  group.disabled=true;button.disabled=true;reset.hidden=false;
+  feedback.textContent="配置已更新。载入最新绑定后可重新选择。";
+ }
+ if(stale)conflict();else sync();
+ form.onchange=sync;
+ form.onsubmit=async event=>{
+  event.preventDefault();if(button.disabled||activeUser()!==user)return;
+  group.disabled=true;button.disabled=true;feedback.textContent="正在保存…";
+  try{
+   const updated=await api("skills/agents/"+encodeURIComponent(agent.name)+"?"+new URLSearchParams({user_id:user}),{
+    method:"PUT",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({skill_names:ids(),expected_revision:revision()})
+   });
+   agent.skill_names=updated.skill_names;agent.edit_revision=updated.edit_revision;
+   saveSkillDraft(key,null);group.disabled=false;feedback.textContent="已保存，下次调用生效。";
+   if(!form.isConnected&&activeUser()===user)render();
+  }catch(e){
+   if(e.status===409)conflict();
+   else{group.disabled=false;button.disabled=false;feedback.textContent=e.message}
+  }
+ };
+ return form;
+}
+function agentCard(agent,skills,bases,available,user,canManageShared){
+ const canEdit=agent.owner_id ? agent.owner_id===user : canManageShared;
+ const card=node("details"),summary=node("summary"),title=node("div");
+ title.append(node("h2",agent.display_name||labels[agent.name]||agent.name),node("small",[agent.display_name||labels[agent.name]?agent.name:null,agent.runtime_type,agent.model].filter(Boolean).join(" · ")));
+ title.firstChild.append(" ",node("span",agent.owner_id?"个人":"共享",agent.owner_id?"mercury-owner personal":"mercury-owner"));
+ if(!available)title.append(node("small"," · 运行依赖未就绪"));
+ summary.append(title);const body=node("div",undefined,"body"),dl=node("dl");
+ field(dl,"归属",agent.owner_id ? "个人 · "+workspaceAccount.label(agent.owner_id) : "系统共享 · 管理员维护");
+ field(dl,"版本",agent.version);field(dl,"系统提示词",agent.system_prompt);
+ field(dl,"工具",agent.tool_names.join("、"));
+ const child=agent.knowledge_delegate;
+ const owned=bases.find(b=>b.owner_agent===agent.name);
+ if(agent.private_knowledge||owned){
+  field(dl,"专属知识库",agent.private_knowledge?"已启用":"已停用");
+  if(owned){const link=node("a","管理专属资料 ↗");link.href="/knowledge?"+new URLSearchParams({kb:owned.id});dl.lastChild.append(document.createTextNode("　"),link)}
+ }
+ field(dl,"私有子 Agent",(agent.private_agents||[]).map(c=>c.name+" · "+c.description).join("\n"));
+ field(dl,"共享知识库问答",child?labels[child.name]||child.name:"无");
+ if(child){field(dl,"绑定知识库",bases.find(b=>b.id===child.kb_id)?.name||child.kb_id);field(dl,"何时委派",child.description)}
+ body.append(dl);
+ if(canEdit&&available&&agent.runtime_type==="deepagents"&&skills.length)body.append(skillEditor(agent,skills,user));
+ else field(dl,"Skill",agent.skill_names.join("、"));
+ if(available){
+  const actions=node("div",undefined,"actions");
+  actions.append(actionLink("用此 Agent 对话","/?"+new URLSearchParams({agent:agent.name})));
+  if(canEdit&&agent.runtime_type!=="agentic_rag"&&agent.name!=="web-search-agent")
+   actions.append(actionLink("配置知识库","/agents/edit?"+new URLSearchParams({name:agent.name})+"#knowledgeAccess"));
+  body.append(actions);
+ }
+ card.append(summary,body);
+ const row=node("div",undefined,"agentRow");row.append(card);
+ row.id="agent="+agent.name;
+ if(canEdit){
+  const edit=actionLink("编辑","/agents/edit?"+new URLSearchParams({name:agent.name}),"editLink");
+  edit.setAttribute("aria-label","编辑 "+(agent.display_name||labels[agent.name]||agent.name));row.append(edit);
+ }
+ if(location.hash==="#"+row.id)card.open=true;
+ return row;
+}
+let generation=0,openNames=[];
+async function render(reopen){
+ const user=activeUser();
+ if(content.querySelector(".agentRow"))openNames=Array.from(content.querySelectorAll(".agentRow details[open]"),d=>d.parentElement.id);
+ const current=++generation,showSkills=location.hash==="#skills";
+ for(const id of ["skillsTab","agentsTab"])document.getElementById(id).removeAttribute("aria-current");
+ document.getElementById(showSkills?"skillsTab":"agentsTab").setAttribute("aria-current","page");
+ content.replaceChildren();statusLine.className="";statusLine.textContent="正在读取…";
+ try{
+  let rows=[];
+  if(showSkills){
+   const query=new URLSearchParams({user_id:user});
+   const [skills,catalog]=await Promise.all([api("skills?"+query),api("agents?"+query)]);
+   const agents=new Map(catalog.definitions.map(a=>[a.name,a]));
+   rows=skills.map(skill=>{
+    const el=node("article");
+    const bound=node("p",skill.bound_agents.length?"绑定 Agent　":"尚未绑定 Agent","bound meta");
+    for(const name of skill.bound_agents){
+     const agent=agents.get(name);
+     if(!agent)continue;
+     const canEdit=agent.owner_id ? agent.owner_id===user : catalog.can_manage_shared;
+     const path=canEdit ? "/agents/edit?"+new URLSearchParams({name})+"#capabilityPanel" : "/admin#agent="+encodeURIComponent(name);
+     bound.append(actionLink(agent.display_name||labels[name]||name,path));
+    }
+    el.append(node("h2",skill.name),node("small",[skill.version,skill.source].join(" · ")),node("p",skill.description),bound);return el;
+   });
+  }else{
+   const [catalog,skills,bases]=await Promise.allSettled([api("agents?"+new URLSearchParams({user_id:user})),api("skills?"+new URLSearchParams({user_id:user})),api("knowledge/bases?"+new URLSearchParams({user_id:user}))]);
+   if(catalog.status==="rejected")throw catalog.reason;
+   await workspaceAccount.ready;
+   rows=catalog.value.definitions.map(a=>agentCard(a,skills.value||[],bases.value?.bases||[],catalog.value.agents.includes(a.name),user,catalog.value.can_manage_shared));
+   if(skills.status==="rejected"||bases.status==="rejected")rows.push(retry([skills.status==="rejected"&&"Skill 目录",bases.status==="rejected"&&"知识库目录"].filter(Boolean).join("、")+"暂时无法读取。"));
+  }
+  if(current!==generation)return;
+  content.replaceChildren(...rows);statusLine.textContent=rows.length?"":"暂无记录";
+  for(const id of openNames){const row=document.getElementById(id);if(row)row.querySelector("details").open=true}
+  const target=document.getElementById(typeof reopen==="string"?"agent="+reopen:location.hash.slice(1));
+  if(target?.classList.contains("agentRow")){target.querySelector("details").open=true;target.scrollIntoView({block:"nearest"})}
+  const saved=sessionStorage.getItem("mercury.savedAgent");
+  if(saved&&location.hash==="#agent="+encodeURIComponent(saved)){
+   statusLine.textContent="已保存 "+saved+" 的配置";sessionStorage.removeItem("mercury.savedAgent");
+  }
+ }catch(e){if(current===generation){statusLine.replaceChildren(retry("读取失败。"+e.message));statusLine.className="error"}}
+}
+window.addEventListener("hashchange",()=>render());
+window.addEventListener("pageshow",event=>{if(event.persisted)render()});
+render();
+</script></body></html>

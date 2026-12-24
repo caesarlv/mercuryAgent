@@ -13,6 +13,11 @@ from .parsing import parse_document
 from .vectors import KnowledgeVectors
 
 _log = logging.getLogger(__name__)
+_BATCH_SIZE = 64
+
+
+def _content(title: str, section: str, text: str) -> str:
+    return "\n".join(filter(None, (title, section, text)))
 
 
 class _IndexError(Exception):
@@ -84,6 +89,7 @@ class Indexer:
                     self._process(job_id)
                 elif not self._stopping.is_set():
                     self._drain_cleanup()
+                    self._backfill()
                     self._wakeup.wait(timeout=15)
             except sqlite3.Error as exc:
                 # 连失败状态也无法写入时，稍后收回中断的任务，避免队列永久停摆。
@@ -146,11 +152,60 @@ class Indexer:
             with self.db.connect(write=True) as conn:
                 conn.execute("DELETE FROM vector_cleanup WHERE job_id=?", (job,))
 
+    def _backfill(self) -> None:
+        """先补当前版本，再补历史版本。只使用本机缓存，不重算向量或切换文档版本。"""
+        with self.db.connect() as conn:
+            pending = conn.execute(
+                """SELECT v.job_id,d.kb_id,d.filename,v.chunk_count
+                FROM versions v JOIN documents d ON d.id=v.document_id
+                JOIN bases b ON b.id=d.kb_id
+                WHERE b.semantic=1 AND v.status='ready' AND v.vector_state='ready'
+                  AND v.native_ready=0 AND v.embedding_model=? AND v.chunk_count>0
+                ORDER BY (d.active_version=v.version) DESC,v.rowid""",
+                (self.vectors.fingerprint,),
+            ).fetchall()
+        for job, kb, filename, count in pending:
+            if self._stopping.is_set() or self._wakeup.is_set() or not self.vectors.available():
+                return
+            try:
+                self._replay(job, kb, PurePath(filename).stem, count)
+            except sqlite3.Error:
+                raise
+            except Exception as exc:
+                # 未发布的版本可在下一轮用相同主键重放；单个损坏的缓存不阻塞其他文档。
+                _log.warning("原生索引补建稍后重试 (%s)", type(exc).__name__)
+
+    def _replay(self, job: str, kb: str, title: str, count: int) -> None:
+        for offset in range(0, count, _BATCH_SIZE):
+            if self._stopping.is_set():
+                return
+            with self.db.connect() as conn:
+                rows = conn.execute(
+                    """SELECT chunk_id,vector,section,text FROM chunks
+                    WHERE job_id=? AND position>? ORDER BY position LIMIT ?""",
+                    (job, offset, _BATCH_SIZE),
+                ).fetchall()
+            if len(rows) != min(_BATCH_SIZE, count - offset):
+                return  # 版本已被删除，关联的向量清理也由本线程处理。
+            batch = [
+                (key, array("f", packed).tolist(), _content(title, section, text))
+                for key, packed, section, text in rows
+            ]
+            self.vectors.upsert(kb, job, batch)
+        with self.db.connect(write=True) as conn:
+            changed = conn.execute(
+                """UPDATE versions SET native_ready=1 WHERE job_id=? AND native_ready=0
+                   AND status='ready' AND vector_state='ready' AND embedding_model=?""",
+                (job, self.vectors.fingerprint),
+            ).rowcount
+            if changed:
+                conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb,))
+
     def _build(self, job_id: str) -> None:
         with self.db.connect() as conn:
             job = conn.execute(
-                """SELECT v.*,d.filename,d.kb_id,b.semantic FROM versions v
-                JOIN documents d ON d.id=v.document_id JOIN bases b ON b.id=d.kb_id
+                """SELECT v.*,d.filename,d.kb_id FROM versions v
+                JOIN documents d ON d.id=v.document_id
                 WHERE v.job_id=? AND v.status='processing'""",
                 (job_id,),
             ).fetchone()
@@ -169,12 +224,22 @@ class Indexer:
             raise _IndexError("单文档超过 2000 个片段，请拆分或加大片段长度。")
         kb = job["kb_id"]
         title = PurePath(job["filename"]).stem
-        use_vectors = bool(job["semantic"])
+        # 按入队时确定的方式处理。升级库的默认值不会触发旧的本地任务外发文本。
+        use_vectors = job["vector_state"] != "off"
         dense = (
             use_vectors
+            and self.vectors.configured
             and job["embedding_model"] == self.vectors.fingerprint
             and self.vectors.available()
         )
+        warning = None
+        if use_vectors and not dense:
+            if not self.vectors.configured:
+                warning = "尚未配置 Milvus 地址或向量模型，配置完成后可重建。"
+            elif job["embedding_model"] != self.vectors.fingerprint:
+                warning = "向量模型配置已变化，请重新建立索引。"
+            else:
+                warning = "Milvus 暂不可用，恢复服务后可重建。"
         rows = []
         batch = []
         reused = 0
@@ -183,7 +248,7 @@ class Indexer:
                 return
             # 重启重放同一任务时覆盖相同主键，未发布版本不会进入查询范围。
             key = sha256(f"{job_id}/{pos}".encode()).hexdigest()
-            content = "\n".join(filter(None, [title, chunk.section, chunk.text]))
+            content = _content(title, chunk.section, chunk.text)
             digest = sha256(content.encode()).hexdigest()
             packed = b""
             if dense:
@@ -207,12 +272,13 @@ class Indexer:
                     else:
                         vector = self.vectors.embed(content)
                         packed = array("f", vector).tobytes()
-                    batch.append((key, vector))
-                    if len(batch) >= 64 or pos == len(chunks):
+                    batch.append((key, vector, content))
+                    if len(batch) >= _BATCH_SIZE or pos == len(chunks):
                         self.vectors.upsert(kb, job_id, batch)
                         batch.clear()
                 except Exception as exc:
                     _log.warning("向量降级，仍构建全文索引 (%s)", type(exc).__name__)
+                    warning = "向量生成或 Milvus 写入失败，请恢复服务后重建。"
                     dense = False
             rows.append((key, job_id, pos, chunk.section, chunk.page, chunk.text, packed, digest))
         if self._stopping.is_set():
@@ -225,6 +291,12 @@ class Indexer:
                 return
             if state == "degraded":
                 self._queue_cleanup(conn, job_id)
+            if use_vectors:
+                conn.execute(
+                    """UPDATE bases SET semantic=1,index_policy='hybrid'
+                       WHERE id=? AND index_policy='legacy'""",
+                    (kb,),
+                )
             conn.executemany(
                 """INSERT INTO chunks(chunk_id,job_id,position,section,page,text,
                 vector,content_key) VALUES (?,?,?,?,?,?,?,?)""",
@@ -232,9 +304,9 @@ class Indexer:
             )
             stamp = now()
             conn.execute(
-                """UPDATE versions SET status='ready',vector_state=?,chunk_count=?,
-                reused_count=?,updated_at=? WHERE job_id=?""",
-                (state, len(rows), reused, stamp, job_id),
+                """UPDATE versions SET status='ready',vector_state=?,native_ready=?,chunk_count=?,
+                reused_count=?,updated_at=?,error=? WHERE job_id=?""",
+                (state, int(dense), len(rows), reused, stamp, warning, job_id),
             )
             fulltext.publish(conn, kb, job["document_id"], job["version"])
             conn.execute(

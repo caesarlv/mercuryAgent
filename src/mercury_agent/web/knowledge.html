@@ -50,16 +50,6 @@
     .link{color:var(--blue);font-size:13px;font-weight:540;gap:5px}
     .link:hover:enabled{text-decoration:underline;text-underline-offset:3px}
     .link .i,.btn .i{width:17px;height:17px}
-    .mast{border-bottom:1px solid #dee2ec;background:#fbfbfdf2}
-    .top{width:100%;max-width:1470px;margin:auto;height:70px;padding:0 4%;display:grid;align-items:center;grid-template-columns:1fr auto 1fr}
-    .brand{width:fit-content;gap:10px;font-size:20px;font-weight:670;letter-spacing:-.85px}
-    .tabs{display:flex;padding:4px;border-radius:25px;gap:2px;background:#eaeaf0;border:1px solid #00000005}
-    .tabs a{min-width:100px;justify-content:center;color:#57575f;font-size:14px;font-weight:510;padding:7px 18px;border-radius:20px;gap:7px}
-    .tabs a[aria-current]{background:white;color:var(--ink);font-weight:620;box-shadow:0 1px 4px #0002}
-    .tabs a:hover{color:var(--blue)}
-    .tabs .i{width:17px;height:17px}
-    .user{justify-self:end;color:var(--sub);font-size:13px;max-width:90%}
-    .user .i{padding:7px;width:33px;height:33px;border-radius:50%;background:#edf0f5;color:#384456}
     main{max-width:1390px;width:92%;margin:32px auto 64px}
     .paper{background:white;border-radius:21px;border:1px solid var(--line);box-shadow:0 6px 25px #172f5004,0 1px 3px #15264605}
     .notice,.problem{padding:11px 14px;border-radius:12px;background:#fff6e6;font-size:13px;line-height:1.65;color:var(--amber);overflow-wrap:anywhere}
@@ -69,7 +59,40 @@
     .boot{display:flex;justify-content:center;align-items:center;gap:10px;font-size:14px;color:var(--sub);min-height:38vh}
     .spin{display:inline-block;width:16px;height:16px;border:2px solid #bbd9ff;border-right-color:var(--blue);border-radius:50%;animation:turn .8s linear infinite}
     @keyframes turn{to{transform:rotate(1turn)}}
-    /* 第一次使用 */
+    /* 知识库先选 Agent，只有带库 ID 的链接才进入资料和检索工作区。 */
+    #directory{max-width:1024px;margin:42px auto}
+    #directory h1{font-size:28px}
+    #directory .dirLead{margin:5px 0 0;color:var(--sub);font-size:14px}
+    .dirToolbar{margin:26px 0 15px;gap:14px}
+    .dirViews{display:flex;gap:3px;border-radius:11px;background:#e9edf3;padding:4px}
+    .dirViews a{border-radius:8px;padding:6px 15px;font-size:14px;color:#536075}
+    .dirViews a[aria-current]{background:white;color:#153a78;box-shadow:0 1px 4px #1b28441a;font-weight:600}
+    .dirSearch{position:relative;width:min(100%,285px)}
+    .dirSearch .i{position:absolute;top:11px;left:12px;color:var(--sub)}
+    .dirSearch input{padding:9px 12px 9px 38px;font-size:14px}
+    #dirRows{overflow:hidden;border-radius:16px}
+    .dirItem{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:14px;padding:20px 22px}
+    .dirItem+.dirItem{border-top:1px solid var(--line)}
+    .dirBadge{height:42px;width:42px;background:var(--tint);color:var(--blue);border-radius:12px;display:grid;place-items:center;flex:none}
+    .dirBadge .i{height:22px;width:22px}
+    .dirBody{min-width:0;margin-left:5px}
+    .dirBody h2{font-size:16px;letter-spacing:0;overflow-wrap:anywhere}
+    .dirBody small{font-size:12px;background:#f1f3f6;padding:1px 7px;border-radius:5px}
+    .dirBody p{margin-top:4px;font-size:13px;color:var(--sub);overflow-wrap:anywhere}
+    .dirBody a{color:#195fab}
+    .dirItem .btn{min-width:96px}
+    .dirEmpty{padding:38px 18px;text-align:center;color:var(--sub)}
+    .dirBack{display:inline-block;margin-bottom:18px;color:#3565a2;font-size:14px}
+    @media(max-width:660px){
+      #directory{margin-top:20px}
+      #directory h1{font-size:23px}
+      .dirToolbar{margin-top:18px}.dirSearch{width:100%}
+      .dirItem{grid-template-columns:minmax(0,1fr);padding:16px;gap:11px}
+      .dirItem>.row:last-child{padding-left:49px}.dirBadge{height:36px;width:36px}
+      .dirItem>.row:first-child{align-items:flex-start}
+      .dirSearch input{font-size:16px}
+    }
+    /* 新建通用资料库 */
     .intro{margin:clamp(36px,8vh,110px) auto 0;max-width:970px}
     .intro>h1{margin:0 0 19px 2px}
     .introGrid{display:grid;grid-template-columns:1.08fr 1fr;overflow:hidden}
@@ -109,6 +132,9 @@
     .heading{margin-bottom:18px}
     .heading .i{color:var(--sub)}
     .heading h2+.muted{margin-left:5px}
+    .agentAccess{font-size:13px;color:#424d5e;margin:-4px 0 15px;cursor:pointer}
+    .agentAccess input{accent-color:var(--blue);width:16px;height:16px;margin:0;cursor:pointer}
+    #accessHint{margin:-4px 0 14px;line-height:1.7}
     .dot{color:var(--sub);display:flex;align-items:center;font-size:12px;gap:7px}
     .dot:before,.state:before{content:"";border-radius:50%;width:6px;height:6px;flex:none;background:currentColor}
     .dot[data-level="yes"]:before{background:#2fb376;box-shadow:0 0 0 3px #ebf9f2}
@@ -132,11 +158,17 @@
     .privacy{display:flex;align-items:flex-start;gap:6px}
     .privacy .i{width:15px;height:15px;margin-top:2px}
     .panel .problem,.panel .notice,#libraryForm .problem{margin-top:14px}
+    .docFilters{display:grid;grid-template-columns:1fr 1fr auto;gap:7px;align-items:center;margin-top:16px}
+    .docFilters .input{padding:7px 9px;font-size:13px;min-width:0}
+    .docFilters .docsNote{grid-column:1/-1;margin:0}
+    #docList .missingLabel{color:var(--amber)}
     .docList{margin-top:16px;max-height:calc(100dvh - 490px);min-height:0;overflow:auto;overscroll-behavior:contain}
     .docList:not(:empty){min-height:min(200px,34vh)}
-    .doc{display:flex;text-align:left;gap:12px;align-items:center;padding:15px 3px;width:100%;border-bottom:1px solid #edf0f4}
+    .docRow{display:flex;align-items:center;gap:8px;border-bottom:1px solid #edf0f4}
+    .docRow:last-child{border-bottom:none}
+    .doc{display:flex;text-align:left;gap:12px;align-items:center;padding:15px 3px;min-width:0;flex:1}
     .doc:hover{background:#f7f9fc}
-    .doc:last-child{border-bottom:none}
+    .docScope{font-size:12px;padding:7px 2px;white-space:nowrap}
     .docName{font-size:14px;display:block;line-height:1.5}
     .doc .muted{display:block;margin-top:4px;font-size:12px}
     .doc>.i{color:#8a92a0;width:15px}
@@ -162,6 +194,7 @@
     .options label{font-size:12px;color:var(--sub);margin-right:auto}
     .options select{background:transparent;border:none;font-weight:550;color:var(--ink)}
     .summary{font-size:12px;color:var(--sub);line-height:1.9;margin:20px 0 0;overflow-wrap:anywhere}
+    .summary strong{color:var(--ink);font-weight:580}
     .hit{display:block;text-align:left;width:100%;border-top:1px solid var(--line);padding:17px 1px 19px}
     .hit:hover .docName{color:var(--blue)}
     .hit .i{width:15px;height:15px;color:var(--blue)}
@@ -183,6 +216,69 @@
     dialog .problem,dialog .notice{margin-top:14px}
     dialog textarea{resize:vertical;max-height:41vh;min-height:150px;line-height:1.7}
     #pasteDialog{width:min(590px,94vw)}
+    #scopeDialog{width:min(610px,94vw)}
+    #schemaDialog{width:min(660px,94vw)}
+    #sectionDialog{width:min(630px,94vw)}
+    #sectionFields{padding:0;border:0;margin:0;min-width:0}
+    #sectionFields .input{padding:8px 10px}
+    #sectionPicker{margin:8px 0 10px}
+    #sectionSuggestions{background:#f4f8ff;border-radius:13px;padding:12px 14px;margin:12px 0}
+    #sectionSuggestions .docsNote{margin-top:5px}
+    #sectionSuggestionList{max-height:27vh;overflow:auto;overscroll-behavior:contain;margin:8px 0}
+    .sectionPath{margin-top:10px;font-size:14px;font-weight:560}
+    .sectionLink{white-space:nowrap}
+    .schemaBody .row label{display:flex;gap:6px;align-items:center;cursor:pointer}
+    .schemaBody input[type=checkbox]{margin:0;accent-color:var(--blue)}
+    #schemaFields,.scopeGroup{border:0;margin:0;padding:0;min-width:0}
+    .schemaTools{margin:14px 0;gap:10px 16px}
+    #discovery{padding:14px;background:#f3f7fd;border-radius:14px;margin:12px 0}
+    #discovery .docsNote{margin:5px 0;line-height:1.65}
+    #fieldIdeas{max-height:43vh;overflow:auto;overscroll-behavior:contain}
+    #fieldIdeas .schemaItem{background:white;margin:8px 0 2px}
+    #fieldIdeas .example{border-left:2px solid #bdcff2;padding-left:10px;overflow-wrap:anywhere;font-size:13px}
+    #fieldIdeas a{display:block;color:var(--blue);margin-top:4px;font-size:12px}
+    #schemaList{display:grid;gap:10px}
+    #schemaList:empty::before{content:"未定义字段，文档可自行填写适用条件。";padding:18px;border:1px dashed #c8d2e1;border-radius:12px;color:var(--sub);font-size:13px;text-align:center}
+    .schemaItem{border:1px solid var(--line);border-radius:14px;min-width:0}
+    .schemaItem[open]{border-color:#b8d5f3}
+    .schemaItem summary{padding:12px 14px;cursor:pointer;font-size:14px;font-weight:580;overflow-wrap:anywhere}
+    .schemaItem summary small{font-weight:400;margin-left:9px}
+    .schemaBody{padding:0 14px 14px;display:grid;gap:10px}
+    .schemaBody input,.schemaBody select,.schemaBody textarea{display:block;font-weight:400;padding:8px 9px}
+    .schemaBody label{font-size:13px;display:grid;gap:4px}
+    .schemaBody textarea{min-height:38px;max-height:145px;line-height:1.55}
+    .schemaHead,.valueRow{display:grid;gap:7px;align-items:start;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr)}
+    .schemaValues{display:grid;gap:7px}
+    .valueRow{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto}
+    .removeValue{margin-top:2px;font-size:20px;color:var(--sub)}
+    .schemaBody .link.danger,.removeValue:hover{color:var(--red)}
+    .modelFooter{border-top:1px solid var(--line);background:#fff;position:sticky;bottom:-26px;padding:14px 0 16px;margin-bottom:-14px;z-index:1}
+    .scopeGroup{margin:14px 0}
+    .scopeGroup legend{font-size:14px;font-weight:560;padding:0}
+    .scopeGroup .muted{margin:2px 0 5px}
+    .scopeGroup .row{margin-top:6px}
+    .scopeChoice{padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px;cursor:pointer}
+    .scopeChoice:has(:checked){color:#075497;background:var(--tint);border-color:#adcef5}
+    .scopeChoice input,.suggestion input{accent-color:var(--blue);margin:0;flex:none}
+    #suggestBox{background:#f4f8ff;border-radius:13px;padding:14px;margin:14px 0 5px}
+    #suggestBox .muted{margin-top:5px;font-size:12px}
+    .suggestion{display:flex;align-items:baseline;gap:10px;padding:10px 0;border-top:1px solid #dee9f8;font-size:13px;cursor:pointer}
+    .suggestion small,.suggestion q{display:block;margin-top:4px;white-space:pre-wrap}
+    .suggestion q{color:#38475a}
+    #suggestList{max-height:29vh;overflow:auto;margin:10px 0}
+    #schemaError:not(:empty),#scopeError:not(:empty){scroll-margin-bottom:90px}
+    #scopeFilename{margin:6px 0;color:var(--sub);font-size:14px}
+    #scopeFields{border:0;margin:0;padding:0;min-width:0}
+    #scopeFields .input{padding:8px 10px}
+    #scopeFields textarea{display:block;min-height:42px;max-height:140px;line-height:1.5}
+    .scopeDates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+    .scopeDates input{display:block;margin-top:7px;min-width:0}
+    .dimension{display:grid;grid-template-columns:minmax(0,29%) minmax(0,1fr) auto;align-items:start;gap:8px;margin:10px 0}
+    .dimension label{font-size:14px;padding:10px 0}
+    .dimension label+textarea{grid-column:2/-1}
+    .dimension .iconBtn{margin-top:4px;font-size:20px;color:var(--sub)}
+    .dimension .iconBtn:hover{color:var(--red)}
+    #scopeReload{margin-top:10px}
     #confirmDetail{font-size:14px;color:var(--sub);margin-top:14px}
     #drawer{margin:0 0 0 auto;max-width:100%;max-height:none;width:min(680px,100vw);height:100dvh;padding:0;border:0;border-radius:22px 0 0 22px;background:#f7f8fb}
     #drawer[open]{display:flex;flex-direction:column}
@@ -216,17 +312,12 @@
       main{width:min(94%,760px);margin-top:22px}
       .intro{margin-top:34px}.sample,#newSlot{padding:25px}
       .sampleArt{width:210px}
-      .top{padding:0 2.5%}.tabs a{min-width:auto;padding:7px 14px}
       .options .btn .i{display:block}.options{gap:13px}.seg button{padding:5px 12px}
       .docList:not(:empty){max-height:310px;min-height:0}
       #hits:not(:empty){max-height:none;min-height:0}
       .empty{padding:19px 10px 7px}
     }
     @media(max-width:700px){
-      .top{height:60px;grid-template-columns:auto 1fr auto;padding:0 14px;gap:9px}
-      .tabs{justify-self:center;padding:3px;gap:0}.tabs a{font-size:13px;padding:6px 13px}
-      .user span,.tabs svg,.brand span{display:none}.brand svg,.user .i{width:29px;height:29px}
-      .user{max-width:100%}.user .i{padding:6px}
       main{width:calc(100% - 28px);margin-top:20px}
       .intro{margin:0 auto}.introGrid{grid-template-columns:1fr}
       .intro h1{font-size:22px;margin-bottom:13px}
@@ -235,7 +326,7 @@
       .sampleArt{position:absolute;width:31%;right:4px;top:32%;margin:0;z-index:-1}
       .bar{gap:14px;flex-wrap:wrap;margin-bottom:16px}
       .bar>.row:first-child{flex-basis:100%}
-      .bar>.row:last-child{width:100%;justify-content:space-between}
+      .bar>.row:last-child{width:100%;flex-wrap:wrap}
       .bar .btn{min-height:36px;font-size:13px;padding:8px 12px}
       .picker h1{font-size:21px}.picker .folder{width:35px;height:35px;border-radius:11px}.picker .folder .i{width:20px;height:20px}
       .heading{margin-bottom:15px}.heading h2{font-size:17px}.heading .muted{font-size:12px;margin-left:0}
@@ -249,7 +340,18 @@
       .empty .i:not(.link .i){display:none}
       .drawerHead,.chunks{padding:16px}#drawer{border-radius:0}
       .chunk{padding:15px}.pager{padding-inline:16px}
+      .modelFooter{bottom:-20px}
       dialog{padding:20px}.closeTop{right:14px;top:14px}
+    }
+    @media(max-width:430px){
+      .scopeDates,.dimension{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+      .scopeDates .field,.dimension label+textarea,.dimension textarea{grid-column:1/-1}
+      .scopeDates .field+.field{margin-top:0}
+      .valueRow{grid-template-columns:minmax(0,1fr) auto}
+      .valueRow .iconBtn{grid-column:2;grid-row:1}
+      .valueRow textarea{grid-column:1/-1}
+      .valueRow+.valueRow{border-top:1px solid var(--line);padding-top:7px}
+      .dimension .iconBtn{grid-column:2;grid-row:1}
     }
     @media(max-width:405px){.tabs a{padding:6px 9px}.seg button{padding:5px 7px;font-size:12px}.options .btn{padding:7px 10px}.options label span{display:none}.queryBox{padding:12px}.user .i{width:25px;height:25px}.heading .dot{font-size:11px}}
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -277,44 +379,34 @@
       <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.3"/></symbol>
     </defs>
   </svg>
-  <header class="mast">
-    <div class="top">
-      <a class="brand" href="/" aria-label="Mercury 工作台">
-        <svg width="33" height="33" viewBox="0 0 40 40" aria-hidden="true">
-          <defs><linearGradient id="ice" x1="0" y1="1" x2=".87" y2="0"><stop stop-color="#2153e8"/><stop offset=".6" stop-color="#479bff"/><stop offset="1" stop-color="#76d9ff"/></linearGradient></defs>
-          <rect width="40" height="40" fill="url(#ice)" rx="12"/><path d="M9 28V13q0-4 3-1l8 11 8-11q3-3 3 1v15" stroke="white" stroke-width="3.7" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
-        </svg><span>Mercury</span>
-      </a>
-      <nav class="tabs" aria-label="工作区">
-        <a href="/"><svg class="i"><use href="#chat"/></svg>对话</a>
-        <a href="/frontier"><svg class="i"><use href="#book"/></svg>前沿手记</a>
-        <a href="/knowledge" aria-current="page"><svg class="i"><use href="#library"/></svg>知识库</a>
-      </nav>
-      <div class="row user"><svg class="i"><use href="#user"/></svg><span id="userName" class="clip">本地用户</span></div>
-    </div>
-  </header>
+  <!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
   <main>
     <div id="boot" class="boot" role="status"><span class="spin"></span>正在读取知识库</div>
-    <div id="loadError" hidden class="problem between"><span id="loadMessage"></span><button class="btn mini" id="reload">重新加载</button></div>
+    <div id="loadError" hidden class="problem between wrap"><span id="loadMessage"></span><div class="row wrap"><a class="btn mini" id="backToLibraries" href="/knowledge?view=libraries">打开可访问的知识库</a><button class="btn mini" id="reload">重新加载</button></div></div>
+    <section id="directory" hidden>
+      <div class="between wrap">
+        <h1>知识库</h1>
+        <a class="btn primary" id="dirCreate" href="/agents/new"><svg class="i"><use href="#plus"/></svg><span>创建 Agent</span></a>
+      </div>
+      <p id="dirLead" class="dirLead">选择一个 Agent，为它上传专属资料或绑定已有知识库。</p>
+      <div class="between wrap dirToolbar">
+        <nav class="dirViews" aria-label="知识库视图"><a href="/knowledge" id="agentView">按 Agent 配置</a><a href="/knowledge?view=libraries" id="libraryView">全部资料库</a></nav>
+        <label class="dirSearch"><svg class="i"><use href="#search"/></svg><input type="search" id="dirQuery" class="input" placeholder="搜索 Agent 或知识库" aria-label="搜索 Agent 或知识库"></label>
+      </div>
+      <div id="dirRows" class="paper" aria-live="polite"></div>
+    </section>
     <section id="intro" class="intro" hidden>
-      <h1>知识库</h1>
+      <a href="/knowledge?view=libraries" class="dirBack">‹ 全部资料库</a>
+      <h1>新建通用知识库</h1>
+      <p style="margin:0 0 18px" class="muted">可供知识库问答使用，也可在 Agent 配置中引用。只给某个 Agent 上传资料，请到 <a href="/knowledge" style="color:var(--blue)">按 Agent 配置</a>。</p>
       <div class="introGrid paper">
         <div id="newSlot">
           <form id="libraryForm">
             <h2 id="createTitle">新建知识库</h2>
             <label class="field" for="name">名称</label>
-            <input class="input" id="name" required maxlength="160" autocomplete="off" placeholder="例如，项目技术文档">
-            <div class="field" id="indexLabel">检索方式</div>
-            <div role="radiogroup" aria-labelledby="indexLabel">
-              <label class="choice">
-                <input type="radio" name="method" value="local" checked>
-                <span><strong>本地关键词</strong><small>按词语匹配资料，索引保存在本机。无需启动 Milvus。</small></span>
-              </label>
-              <label class="choice">
-                <input type="radio" name="method" id="semantic" value="semantic">
-                <span><strong>关键词 + 语义</strong><small>文档片段和检索词将发送至火山方舟生成向量，向量保存在本机 Milvus。</small><small class="wait" id="semanticNote"></small></span>
-              </label>
-            </div>
+            <input class="input" id="name" required maxlength="160" autocomplete="off" placeholder="例如，销售政策与办理流程">
+            <p class="docsNote">上传后同时建立 BM25 关键词索引和稠密向量索引。文档片段会发送至已配置的火山方舟生成向量。</p>
+            <p class="wait" id="semanticNote"></p>
             <p id="createError" class="problem" role="alert"></p>
             <div class="actions">
               <button class="btn cancelCreate" type="button" data-close>取消</button>
@@ -362,6 +454,7 @@
       </div>
     </section>
     <section id="workspace" hidden>
+      <a class="dirBack" href="/knowledge?view=libraries">‹ 全部资料库</a>
       <div class="bar between">
         <div class="row fit">
           <div class="picker row">
@@ -372,16 +465,25 @@
           </div>
         </div>
         <div class="row">
-          <button class="btn" id="newBase"><svg class="i"><use href="#plus"/></svg>新建知识库</button>
-          <a class="btn primary" id="chatLink"><svg class="i"><use href="#chat"/></svg>带此库去对话</a>
+          <button class="btn" id="newBase"><svg class="i"><use href="#plus"/></svg>新建通用库</button>
+          <a class="btn" id="agentSettings" hidden>返回 Agent 配置</a>
+          <a class="btn primary" id="libraryChatLink"><svg class="i"><use href="#chat"/></svg><span>带此库去对话</span></a>
         </div>
       </div>
       <div class="grid">
         <section class="panel paper">
           <div class="heading between">
             <div class="row"><h2>资料</h2><span class="muted num" id="counts"></span></div>
-            <button id="refreshDocs" class="iconBtn" title="刷新资料和向量状态" aria-label="刷新资料和向量状态"><svg class="i"><use href="#refresh"/></svg></button>
+            <div class="row">
+              <button id="openSchema" class="link" aria-haspopup="dialog" hidden>元数据模型</button>
+              <button id="refreshDocs" class="iconBtn" title="刷新资料和向量状态" aria-label="刷新资料和向量状态"><svg class="i"><use href="#refresh"/></svg></button>
+            </div>
           </div>
+          <label class="row agentAccess" id="agentAccessRow" hidden>
+            <input type="checkbox" id="agentAccess" role="switch">允许知识库问答 Agent 读取
+          </label>
+          <p id="accessHint" class="muted word" hidden>已关闭此库的 Agent 问答。仍可在本页检索和管理资料。</p>
+          <p id="accessError" class="problem" role="alert"></p>
           <div class="drop" id="drop">
             <button id="pickFile"><svg class="i"><use href="#upload"/></svg>上传文件</button><span class="separator"></span>
             <button id="pasteText"><svg class="i"><use href="#edit"/></svg>粘贴文本</button>
@@ -389,7 +491,7 @@
             <small>支持 TXT、MD、PDF、DOCX、CSV、XLSX、HTML 等，每个不超过 10 MiB</small>
             <input type="file" id="files" multiple hidden>
           </div>
-          <p class="privacy" id="uploadPrivacy" hidden><svg class="i"><use href="#info"/></svg>语义索引会把文档片段发送至火山方舟生成向量。</p>
+          <p class="privacy" id="uploadPrivacy" hidden><svg class="i"><use href="#info"/></svg><span id="uploadNotice"></span></p>
           <details class="splitOptions" id="splitOptions">
             <summary>分块设置</summary>
             <div class="row wrap">
@@ -401,11 +503,17 @@
           </details>
           <p id="uploadProgress" role="status" class="notice"></p>
           <p id="docError" class="problem" role="alert"></p>
+          <div class="docFilters" id="docFilters" hidden>
+            <select id="filterField" class="input" aria-label="筛选文档字段"></select>
+            <select id="filterValue" class="input" aria-label="筛选文档取值"></select>
+            <button class="link" id="resetFilter" type="button">清除</button>
+            <p class="docsNote" id="filterSummary" role="status"></p>
+          </div>
           <div id="docList" class="docList"></div>
           <div class="empty" id="noDocs" hidden>
             <svg class="i"><use href="#file"/></svg>
             <b>还没有资料</b>
-            <small>先加入一份文档，或单独创建「检索实验」示例库。</small>
+            <small id="noDocsHint">先加入一份文档，或单独创建「检索实验」示例库。</small>
             <button class="link demo">导入本地示例库<svg class="i"><use href="#arrow"/></svg></button>
             <p class="problem demoError" role="alert"></p>
           </div>
@@ -417,6 +525,10 @@
         <section class="panel paper">
           <div class="between heading"><h2>检索调试</h2><span class="dot" id="indexStatus"></span></div>
           <form id="searchForm">
+            <label class="docsNote row wrap" id="scopeTestLabel" hidden>
+              <input id="scopeTest" type="checkbox">按问答适用范围过滤
+              <span>从问题匹配标准值和别名，可与原始召回对照。此处不调用对话模型。</span>
+            </label>
             <div class="queryBox">
               <textarea id="query" rows="2" maxlength="1500" required aria-label="检索问题" placeholder="输入问题或关键词，查看匹配的原文…"></textarea>
               <div class="options">
@@ -472,6 +584,8 @@
       <div class="between wrap">
         <div class="row wrap">
           <button class="btn mini" id="retry">重建索引</button>
+          <button class="btn mini" id="docScope" aria-haspopup="dialog">适用范围</button>
+          <button class="btn mini" id="sectionScope" aria-haspopup="dialog">章节范围</button>
           <a class="btn mini" id="download" download>下载原件</a>
           <button class="btn mini subtle" id="restore">回滚到此版本</button>
         </div>
@@ -487,6 +601,104 @@
       <button id="nextPage" class="btn mini">下一页</button>
     </div>
     <div class="toast" role="status"></div>
+  </dialog>
+  <dialog id="schemaDialog" aria-labelledby="schemaTitle">
+    <form id="schemaForm">
+      <h2 id="schemaTitle">元数据模型</h2>
+      <p id="schemaName" class="muted word"></p>
+      <p class="docsNote">字段由本库的业务资料决定，可以留空。例如，首签和续签要交的材料不同，就可以添加「签约类型」。</p>
+      <p class="docsNote" role="status" id="schemaStatus"></p>
+      <fieldset id="schemaFields" disabled hidden>
+        <div id="discovery">
+          <button class="btn mini" id="discoverFields" type="button" aria-describedby="discoverPrivacy">从资料发现字段</button>
+          <p class="docsNote" id="discoverPrivacy"></p>
+          <p class="docsNote" role="status" id="discoverStatus"></p>
+          <div id="fieldIdeas"></div>
+        </div>
+        <div class="row wrap schemaTools">
+          <button class="btn mini subtle" type="button" id="addField">＋ 添加字段</button>
+          <button class="link" type="button" id="importFields">从已有文档导入</button>
+          <button class="link" type="button" id="sampleFields">填入销售手册示例</button>
+        </div>
+        <div id="schemaList"></div>
+        <p class="docsNote">问答必填的字段可在文档或章节设置，缺少这些字段的片段无法用于问答。仅作分类的字段可用于浏览和显式过滤，Agent 不会推断或追问。</p>
+        <p class="docsNote">保存后文档只能选择已定义的字段和取值。保留文档及历史版本章节仍在使用的值。全部版本都没有章节标注时，可清空模型恢复自由填写。</p>
+      </fieldset>
+      <p id="schemaError" class="problem" role="alert"></p>
+      <button class="link" id="schemaReload" type="button" hidden>重新载入最新设置</button>
+      <div class="actions modelFooter">
+        <button class="btn" id="schemaCancel" type="button" data-close>取消</button>
+        <button class="btn primary" id="schemaSave" type="submit" disabled>保存模型</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="sectionDialog" aria-labelledby="sectionTitle">
+    <form id="sectionForm">
+      <h2 id="sectionTitle">章节范围</h2>
+      <p id="sectionName" class="muted word"></p>
+      <p class="docsNote">此处只设置当前版本，新版本需重新配置。章节选中的值会覆盖同名字段，留空则继承上级章节或文档的值。</p>
+      <p class="docsNote" id="sectionStatus" role="status"></p>
+      <fieldset id="sectionFields" disabled hidden>
+        <div id="sectionSuggestions" hidden>
+          <button class="btn mini" id="sectionSuggest" type="button" aria-describedby="sectionPrivacy">从章节原文提取</button>
+          <p id="sectionPrivacy" class="docsNote">按章节提取当前生效版本的条件。部分原文和章节可能发送给配置的对话模型。建议不会自动保存。</p>
+          <p id="sectionSuggestStatus" class="docsNote" role="status"></p>
+          <div id="sectionSuggestionList" hidden></div>
+          <button class="link" id="mergeSectionSuggestions" type="button" hidden disabled>将勾选项加入章节草稿</button>
+        </div>
+        <input id="sectionSearch" type="search" class="input" placeholder="查找本版本的章节" aria-label="查找章节">
+        <div class="row" id="sectionPicker">
+          <select class="input fit" id="sectionSelect" aria-label="选择章节"></select>
+          <button class="btn mini" id="sectionPrev" type="button">上一节</button>
+          <button class="btn mini" id="sectionNext" type="button">下一节</button>
+        </div>
+        <p class="sectionPath word" id="sectionPath"></p>
+        <div id="sectionOptions"></div>
+        <button class="link" type="button" id="sectionReset">本节全部继承</button>
+      </fieldset>
+      <p id="sectionError" class="problem" role="alert"></p>
+      <button class="link" id="sectionReload" type="button" hidden>重新载入最新设置</button>
+      <div class="actions modelFooter">
+        <button class="btn" id="sectionCancel" type="button" data-close>取消</button>
+        <button class="btn primary" id="sectionSave" type="submit" disabled>保存章节设置</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="scopeDialog" aria-labelledby="scopeTitle">
+    <form id="scopeForm">
+      <h2 id="scopeTitle">适用范围</h2>
+      <p class="word" id="scopeFilename"></p>
+      <p class="docsNote">此设置适用于整份文档，各版本的章节可覆盖同名字段。可选字段留空不限，问答必填字段须在文档或章节补齐。日期包含首尾两天。</p>
+      <p id="scopeStatus" class="docsNote" role="status"></p>
+      <fieldset id="scopeFields" disabled hidden>
+        <div class="scopeDates">
+          <label class="field">生效日期<input id="validFrom" type="date" class="input" min="0001-01-01" max="9999-12-31"></label>
+          <label class="field">截止日期<input id="validTo" type="date" class="input" min="0001-01-01" max="9999-12-31"></label>
+        </div>
+        <div id="suggestBox" hidden>
+          <div class="between wrap">
+            <h3>推荐适用条件</h3>
+            <button class="btn mini" id="suggest" type="button" aria-describedby="suggestPrivacy">从原文提取</button>
+          </div>
+          <p class="muted" id="suggestPrivacy"></p>
+          <p id="suggestStatus" class="docsNote" role="status"></p>
+          <div id="suggestList" hidden></div>
+          <button class="link" id="mergeSuggestions" type="button" hidden disabled>将勾选项加入下方表单</button>
+        </div>
+        <p class="docsNote" id="scopeHelp"></p>
+        <div id="dimensions"></div>
+        <div class="between wrap" id="scopeEdit">
+          <button class="link" type="button" id="addDimension">＋ 自定义维度</button>
+          <button class="link" type="button" id="clearScope">清空条件</button>
+        </div>
+      </fieldset>
+      <p id="scopeError" class="problem" role="alert"></p>
+      <button class="link" id="scopeReload" type="button" hidden>重新载入最新设置</button>
+      <div class="actions modelFooter">
+        <button class="btn" id="scopeCancel" type="button" data-close>取消</button>
+        <button class="btn primary" id="scopeSave" type="submit" disabled>保存范围</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="confirmDialog" aria-labelledby="confirmTitle">
     <h2 id="confirmTitle"></h2><p id="confirmDetail" class="word"></p>
@@ -512,16 +724,13 @@
     const $ = selector => document.querySelector(selector);
     const $$ = selector => Array.from(document.querySelectorAll(selector));
     const currentUser = () => localStorage.getItem("mercury.userId") || "local-user";
-    const userId = currentUser();
-    const savedKey = "mercury.knowledge." + userId;
-    const initial = new URLSearchParams(location.search);
+    const userId = workspaceAccount.id;
     const demoQuestion = "支付接口超时后如何避免重复扣款？";
     const enc = encodeURIComponent;
     const pageSize = 25;
-    const modes = {hybrid:"混合", lexical:"关键词", dense:"语义"};
     const cache = new Map();
     let bases = [], base, vectorAvailable = false, vectorConfigured = false, docs = [], documentsReady = false;
-    let loading = false, mode = "lexical", mutation = false, searching = false;
+    let loading = false, mode = "hybrid", mutation = false, searching = false;
     let docsToken = 0, searchToken = 0, chunksToken = 0, poll, toastTimer;
     let selectedDoc, selectedVersion, offset = 0, focusOrdinal = null, highlightedQuery = "";
 
@@ -549,6 +758,7 @@
       toastTimer = setTimeout(() => target.textContent = "", 3500);
     }
     async function request(path, {method="GET", body, query={}, force=false}={}) {
+      if (currentUser() !== userId) throw new Error("当前用户已切换，请刷新页面。");
       const params = new URLSearchParams({...query, user_id:userId});
       const url = "/api/v1/knowledge" + path + "?" + params;
       const get = method === "GET";
@@ -564,8 +774,12 @@
         const response = await fetch(url, options);
         const result = response.status === 204 ? {} : await response.json().catch(() => null);
         if (!response.ok || !result) {
-          const msg = typeof result?.detail === "string" ? result.detail : result?.error?.message;
-          throw new Error(msg || "请求未完成（" + response.status + "），请重试。");
+          const msg = typeof result?.detail === "string" ? result.detail :
+            result?.error?.message || result?.detail?.[0]?.msg?.replace(/^Value error, /,"");
+          const error = new Error(msg || "请求未完成（" + response.status + "），请重试。");
+          error.status = response.status;
+          error.code = result?.error?.code;
+          throw error;
         }
         return result;
       })();
@@ -583,32 +797,59 @@
     const root = () => "/bases/" + enc(base.id);
     const active = doc => doc.versions.find(v => v.id === doc.active_version_id);
     const pending = v => ["queued","indexing"].includes(v.state);
+    const hybridReady = version => version?.index_status === "hybrid_ready";
     const canSearch = () => documentsReady && docs.some(doc => active(doc)?.state === "ready");
+    const canUseMaterials = () => Boolean(base?.owner_agent) || base?.agent_enabled !== false;
+    const canDeleteCurrent = () => base?.can_manage && !(base.owner_agent && base.private_enabled);
+    function chatUrl(question) {
+      const params = new URLSearchParams(base.owner_agent ? {agent:base.owner_agent} : {kb:base.id});
+      if (question) params.set("q",question);
+      return "/?" + params;
+    }
     function address(version, ordinal) {
       const params = new URLSearchParams({kb:base.id});
       if (version) params.set("version",version);
       if (ordinal != null) params.set("ordinal",ordinal);
       return "/knowledge?" + params;
     }
-    function syncAddress() {
+    function syncAddress(pushSource=false) {
+      if (!base) return;
       const version = $("#drawer").open && selectedVersion ? selectedVersion.id : null;
-      history.replaceState(null, "", address(version, version ? focusOrdinal : null));
+      const url=address(version, version ? focusOrdinal : null);
+      if (pushSource) history.pushState({mercurySource:true},"",url);
+      else if (url !== location.pathname+location.search) history.replaceState(version ? history.state : null,"",url);
     }
     function updateButtons() {
       for (const el of $$("#libraryForm button,.demo,#newBase,#switchBase,#pasteText,#pickFile,#refreshDocs,#pasteForm button,#confirmDialog button,.splitOptions input,#resetSplit")) {
         el.disabled = mutation || loading;
       }
-      $("#upgrade").disabled = mutation || loading;
-      $("#deleteBase").hidden = !base?.can_manage;
+      $("#upgrade").disabled = mutation || loading || !base?.can_manage;
+      $("#drop").hidden=$("#splitOptions").hidden=!base?.can_write;
+      $("#uploadPrivacy").hidden=!base?.can_write || localOnly();
+      $("#deleteBase").hidden = !canDeleteCurrent();
       $("#deleteBase").disabled = mutation || loading || !documentsReady;
       $("#deleteBaseDialog [data-close]").disabled = $("#confirmBaseName").disabled = mutation;
       $("#deleteBaseConfirm").disabled = !canDeleteBase();
       $("#run").disabled = searching || !canSearch() || !$("#query").value.trim() || mutation;
       $("#run span").textContent = searching ? "检索中" : "检索";
-      $("#chatLink").classList.toggle("disabled",!canSearch());
-      $("#chatLink").setAttribute("aria-disabled",String(!canSearch()));
-      if (canSearch()) $("#chatLink").href = "/?kb=" + enc(base.id);
-      else $("#chatLink").removeAttribute("href");
+      const owner = base?.owner_agent;
+      const allowed = owner ? base.private_enabled : base?.agent_enabled !== false;
+      $("#openSchema").hidden = !base?.can_manage;
+      $("#openSchema").disabled = mutation || loading || !base?.can_manage;
+      $("#agentAccessRow").hidden = Boolean(owner) || !base?.can_manage;
+      $("#agentAccess").disabled = Boolean(owner) || loading || mutation || !base?.can_manage;
+      if (!mutation) $("#agentAccess").checked = allowed;
+      $("#accessHint").hidden = !owner && allowed;
+      text("#accessHint",owner ? (allowed ? "此库仅供 "+owner+" 在对话中检索。" : owner+" 已停用此库，仍可管理资料。") : "已关闭此库的 Agent 问答。仍可在本页检索和管理资料。");
+      $("#agentSettings").hidden = !owner || !base?.can_manage;
+      if (owner) $("#agentSettings").href="/agents/edit?"+new URLSearchParams({name:owner})+"#knowledgeAccess";
+      text("#libraryChatLink span",owner ? "用此 Agent 对话" : "带此库去对话");
+      const canChat = allowed && canSearch() && !mutation;
+      $("#libraryChatLink").classList.toggle("disabled",!canChat);
+      $("#libraryChatLink").setAttribute("aria-disabled",String(!canChat));
+      if (canChat) $("#libraryChatLink").href = chatUrl();
+      else $("#libraryChatLink").removeAttribute("href");
+      $("#ask").hidden = !canChat || !$("#ask").hasAttribute("href");
     }
     async function modify(operation, target) {
       if (mutation || loading) return;
@@ -629,33 +870,117 @@
       });
     });
 
+    function renderBaseOptions() {
+      const shared=node("optgroup"), owned=node("optgroup");
+      shared.label="个人与协作知识库"; owned.label="Agent 专属知识库";
+      for (const item of bases) (item.owner_agent ? owned : shared).append(new Option(item.name,item.id));
+      $("#switchBase").replaceChildren(...[shared,owned].filter(group=>group.childElementCount));
+    }
     async function getBases(force=false) {
       const result = await request("/bases",{force});
       bases = result.bases;
       vectorAvailable = Boolean(result.vector_available);
       vectorConfigured = Boolean(result.vector_configured);
-      $("#semantic").disabled = !vectorConfigured;
-      text("#semanticNote", !vectorConfigured ? "尚未配置向量模型。" :
-        !vectorAvailable ? "向量服务暂不可用。可先用关键词，恢复后重建索引。" : "");
-      $("#switchBase").replaceChildren(...bases.map(b => new Option(b.name,b.id)));
+      text("#semanticNote", !vectorConfigured ? "向量服务尚未配置，当前上传仅能完成关键词索引。" :
+        !vectorAvailable ? "Milvus 暂不可用，恢复后可补建未完成的混合索引。" : "");
+      renderBaseOptions();
+    }
+    // 首页只读目录和绑定信息，不预先加载文档、索引或检索结果。
+    async function showDirectory(libraries) {
+      const rows = $("#dirRows"), query = $("#dirQuery");
+      const options = [];
+      const baseUrl = item => "/knowledge?" + new URLSearchParams({kb:item.id});
+      function action(label,href,primary=false) {
+        const a=node("a","btn mini"+(primary?" subtle":""),label);
+        a.href=href;
+        return a;
+      }
+      function add(name,kind,info,links,extra="") {
+        const row=node("article","dirItem"), left=node("div","row fit"), badge=node("div","dirBadge");
+        badge.append(icon(libraries?"library":"user"));
+        const body=node("div","dirBody"), title=node("div","row wrap");
+        title.append(node("h2","",name),node("small","",kind));
+        body.append(title,node("p","",info));
+        left.append(badge,body);
+        const actions=node("div","row wrap");
+        for(const link of links){
+          link.setAttribute("aria-label",link.textContent+" · "+name);
+          actions.append(link);
+        }
+        row.append(left,actions);
+        options.push({row,key:[name,info,extra].join(" ").toLowerCase()});
+      }
+      $(libraries?"#libraryView":"#agentView").setAttribute("aria-current","page");
+      if(libraries){
+        text("#dirLead","管理资料、查看索引和测试检索。专属库只供对应的 Agent 使用。");
+        text("#dirCreate span","新建通用知识库");
+        $("#dirCreate").href="/knowledge?view=create";
+        query.placeholder="搜索资料库或所属 Agent";
+        for(const item of bases){
+          const owner=item.owner_agent;
+          const status=owner ? owner+(item.private_enabled?"":" · 已停用") :
+            item.agent_enabled?"已开启知识库问答":"已关闭知识库问答";
+          const links=[action(item.can_write?"管理资料":"查看资料",baseUrl(item),true)];
+          if((owner?item.private_enabled:item.agent_enabled)&&item.chunk_count){
+            links.unshift(action("对话","/?"+new URLSearchParams(owner?{agent:owner}:{kb:item.id})));
+          }
+          add(item.name,owner?"专属":"通用",status+" · "+item.document_count+" 份文档 · "+item.chunk_count+" 个片段",links);
+        }
+      }else{
+        const response=await fetch("/api/v1/agents?"+new URLSearchParams({user_id:userId}),{cache:"no-store"});
+        if(!response.ok)throw Error("Agent 目录暂时不可用，请重试或打开全部资料库。");
+        const catalog=await response.json();
+        const editable=catalog.definitions.filter(a=>a.runtime_type!=="agentic_rag"&&a.name!=="web-search-agent"&&
+          (a.owner_id?a.owner_id===userId:catalog.can_manage_shared));
+        const owned=new Map(bases.filter(b=>b.owner_agent).map(b=>[b.owner_agent,b]));
+        const byId=new Map(bases.map(b=>[b.id,b]));
+        const labels={"python-coach":"Python 教练","writing-coach":"写作教练"};
+        const rank=a=>(a.owner_id?0:2)+(a.private_knowledge||a.knowledge_delegate?0:1);
+        for(const agent of editable.sort((a,b)=>rank(a)-rank(b))){
+          const own=owned.get(agent.name),shared=byId.get(agent.knowledge_delegate?.kb_id);
+          const info=[],links=[];
+          if(own){
+            info.push("专属库"+(own.private_enabled?"":"（已停用）")+" · "+own.document_count+" 份文档");
+            links.push(action(own.can_write?"管理资料":"查看资料",baseUrl(own)));
+          }else if(agent.private_knowledge)info.push("专属库暂不可用");
+          if(agent.knowledge_delegate){
+            info.push(shared?"引用「"+shared.name+"」"+(shared.agent_enabled?"":"（已停用）"):"引用库暂不可用");
+            if(!own&&shared)links.push(action("查看资料",baseUrl(shared)));
+          }
+          const href="/agents/edit?"+new URLSearchParams({name:agent.name,from:"knowledge"})+"#knowledgeAccess";
+          links.push(action("配置知识库",href,true));
+          add(agent.display_name||(Object.hasOwn(labels,agent.name)?labels[agent.name]:agent.name),agent.owner_id?"个人":"共享",info.join("　/　")||"未绑定知识库",links,agent.name+" "+(own?.name||""));
+        }
+      }
+      function filter(){
+        const term=query.value.trim().toLowerCase();
+        const found=options.filter(item=>item.key.includes(term));
+        rows.replaceChildren(...found.map(item=>item.row));
+        if(!found.length)rows.append(node("p","dirEmpty",term?"没有符合条件的结果":libraries?
+          "暂无资料库。可以新建通用知识库，或在 Agent 配置中上传专属资料。":"暂无可配置的 Agent。请先创建个人 Agent。"));
+      }
+      query.oninput=filter;
+      filter();
+      $("#directory").hidden=false;
     }
     async function init() {
       $("#loadError").hidden = true;
       $("#boot").hidden = false;
-      text("#userName", userId);
-      fetch("/api/v1/users").then(r => r.json()).then(data => {
-        const user = data.users?.find(u => u.id === userId);
-        if (user) text("#userName",user.display_name || user.username || userId);
-      }).catch(() => {});
       try {
-        await getBases();
+        await getBases(true);
+        const initial = new URLSearchParams(location.search);
         const requested = initial.get("kb");
-        const match = bases.find(b => b.id === (requested || localStorage.getItem(savedKey)));
-        if (requested && !match) toast("此知识库不存在或当前用户无权访问。");
-        if (bases.length) {
-          const deepLink = requested && match ? initial : null;
-          await selectBase(match || bases[0], deepLink);
-        } else $("#intro").hidden = false;
+        const owner = initial.get("owner_agent");
+        if (!requested && !owner) {
+          const view = initial.get("view");
+          if (view==="create") { $("#intro").hidden=false; return; }
+          await showDirectory(view==="libraries");
+          return;
+        }
+        const match = owner ? bases.find(b => b.owner_agent === owner && (!requested || b.id === requested)) :
+          bases.find(b => b.id === requested);
+        if (!match) throw new Error("找不到指定的知识库。请核对当前用户与 Agent 配置。");
+        await selectBase(match, initial);
       } catch (error) {
         $("#loadError").hidden = false;
         text("#loadMessage",error.message);
@@ -664,45 +989,71 @@
     async function selectBase(item, deepLink=null, demo=false) {
       clearTimeout(poll);
       base = item;
+      docFields=[];
+      $("#filterField").replaceChildren();
+      $("#filterValue").replaceChildren();
       docs = []; documentsReady = false;
-      localStorage.setItem(savedKey,base.id);
       document.title = base.name + " · 知识库 · Mercury";
       text("#current", base.name);
+      text("#accessError","");
       $("#switchBase").value = base.id;
       $("#intro").hidden = true;
       $("#workspace").hidden = false;
       $("#boot").hidden = true;
-      $("#uploadPrivacy").hidden = !base.semantic;
+      $("#uploadPrivacy").hidden = !base.can_write || localOnly();
       $("#pasteForm").reset();
       resetSplit();
       $("#splitOptions").open = false;
       text("#docError",""); text("#uploadProgress","");
       $("#query").value = demo ? demoQuestion : "";
       $("#exampleQuery").hidden = base.name !== "检索实验";
-      setMode(base.semantic && vectorAvailable ? "hybrid" : "lexical");
+      setMode(localOnly() ? "lexical" : "hybrid");
       resetResults();
       renderDocs();
       if (!deepLink?.get("version")) syncAddress();
-      const done = await readDocs();
+      const done = await readDocs(true);
       if (!done) return;
-      if (deepLink?.get("version")) {
-        const versionId = deepLink.get("version");
-        const doc = docs.find(d => d.versions.some(v => v.id === versionId));
-        const value = Number(deepLink.get("ordinal"));
-        if (doc) openSource(doc, versionId, deepLink.has("ordinal") && Number.isSafeInteger(value) && value >= 0 ? value : null);
-        else { toast("未找到链接对应的文档版本。"); syncAddress(); }
+      if (deepLink?.get("version")) restoreSource(deepLink);
+    }
+    function restoreSource(params) {
+      const versionId=params.get("version");
+      const doc=docs.find(d=>d.versions.some(v=>v.id===versionId));
+      if (!doc) {
+        if ($("#drawer").open) $("#drawer").close();
+        syncAddress();
+        toast("未找到链接对应的文档版本。");
+        return;
       }
+      const raw=params.get("ordinal"), value=Number(raw);
+      openSource(doc,versionId,raw!==null && /^\d+$/.test(raw) && Number.isSafeInteger(value) ? value : null,"",true);
     }
     $("#reload").onclick = init;
-    $("#switchBase").onchange = e => selectBase(bases.find(b => b.id === e.target.value));
+    $("#switchBase").onchange = e => location.assign("/knowledge?"+new URLSearchParams({kb:e.target.value}));
+    $("#agentAccess").onchange = event => {
+      const enabled = event.target.checked;
+      if (!base?.can_manage || base.owner_agent || mutation || loading) return;
+      if (currentUser() !== userId) {
+        text("#accessError","用户已切换，请刷新页面。");
+        updateButtons();
+        return;
+      }
+      const selected = base;
+      return modify(async () => {
+        const saved = await request(root() + "/agent-access",{method:"PUT",body:{enabled}});
+        if (base !== selected || currentUser() !== userId) return;
+        selected.agent_enabled = saved.agent_enabled;
+        cache.clear();
+        toast(saved.agent_enabled ? "已允许知识库问答 Agent 读取。" : "已关闭此库的 Agent 问答。");
+      },"#accessError");
+    };
     let deletion = null;
     function canDeleteBase() {
-      return !mutation && !loading && $("#deleteBaseDialog").open && base?.can_manage &&
+      return !mutation && !loading && $("#deleteBaseDialog").open && canDeleteCurrent() &&
         base.id === deletion?.id && base.name === deletion.name && currentUser() === userId &&
         $("#confirmBaseName").value === deletion.name;
     }
     $("#deleteBase").onclick = () => {
-      if (!base?.can_manage || mutation || loading) return;
+      if (!canDeleteCurrent() || mutation || loading) return;
       if (currentUser() !== userId) { toast("当前用户已切换，请刷新页面。"); return; }
       deletion = {id:base.id,name:base.name};
       text("#deleteBaseName",deletion.name);
@@ -712,7 +1063,10 @@
       updateButtons();
     };
     $("#confirmBaseName").oninput = () => { $("#deleteBaseConfirm").disabled = !canDeleteBase(); };
-    $("#deleteBaseDialog").onclose = () => { deletion = null; $("#deleteBaseForm").reset(); };
+    $("#deleteBaseDialog").onclose = () => {
+      if ($("#deleteBaseDialog").open) return;
+      deletion = null; $("#deleteBaseForm").reset();
+    };
     window.addEventListener("storage", () => {
       if (currentUser() !== userId && $("#deleteBaseDialog").open) {
         $("#deleteBaseConfirm").disabled = true;
@@ -732,19 +1086,8 @@
         docsToken++; chunksToken++;
         cache.clear();
         bases = bases.filter(b => b.id !== id);
-        $("#switchBase").replaceChildren(...bases.map(b => new Option(b.name,b.id)));
-        if (bases.length) await selectBase(bases[0]);
-        else {
-          base = null; docs = []; documentsReady = false;
-          resetResults();
-          localStorage.removeItem(savedKey);
-          history.replaceState(null,"","/knowledge");
-          document.title = "知识库 · Mercury";
-          $("#workspace").hidden = true;
-          $("#libraryForm").reset();
-          $("#intro").hidden = false;
-        }
-        toast("知识库已删除，聊天记录已保留。");
+        renderBaseOptions();
+        location.replace("/knowledge?view=libraries");
       },"#deleteBaseError");
     };
     $("#newBase").onclick = () => {
@@ -754,16 +1097,18 @@
       $("#createDialog").showModal();
       $("#name").focus();
     };
-    $("#createDialog").onclose = () => $("#newSlot").append($("#libraryForm"));
+    $("#createDialog").onclose = () => {
+      if (!$("#createDialog").open) $("#newSlot").append($("#libraryForm"));
+    };
     function create(demo, target) {
       const name = $("#name").value.trim();
       if (!demo && !name) { text(target,"请输入知识库名称。"); return; }
       modify(async () => {
-        const item = demo ? await post("/demo") : await post("/bases",{name, semantic:$("#semantic").checked});
+        const item = demo ? await post("/demo") : await post("/bases",{name});
         cache.clear();
         if ($("#createDialog").open) $("#createDialog").close();
         bases = [item, ...bases.filter(b => b.id !== item.id)];
-        $("#switchBase").replaceChildren(...bases.map(b => new Option(b.name,b.id)));
+        renderBaseOptions();
         await selectBase(item, null, demo);
         if (demo) {
           toast("已填入示例问题，资料就绪后即可检索。");
@@ -774,15 +1119,30 @@
     $("#libraryForm").onsubmit = e => { e.preventDefault(); create(false,"#createError"); };
     $$(".demo").forEach(button => button.onclick = () => create(true, base ? "#noDocs .demoError" : ".sample .demoError"));
     async function refreshLibrary(requested) {
+      const id=base.id;
       await getBases(true);
-      base = bases.find(b => b.id === base.id) || base;
+      const current=bases.find(b=>b.id===id);
+      if (!current) {
+        clearTimeout(poll);
+        base=null; docs=[]; documentsReady=false;
+        docsToken++; chunksToken++; searchToken++; cache.clear();
+        $$("dialog[open]").forEach(dialog=>dialog.close());
+        $("#workspace").hidden=true;
+        $("#loadError").hidden=false;
+        text("#loadMessage","此知识库已被删除或当前用户已失去访问权限。");
+        return;
+      }
+      base=current;
       $("#switchBase").value = base.id;
-      $("#uploadPrivacy").hidden = !base.semantic;
+      $("#uploadPrivacy").hidden = !base.can_write || localOnly();
       const previous = mode;
       setMode(requested);
       if (previous !== mode) resetResults();
       if (vectorAvailable && $("#searchWarning").textContent === offlineHint) text("#searchWarning","");
-      await readDocs(true);
+      if (await readDocs(true) && !$("#drawer").open) {
+        const params=new URLSearchParams(location.search);
+        if (params.has("version")) restoreSource(params);
+      }
     }
     $("#refreshDocs").onclick = async () => {
       if (loading || mutation) return;
@@ -793,6 +1153,15 @@
       } catch(e) { text("#docError",e.message); }
       finally { loading = false; updateButtons(); }
     };
+    window.addEventListener("pageshow",event=>{
+      if (event.persisted && currentUser() !== userId) { location.reload(); return; }
+      if (event.persisted && base) $("#refreshDocs").click();
+      if (event.persisted && !$("#directory").hidden) location.reload();
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearTimeout(poll);
+      else if (base && currentUser() === userId) $("#refreshDocs").click();
+    });
 
     function date(value) {
       const time = new Date(value);
@@ -807,15 +1176,72 @@
     function status(v) {
       if (v.state === "failed") return node("span","state bad","解析失败");
       if (pending(v)) return node("span","state busy",v.state === "queued" ? "排队中" : "索引中");
-      if (v.vector_state === "degraded") return node("span","state wait","仅关键词");
-      return node("span","state good","已就绪");
+      if (hybridReady(v)) return node("span","state good","混合索引就绪");
+      return node("span",localOnly()?"state good":"state wait","仅关键词可用");
     }
+    function scopeSummary(metadata) {
+      if (!metadata) return "";
+      const {valid_from:from,valid_to:to,dimensions} = metadata;
+      const parts = Object.entries(dimensions || {}).map(([k,v]) => k + " " + v.join("、"));
+      if (from || to) parts.unshift(from && to ? from + " 至 " + to : from ? from + " 起" : "截至 " + to);
+      return parts.join(" · ");
+    }
+    let docFields=[];
+    function docValues(doc,key) {
+      const dims=doc.metadata?.dimensions;
+      return dims && Object.hasOwn(dims,key) ? dims[key] : [];
+    }
+    function missingFields(doc) {
+      return docFields.filter(f=>f.required && !docValues(doc,f.name).length).map(f=>f.name);
+    }
+    // 文档筛选仅反映文档级标注。章节的覆盖值可能完全不同。
+    function filteredDocs() {
+      const names=$("#filterField"), values=$("#filterValue");
+      const previousName=names.value, previousValue=values.value;
+      const options=new Map(docFields.map(f=>[f.name,new Set(f.values)]));
+      for (const doc of docs) {
+        for (const [name,list] of Object.entries(doc.metadata?.dimensions||{})) {
+          if (!options.has(name)) options.set(name,new Set());
+          for (const value of list) options.get(name).add(value);
+        }
+      }
+      $("#docFilters").hidden=!docs.length || !options.size;
+      names.replaceChildren(new Option("全部字段",""),...Array.from(options.keys(),k=>new Option(k,k)));
+      if (options.has(previousName)) names.value=previousName;
+      const key=names.value;
+      values.replaceChildren(new Option("全部取值",""));
+      if (key) {
+        values.append(new Option("此字段未填","missing"),...Array.from(options.get(key),v=>new Option(v,"value:"+v)));
+      } else if (docFields.some(f=>f.required)) {
+        values.append(new Option("必填字段未补齐","incomplete"));
+      }
+      values.disabled=values.options.length===1;
+      if (Array.from(values.options).some(o=>o.value===previousValue)) values.value=previousValue;
+      $("#resetFilter").disabled=!key&&!values.value;
+      const shown=docs.filter(doc=>{
+        if (!values.value) return true;
+        if (values.value==="incomplete") return missingFields(doc).length>0;
+        const list=docValues(doc,key);
+        return values.value==="missing" ? list.length===0 : list.includes(values.value.slice(6));
+      });
+      text("#filterSummary","显示 "+shown.length+" / "+docs.length+" 份 · 仅按文档字段筛选，章节可单独补充或覆盖。");
+      return shown;
+    }
+    $("#filterField").onchange=()=>{ $("#filterValue").value=""; renderDocs(); };
+    $("#filterValue").onchange=()=>renderDocs();
+    $("#resetFilter").onclick=()=>{ $("#filterField").value=""; $("#filterValue").value=""; renderDocs(); };
     function renderDocs() {
+      const probe=$("#scopeTestLabel");
+      probe.hidden=!docFields.length && !docs.some(d=>!!d.metadata);
+      if (probe.hidden || probe.dataset.kb!==base?.id) $("#scopeTest").checked=false;
+      probe.dataset.kb=base?.id||"";
       const counts = docs.reduce((n,d) => n + (active(d)?.chunk_count || 0),0);
       text("#counts", documentsReady ? docs.length + " 份 · " + counts + " 个生效片段" : "读取中…");
       $("#docHint").hidden = !docs.length;
       $("#noDocs").hidden = !documentsReady || docs.length > 0;
-      $("#docList").replaceChildren(...docs.map(doc => {
+      $("#noDocs .demo").hidden = Boolean(base?.owner_agent);
+      text("#noDocsHint",!base?.can_write ? "资料管理员添加文档后即可查看。" : base.owner_agent ? "上传文件或粘贴文本，即可为这个 Agent 添加资料。" : "先加入一份文档，或单独创建「检索实验」示例库。");
+      $("#docList").replaceChildren(...filteredDocs().map(doc => {
         const newest = doc.versions[0], current = active(doc);
         const row = node("button","doc");
         const suffix = doc.filename.split(".").pop().toLowerCase();
@@ -827,25 +1253,53 @@
         const parts = ["v" + newest.version];
         if (current && current.id !== newest.id) parts.push("v" + current.version + " 生效中");
         if (current) parts.push(current.chunk_count + " 个片段");
+        if (current?.scoped_sections) parts.push(current.scoped_sections+" 节已设范围");
         parts.push(date(newest.created_at));
         details.append(name,node("span","muted clip num",parts.join(" · ")));
+        const scope = scopeSummary(doc.metadata);
+        if (scope) details.append(node("span","muted clip",scope));
+        const missing = missingFields(doc);
+        if (missing.length) {
+          const hint = node("span","muted clip missingLabel","文档未填 · "+missing.join("、"));
+          hint.title=hint.textContent+"。章节可单独补齐。";
+          details.append(hint);
+        }
         const label = ext === "markdown" ? "MD" : ext.toUpperCase();
         const primary = newest.state === "ready" && current ? current : newest;
         row.append(node("span","fileType " + type,label),details,status(primary),icon("next"));
         row.onclick = () => openSource(doc,primary.id);
-        return row;
+        const manage = node("button","link docScope","适用范围");
+        manage.type = "button";
+        manage.setAttribute("aria-haspopup","dialog");
+        manage.setAttribute("aria-label",doc.filename + " 的适用范围");
+        manage.title = scope || "不限";
+        manage.onclick = () => openScope(doc);
+        const wrapper = node("div","docRow");
+        wrapper.append(row,manage);
+        return wrapper;
       }));
       updateButtons();
     }
-    async function readDocs(force=false) {
+    async function readDocs(force=false,pollOnly=false) {
       clearTimeout(poll);
       const token = ++docsToken;
       try {
-        const response = await request(root() + "/documents",{force});
+        const [response,schema] = await Promise.all([
+          request(root()+"/documents",{force}),
+          request(root()+"/metadata-schema",{force:force&&!pollOnly}).catch(()=>null)
+        ]);
         if (token !== docsToken) return false;
-        const changed = docs.some(old => response.documents.find(d => d.id === old.id)?.active_version_id !== old.active_version_id);
+        docFields=schema?.fields || [];
+        const changed = documentsReady && (docs.length !== response.documents.length || docs.some(old => {
+          const fresh = response.documents.find(d => d.id === old.id);
+          return !fresh || fresh.active_version_id !== old.active_version_id ||
+            active(fresh)?.index_status !== active(old)?.index_status ||
+            fresh.metadata?.revision !== old.metadata?.revision ||
+            active(fresh)?.scoped_sections !== active(old)?.scoped_sections;
+        }));
         docs = response.documents;
         documentsReady = true;
+        setMode(mode);
         text("#docError","");
         renderDocs();
         if (changed) resetResults();
@@ -859,11 +1313,831 @@
         if (token === docsToken) text("#docError",error.message);
         return false;
       } finally {
-        if (token === docsToken && docs.some(doc => doc.versions.some(pending))) {
-          poll = setTimeout(() => readDocs(true), 2100);
+        if (token === docsToken && !document.hidden) {
+          const processing = docs.some(doc => doc.versions.some(pending));
+          const replaying = vectorAvailable && docs.some(doc => {
+            const version = active(doc);
+            return version?.vector_state === "ready" && !version.native_ready;
+          });
+          if (processing || replaying) poll = setTimeout(() => readDocs(true,true), processing ? 2100 : 12000);
         }
       }
     }
+    // 提交时使用服务端最后一次读取的 revision，避免覆盖另一个窗口的新设置。
+    const schemaDialog = $("#schemaDialog");
+    const kinds = {enum:"枚举",version:"版本号",number:"数字"};
+    const clean = value => value.trim().normalize("NFC");
+    const normalized = value => value.normalize("NFKC").toLowerCase();
+    const lines = box => box.value.split("\n").map(clean).filter(Boolean);
+    const sameBase = edit => edit?.kb === base?.id && currentUser() === userId;
+    let schemaEdit;
+    function metaButton(label,cls,fn) {
+      const button = node("button",cls,label);
+      button.type = "button";
+      button.onclick = fn;
+      return button;
+    }
+    function metaInput(tag,cls,description,value="") {
+      const input = node(tag,"input "+cls);
+      input.setAttribute("aria-label",description);
+      input.placeholder = description;
+      input.value = value;
+      if (tag === "textarea") {
+        input.oninput = () => { input.rows = Math.min(5,input.value.split("\n").length); };
+        input.oninput();
+      }
+      return input;
+    }
+    function schemaToolbar() {
+      const n = $("#schemaList").childElementCount;
+      $("#addField").disabled = n >= 16;
+      $("#sampleFields").hidden = n !== 0;
+      $("#importFields").hidden = !Object.keys(schemaEdit.observed).length;
+      text("#schemaStatus","已定义 " + n + " / 16 个字段，每个字段最多 32 个标准值。");
+    }
+    function addSchemaField({name="",kind="enum",description="",values=[],aliases={},required=false,catalog_only=false}={},open=false) {
+      const item = node("details","schemaItem");
+      item.open = open;
+      const summary = node("summary"), title = node("span"), info = node("small");
+      summary.append(title,info);
+      const body = node("div","schemaBody");
+      const head = node("div","schemaHead");
+      const key = metaInput("input","schemaKey","如签约类型",name);
+      const type = node("select","schemaKind input");
+      Object.entries(kinds).forEach(([k,label]) => type.append(new Option(label,k)));
+      type.value = kind;
+      const desc = metaInput("input","schemaDesc","如根据本次合同区分首次签约和续约。",description);
+      function label(name,control) {
+        const row = node("label","",name);
+        row.append(control);
+        return row;
+      }
+      head.append(label("字段名",key),label("类型",type));
+      const flags = node("div","row wrap");
+      const must = node("input","schemaRequired"), catalog = node("input","schemaCatalog");
+      must.type=catalog.type="checkbox";
+      must.checked=required;
+      catalog.checked=catalog_only;
+      flags.append(label("问答必填",must),label("仅作分类",catalog));
+      const group = node("div","schemaValues");
+      const hint = node("small");
+      const tools = node("div","between");
+      const plus = metaButton("＋ 添加取值","link",() => addValue().focus());
+      const remove = metaButton("移除字段","link danger",() => {
+        item.remove();
+        schemaToolbar();
+      });
+      tools.append(plus,remove);
+      function reflect() {
+        title.textContent = key.value.trim() || "新字段";
+        const count = group.childElementCount;
+        plus.disabled = count >= 32;
+        info.textContent = [kinds[type.value],count+" 个取值",must.checked&&"问答必填",catalog.checked&&"仅分类"].filter(Boolean).join(" · ");
+        hint.textContent = ({
+          enum:"可选的标准值，如首签、续签。",
+          version:"资料涉及产品版本时，填写点分版本号，如 1.2 和 2.0。",
+          number:"标准值填写十进制数，单位写在字段名中。"
+        })[type.value] + "别名每行一个。";
+      }
+      function addValue(value="",names=[]) {
+        const row = node("div","valueRow");
+        const box = metaInput("input","canonical","标准值",value);
+        const other = metaInput("textarea","aliases","别名（选填）",names.join("\n"));
+        const remove = metaButton("×","iconBtn removeValue",() => { row.remove(); reflect(); });
+        remove.setAttribute("aria-label","移除此取值和别名");
+        row.append(box,other,remove);
+        group.append(row);
+        reflect();
+        return box;
+      }
+      key.oninput = type.onchange = must.onchange = catalog.onchange = reflect;
+      if (values.length) values.forEach(v => addValue(v,Object.hasOwn(aliases,v) ? aliases[v] : []));
+      else addValue();
+      body.append(head,label("字段含义（选填）",desc),flags,hint,group,tools);
+      item.append(summary,body);
+      $("#schemaList").append(item);
+      schemaToolbar();
+      return key;
+    }
+    function readSchemaFields() {
+      const names = new Set();
+      let total = 0;
+      const fields = $$("#schemaList .schemaItem").map((item,i) => {
+        const valueOf = selector => clean(item.querySelector(selector).value);
+        const name = valueOf(".schemaKey"), kind = valueOf(".schemaKind"), description = valueOf(".schemaDesc");
+        const fail = msg => {
+          item.open = true;
+          throw new Error("字段「" + (name || i+1) + "」" + msg);
+        };
+        if (!name || [...name].length>40 || ["constructor","prototype","__proto__"].includes(normalized(name))) fail("需要 1 到 40 字的有效名称。");
+        if (names.has(normalized(name))) fail("名称重复。");
+        names.add(normalized(name));
+        if ([...description].length>240) fail("含义不能超过 240 字。");
+        const values=[], aliases=Object.create(null), seen=new Set();
+        for (const row of item.querySelectorAll(".valueRow")) {
+          const value = clean(row.querySelector(".canonical").value);
+          const other = lines(row.querySelector(".aliases"));
+          if (!value && !other.length) continue;
+          if (!value) fail("请为别名填写对应的标准值。");
+          if (other.length > 8) fail("每个标准值最多有 8 个别名。");
+          if (kind === "version" && !/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,7}$/.test(value)) fail("请填写 1 至 8 段版本号，如 1.2.0。");
+          if (kind === "number" && !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)) fail("请填写十进制数字。");
+          for (const word of [value,...other]) {
+            if ([...word].length>80 || /[\p{C}<>]/u.test(word)) fail("取值不能包含尖括号或不可见字符，每项最多 80 字。");
+            if (seen.has(normalized(word))) fail("取值或别名「"+word+"」重复。");
+            seen.add(normalized(word));
+          }
+          values.push(value);
+          if (other.length) aliases[value]=other;
+        }
+        if (!values.length || values.length>32) fail("请填写 1 至 32 个标准值。");
+        total+=values.length;
+        const required=item.querySelector(".schemaRequired").checked;
+        const catalog_only=item.querySelector(".schemaCatalog").checked;
+        return {name,kind,description,values,aliases,required,catalog_only};
+      });
+      if (fields.length>16 || total>128) throw new Error("每个库最多 16 个字段，合计 128 个标准值。");
+      return fields;
+    }
+    $("#addField").onclick = () => addSchemaField({},true).focus();
+    function resetDiscovery() {
+      const blocked = !canUseMaterials() ? "请先授权知识库问答 Agent 读取本库。" :
+        !canSearch() ? "有生效文档后即可从原文归纳字段。" : "";
+      $("#discoverFields").disabled=!!blocked;
+      text("#discoverPrivacy",blocked || "点击后会抽样本库生效资料，最多 16 份、32 个片段。部分原文和章节可能发送给配置的对话模型。只生成建议。");
+      text("#discoverStatus","");
+      $("#fieldIdeas").replaceChildren();
+    }
+    function fieldIdea(item,edit,generation) {
+      const f=item.field, card=node("details","schemaItem"), head=node("summary","",f.name);
+      head.append(node("small","",kinds[f.kind]+" · "+item.documents+" 份有依据 · "+(item.origin==="rule"?"原文声明":"模型归纳")));
+      const body=node("div","schemaBody");
+      body.append(node("p","word",f.values.join("、")));
+      if (f.description) body.append(node("small","word",f.description));
+      for (const ev of item.evidence) {
+        const example=node("div","example");
+        const link=node("a","",ev.filename+" · "+(ev.section || "正文")+" · 片段 "+(ev.ordinal+1)+" ↗");
+        link.href=address(ev.version_id,ev.ordinal);
+        link.target="_blank";
+        link.rel="noopener noreferrer";
+        example.append(node("strong","",ev.value+"　"),node("q","",ev.quote),link);
+        body.append(example);
+      }
+      const note=node("small","");
+      note.setAttribute("role","status");
+      const add=metaButton("加入模型草稿","btn mini",() => {
+        if (!sameBase(edit) || edit!==schemaEdit || !schemaDialog.open) return;
+        try {
+          const draft=readSchemaFields();
+          if (draft.some(d=>normalized(d.name)===normalized(f.name))) throw new Error("草稿中已有同名字段，请核对已有配置。");
+          if (draft.length>=16 || draft.reduce((n,d)=>n+d.values.length,f.values.length)>128) throw new Error("超出模型容量，请先精简草稿。");
+          edit.expected_generation=generation;
+          const input=addSchemaField(f,true);
+          note.textContent="已加入草稿。请核对后保存模型，文档和章节仍需单独标注。";
+          input.focus();
+        } catch (error) { note.textContent=error.message; }
+      });
+      body.append(add,note);
+      card.append(head,body);
+      return card;
+    }
+    $("#discoverFields").onclick=async () => {
+      const edit=schemaEdit;
+      if (!edit || edit.discovering || !sameBase(edit) || !base.can_manage || !canUseMaterials() || mutation || !schemaDialog.open) return;
+      edit.discovering=true;
+      $("#discoverFields").disabled=$("#schemaSave").disabled=true;
+      $("#fieldIdeas").replaceChildren();
+      text("#discoverStatus","正在对照不同片段，核实字段值与原文…");
+      try {
+        const result=await post(edit.path+"/discover");
+        if (edit!==schemaEdit || !schemaDialog.open || !sameBase(edit)) return;
+        if (result.revision!==edit.revision || (edit.expected_generation!=null && edit.expected_generation!==result.generation)) {
+          edit.revision=null;
+          $("#schemaReload").hidden=false;
+          throw new Error("资料或字段定义已变更，请重新载入后再试。重新载入会替换草稿。");
+        }
+        const cards=result.suggestions.map(item=>fieldIdea(item,edit,result.generation));
+        $("#fieldIdeas").replaceChildren(...cards);
+        if (cards.length) cards[0].open=true;
+        text("#discoverStatus","抽样 "+result.sampled_documents+" / "+result.total_documents+" 份资料，共 "+result.sampled_chunks+" 个片段。"+
+          (cards.length ? "发现 "+cards.length+" 个候选字段。展开核对原句，留意同一份资料中不同章节的差异。" : "没有可用的新字段建议。")+(result.warning||""));
+      } catch(error) {
+        if (edit===schemaEdit && sameBase(edit)) text("#discoverStatus",error.message);
+      } finally {
+        edit.discovering=false;
+        if (edit===schemaEdit && sameBase(edit)) $("#discoverFields").disabled=$("#schemaSave").disabled=edit.revision==null;
+      }
+    };
+    $("#sampleFields").onclick = () => {
+      if ($("#schemaList").childElementCount) return;
+      addSchemaField({name:"签约类型",description:"首签指首次建立合作，续签指延续已有合同。",values:["首签","续签"],aliases:{"首签":["首次签约"],"续签":["续约"]}},true);
+      addSchemaField({name:"商户类型",description:"按申请主体登记的类型区分单店与连锁。",values:["单店","连锁"],aliases:{"单店":["单店商户"],"连锁":["连锁商户"]}});
+      text("#schemaStatus","已填入两个示例字段，尚未保存。可按本库资料修改或移除。");
+      text("#schemaError","");
+    };
+    $("#importFields").onclick = () => {
+      try {
+        const fields = readSchemaFields();
+        for (const [name,values] of Object.entries(schemaEdit.observed)) {
+          const field = fields.find(f => f.name===name);
+          if (!field) fields.push({name,values});
+          else field.values = [...new Set([...field.values,...values])];
+        }
+        if (fields.length>16 || fields.some(f => f.values.length>32) || fields.reduce((n,f)=>n+f.values.length,0)>128) {
+          throw new Error("现有文档的字段或取值过多，请先在文档适用范围中整理。");
+        }
+        $("#schemaList").replaceChildren();
+        fields.forEach(f => addSchemaField(f));
+        text("#schemaStatus","已合并文档中的字段和标准值。请核对类型和别名，再保存模型。");
+        text("#schemaError","");
+      } catch(error) { text("#schemaError",error.message); }
+    };
+    async function loadSchema() {
+      const edit = schemaEdit;
+      if (!sameBase(edit) || edit.loading || mutation) return;
+      edit.loading=true;
+      $("#schemaReload").hidden = $("#schemaFields").disabled = $("#schemaSave").disabled = true;
+      text("#schemaError","");
+      text("#schemaStatus","正在读取字段…");
+      try {
+        const data = await request(edit.path,{force:true});
+        if (schemaEdit!==edit || !schemaDialog.open || !sameBase(edit)) return;
+        edit.revision=data.revision;
+        edit.observed=data.observed || {};
+        delete edit.expected_generation;
+        resetDiscovery();
+        $("#schemaList").replaceChildren();
+        data.fields.forEach(f => addSchemaField(f));
+        schemaToolbar();
+        $("#schemaFields").hidden = $("#schemaFields").disabled = $("#schemaSave").disabled = false;
+      } catch(error) {
+        if (schemaEdit!==edit || !sameBase(edit)) return;
+        text("#schemaStatus","");
+        text("#schemaError",error.message);
+        $("#schemaReload").hidden=false;
+      } finally { edit.loading=false; }
+    }
+    $("#openSchema").onclick = () => {
+      if (!base?.can_manage || mutation || loading || schemaDialog.open) return;
+      if (currentUser()!==userId) { toast("用户已切换，请刷新页面。"); return; }
+      schemaEdit={kb:base.id,path:root()+"/metadata-schema"};
+      text("#schemaName",base.name);
+      $("#schemaFields").hidden=true;
+      schemaDialog.showModal();
+      loadSchema();
+    };
+    $("#schemaReload").onclick = loadSchema;
+    schemaDialog.onclose = () => {
+      if (schemaDialog.open) return;
+      schemaEdit=null; $("#fieldIdeas").replaceChildren();
+    };
+    $("#schemaForm").onsubmit = async event => {
+      event.preventDefault();
+      const edit = schemaEdit;
+      if (!edit || !sameBase(edit) || !base?.can_manage || $("#schemaSave").disabled) return;
+      await modify(async () => {
+        const body={revision:edit.revision,fields:readSchemaFields(),expected_generation:edit.expected_generation};
+        $("#schemaFields").disabled=$("#schemaSave").disabled=$("#schemaCancel").disabled=true;
+        try {
+          const saved=await request(edit.path,{method:"PUT",body});
+          if (!sameBase(edit) || schemaEdit!==edit) return;
+          cache.clear();
+          docFields=saved.fields;
+          renderDocs();
+          resetResults();
+          schemaDialog.close();
+          toast("元数据模型已保存。可在文档的适用范围中选择取值。");
+        } catch(error) {
+          if (error.status!==409 || error.code==="field_schema_in_use") throw error;
+          edit.revision=null;
+          text("#schemaError","资料或模型已改变。本次输入未保存，重新载入会替换草稿。");
+          $("#schemaReload").hidden=false;
+        } finally {
+          $("#schemaFields").disabled=$("#schemaSave").disabled=edit.revision==null || !sameBase(edit);
+          $("#schemaCancel").disabled=false;
+        }
+      },"#schemaError");
+      if ($("#schemaError").textContent) $("#schemaError").scrollIntoView({block:"nearest"});
+    };
+
+    const scopeDialog = $("#scopeDialog");
+    let scopeEdit = null;
+    function dimensionRow(name="", values=[]) {
+      const row = node("div","dimension");
+      const field = metaInput("input","key","字段名",name);
+      const box = metaInput("textarea","value","取值，每行一个",values.join("\n"));
+      const remove = metaButton("×","iconBtn",() => row.remove());
+      remove.setAttribute("aria-label","移除自定义字段");
+      row.append(field,box,remove);
+      $("#dimensions").append(row);
+      return field;
+    }
+    function definedDimension(field,values,target=$("#dimensions")) {
+      const group = node("fieldset","scopeGroup");
+      group.dataset.field = field.name;
+      const title=[field.name,field.required&&"问答必填",field.catalog_only&&"仅分类"].filter(Boolean).join(" · ");
+      group.append(node("legend","word",title));
+      if (field.description) group.append(node("p","muted word",field.description));
+      const choices = node("div","row wrap");
+      for (const v of field.values) {
+        const label = node("label","row scopeChoice word");
+        const input = node("input");
+        input.type = "checkbox";
+        input.value = v;
+        input.checked = values.includes(v);
+        if (Object.hasOwn(field.aliases || {},v)) label.title="别名 · "+field.aliases[v].join("、");
+        label.append(input,node("span","word",v));
+        choices.append(label);
+      }
+      group.append(choices);
+      target.append(group);
+      return group;
+    }
+    function fillScope({dimensions={},valid_from,valid_to}) {
+      $("#validFrom").value = valid_from || "";
+      $("#validTo").value = valid_to || "";
+      $("#dimensions").replaceChildren();
+      const fields = scopeEdit.schema.fields;
+      $("#addDimension").hidden = Boolean(fields.length);
+      text("#scopeHelp",(fields.length ? "选择适用的值。" : "未定义元数据模型，可自由填写，每行一个值。") +
+        "同一字段满足任一值即可，不同字段需同时满足。");
+      if (fields.length) {
+        for (const [key,values] of Object.entries(dimensions)) {
+          const field = fields.find(f => f.name===key);
+          if (!field || values.some(v => !field.values.includes(v))) {
+            throw new Error("字段定义与文档不一致，请重新载入并核对模型。");
+          }
+        }
+        for (const f of fields) definedDimension(f,Object.hasOwn(dimensions,f.name) ? dimensions[f.name] : []);
+      } else {
+        for (const [name,values] of Object.entries(dimensions)) dimensionRow(name,values);
+        if (!Object.keys(dimensions).length && base.can_write) dimensionRow();
+      }
+    }
+    function readScopeDraft() {
+      const valid_from = $("#validFrom").value || null, valid_to = $("#validTo").value || null;
+      if (valid_from && valid_to && valid_from > valid_to) throw new Error("截止日期不能早于生效日期。");
+      const dimensions = Object.create(null);
+      let count = 0;
+      for (const group of $$("#dimensions .scopeGroup")) {
+        const values = Array.from(group.querySelectorAll("input:checked"),box=>box.value);
+        if (values.length) dimensions[group.dataset.field]=values;
+        count+=values.length;
+      }
+      for (const row of $$("#dimensions .dimension")) {
+        const name = clean(row.querySelector(".key").value);
+        const values = lines(row.querySelector(".value"));
+        if (!values.length) continue;
+        if (!name || [...name].length > 40) throw new Error("请填写自定义字段名，最多 40 字。");
+        if (["__proto__","constructor","prototype"].includes(name) || Object.hasOwn(dimensions,name)) {
+          throw new Error("字段名重复或使用了保留名称，请修改。");
+        }
+        if ([name,...values].some(item => /[\p{C}<>]/u.test(item))) throw new Error("请移除尖括号和不可见字符。");
+        if (values.some(v => [...v].length > 80)) throw new Error("每个取值最多 80 字。");
+        if (values.length > 32 || values.length !== new Set(values).size) {
+          throw new Error("「" + name + "」最多 32 个值，同一字段内不能重复。");
+        }
+        dimensions[name] = values;
+        count += values.length;
+      }
+      if (count > 128 || Object.keys(dimensions).length > 16) throw new Error("每份文档最多 16 个字段，共 128 个值。");
+      const body = {dimensions,valid_from,valid_to,revision:scopeEdit.revision,schema_revision:scopeEdit.schema.revision};
+      if (scopeEdit.merged) body.version_id=scopeEdit.version;
+      return body;
+    }
+    function staleScope() {
+      scopeEdit.revision=null;
+      $("#scopeFields").disabled=$("#scopeSave").disabled=true;
+      $("#scopeReload").hidden=false;
+      text("#scopeError","文档、字段定义或适用范围已变更。本次输入未保存，重新载入会替换草稿。");
+    }
+    function resetSuggestions() {
+      $("#suggestList").replaceChildren();
+      $("#suggestList").hidden=$("#mergeSuggestions").hidden=$("#mergeSuggestions").disabled=true;
+      text("#suggestStatus","");
+    }
+    function setSuggestAvailability(edit) {
+      resetSuggestions();
+      $("#suggestBox").hidden=!base.can_write || !edit.schema.fields.length;
+      const reason = !canUseMaterials() ? "本库未授权 Agent 读取，只能手动设置条件。" :
+        !edit.version ? "文档版本生效后可以提取。" : "";
+      $("#suggest").disabled=Boolean(reason);
+      text("#suggestPrivacy",reason || "部分原文可能发送给配置的对话模型。仅勾选整份文档共用的条件。各节条件不同时，请在「章节范围」中提取。");
+    }
+    function syncMerge() {
+      $("#mergeSuggestions").disabled=!$("#suggestList input:checked");
+    }
+    function showSuggestions(data) {
+      const list=$("#suggestList");
+      for (const s of data.suggestions) {
+        const field=scopeEdit.schema.fields.find(f=>f.name===s.field);
+        if (!field?.values.includes(s.value) || !s.quote || !s.chunk_id) continue;
+        const item=node("label","suggestion");
+        const box=node("input");
+        box.type="checkbox";
+        box.dataset.field=s.field;
+        box.value=s.value;
+        box.onchange=syncMerge;
+        const info=node("span","fit word");
+        const location=[s.origin==="rule"?"规则匹配":"模型提取",s.section,"片段 "+(s.ordinal+1)].filter(Boolean);
+        info.append(node("b","",s.field+" · "+s.value),node("q","",s.quote),node("small","",location.join(" · ")));
+        item.append(box,info);
+        list.append(item);
+      }
+      const populated=list.childElementCount>0;
+      list.hidden=$("#mergeSuggestions").hidden=!populated;
+      $("#suggestStatus").classList.toggle("wait",Boolean(data.warning));
+      text("#suggestStatus",[populated?"请勾选有原文依据的条件。":"未找到可采用的条件，可手动选择。",data.warning].filter(Boolean).join(" "));
+    }
+    $("#suggest").onclick = async () => {
+      const edit=scopeEdit;
+      if (!edit || !sameBase(edit) || edit.revision==null || edit.suggesting || mutation ||
+          !base.can_write || !canUseMaterials() || !edit.version || !edit.schema.fields.length) return;
+      edit.suggesting=true;
+      resetSuggestions();
+      text("#scopeError","");
+      text("#suggestStatus","正在核对生效原文…");
+      $("#suggest").disabled=$("#scopeSave").disabled=true;
+      try {
+        const data=await post(edit.path+"/suggest");
+        if (edit!==scopeEdit || !scopeDialog.open || !sameBase(edit)) return;
+        if (data.revision!==edit.revision || data.schema_revision!==edit.schema.revision || data.version_id!==edit.version) {
+          resetSuggestions();
+          staleScope();
+          return;
+        }
+        showSuggestions(data);
+      } catch(error) {
+        if (edit!==scopeEdit || !scopeDialog.open || !sameBase(edit)) return;
+        resetSuggestions();
+        if (error.status===409) staleScope();
+        else text("#suggestStatus",error.message || "提取失败，请手动设置。");
+      } finally {
+        edit.suggesting=false;
+        if (edit===scopeEdit && sameBase(edit)) $("#suggest").disabled=$("#scopeSave").disabled=edit.revision==null;
+      }
+    };
+    $("#mergeSuggestions").onclick = () => {
+      if (!scopeEdit || !sameBase(scopeEdit) || scopeEdit.revision==null || !base.can_write) return;
+      for (const suggestion of $$("#suggestList input:checked")) {
+        const group=$$("#dimensions .scopeGroup").find(g=>g.dataset.field===suggestion.dataset.field);
+        const input=Array.from(group.querySelectorAll("input")).find(c=>c.value===suggestion.value);
+        if (!input.checked) {
+          input.checked=true;
+          scopeEdit.merged=true;
+        }
+        suggestion.checked=false;
+      }
+      syncMerge();
+      text("#suggestStatus","已合并到下方表单，手动选择的值已保留。请核对后保存范围。");
+    };
+    function openScope(doc) {
+      if (!doc || mutation || loading || scopeDialog.open) return;
+      if (currentUser() !== userId) { toast("用户已切换，请刷新页面。"); return; }
+      scopeEdit = {path:root()+"/documents/"+enc(doc.id)+"/metadata",kb:base.id,doc:doc.id};
+      text("#scopeFilename",doc.filename);
+      $("#scopeFields").hidden = true;
+      $("#scopeSave").hidden = $("#scopeEdit").hidden = !base.can_write;
+      text("#scopeCancel",base.can_write ? "取消" : "关闭");
+      scopeDialog.showModal();
+      loadScope();
+    }
+    async function loadScope() {
+      const edit = scopeEdit;
+      if (!edit || edit.loading || mutation || !sameBase(edit)) return;
+      edit.loading = true;
+      edit.revision = null;
+      edit.merged=false;
+      $("#scopeReload").hidden = true;
+      $("#scopeFields").disabled = $("#scopeSave").disabled = true;
+      text("#scopeStatus","正在读取适用范围…");
+      text("#scopeError","");
+      try {
+        const [data,schema] = await Promise.all([
+          request(edit.path,{force:true}),request(root()+"/metadata-schema",{force:true})
+        ]);
+        if (scopeEdit !== edit || !scopeDialog.open) return;
+        if (!sameBase(edit)) throw new Error("当前用户或知识库已切换，请刷新页面。");
+        edit.schema=schema;
+        edit.version=docs.find(d=>d.id===edit.doc)?.active_version_id;
+        fillScope(data);
+        setSuggestAvailability(edit);
+        edit.revision = data.revision;
+        $("#scopeFields").hidden = false;
+        $("#scopeFields").disabled = $("#scopeSave").disabled = !base.can_write;
+        text("#scopeStatus",base.can_write ? "" : "当前用户仅可查看。");
+      } catch (error) {
+        if (scopeEdit !== edit) return;
+        text("#scopeStatus","");
+        text("#scopeError",error.message);
+        $("#scopeReload").hidden = currentUser() !== userId;
+      } finally { edit.loading = false; }
+    }
+    $("#docScope").onclick = () => openScope(selectedDoc);
+    $("#scopeReload").onclick = async () => {
+      const edit=scopeEdit;
+      if (!sameBase(edit)) return;
+      $("#scopeReload").disabled=true;
+      try {
+        if (await readDocs(true) && edit===scopeEdit) await loadScope();
+      } finally { $("#scopeReload").disabled=false; }
+    };
+    $("#clearScope").onclick = () => {
+      fillScope({});
+      scopeEdit.merged=false;
+      text("#scopeStatus","已清空文档级设置。章节的独立标注不会被清除。");
+      text("#scopeError","");
+    };
+    $("#addDimension").onclick = () => dimensionRow().focus();
+    scopeDialog.onclose = () => {
+      if (scopeDialog.open) return;
+      scopeEdit = null; resetSuggestions();
+    };
+    window.addEventListener("storage",() => {
+      if (currentUser()===userId) return;
+      for (const type of ["scope","schema","section"]) {
+        if (!$("#"+type+"Dialog").open) continue;
+        $("#"+type+"Fields").disabled = $("#"+type+"Save").disabled = $("#"+type+"Reload").hidden = true;
+        text("#"+type+"Error","用户已切换，请刷新页面。");
+      }
+    });
+    $("#scopeForm").onsubmit = async event => {
+      event.preventDefault();
+      const edit = scopeEdit;
+      if (!edit || !scopeDialog.open || !base?.can_write || edit.revision == null || mutation ||
+          edit.kb !== base.id || $("#scopeSave").disabled) return;
+      if (currentUser() !== userId) { text("#scopeError","用户已切换，请刷新页面。"); return; }
+      await modify(async () => {
+        const body = readScopeDraft();
+        $("#scopeFields").disabled = $("#scopeSave").disabled = $("#scopeCancel").disabled = true;
+        try {
+          const saved = await request(edit.path,{method:"PUT",body});
+          if (!sameBase(edit) || scopeEdit!==edit) return;
+          edit.revision = saved.revision;
+          cache.clear();
+          scopeDialog.close();
+          resetResults();
+          await readDocs(true);
+          toast("适用范围已保存。");
+        } catch (error) {
+          if (error.status!==409) throw error;
+          staleScope();
+        } finally {
+          $("#scopeFields").disabled = $("#scopeSave").disabled = edit.revision == null || currentUser() !== userId;
+          $("#scopeCancel").disabled = false;
+        }
+      },"#scopeError");
+    };
+    // 章节设置以完整版本为单位。原文分页只提供打开编辑器时的定位信息。
+    const sectionDialog=$("#sectionDialog");
+    let sectionEdit=null;
+    function currentSection(edit) {
+      return edit && sectionDialog.open && sectionEdit===edit && sameBase(edit) &&
+        selectedVersion?.id===edit.version && selectedDoc?.id===edit.doc;
+    }
+    function canSuggestSections(edit) {
+      return currentSection(edit) && base.can_write && canUseMaterials() &&
+        selectedDoc.active_version_id===edit.version && edit.revision!=null;
+    }
+    function clearSectionSuggestions() {
+      $("#sectionSuggestionList").replaceChildren();
+      $("#sectionSuggestionList").hidden=$("#mergeSectionSuggestions").hidden=$("#mergeSectionSuggestions").disabled=true;
+      text("#sectionSuggestStatus","");
+    }
+    function showSectionSuggestions(edit,data) {
+      const list=$("#sectionSuggestionList");
+      const batch=document.createDocumentFragment();
+      for (const s of data.suggestions) {
+        const field=edit.fields.find(f=>f.name===s.field);
+        if (!edit.byPath.has(s.section) || !field?.values.includes(s.value) || !s.quote || !s.chunk_id) continue;
+        const item=node("label","suggestion"), box=node("input");
+        box.type="checkbox";
+        box.dataset.section=s.section;
+        box.dataset.field=s.field;
+        box.value=s.value;
+        const info=node("span","fit word");
+        info.append(node("b","",s.field+" · "+s.value),node("q","",s.quote),
+          node("small","",s.section+" · 片段 "+(s.ordinal+1)+" · "+(s.origin==="rule"?"规则匹配":"模型提取")));
+        item.append(box,info);
+        batch.append(item);
+      }
+      list.replaceChildren(batch);
+      list.hidden=$("#mergeSectionSuggestions").hidden=!list.childElementCount;
+      const status=list.hidden?"未找到可采用的条件，可手动设置。":"请按章节路径和原句逐项核对。";
+      text("#sectionSuggestStatus",status+(data.warning||""));
+    }
+    $("#sectionSuggestionList").onchange=()=>{
+      $("#mergeSectionSuggestions").disabled=!$("#sectionSuggestionList input:checked");
+    };
+    $("#sectionSuggest").onclick=async()=>{
+      const edit=sectionEdit;
+      if (!canSuggestSections(edit) || edit.suggesting || mutation) return;
+      edit.suggesting=true;
+      clearSectionSuggestions();
+      text("#sectionError","");
+      text("#sectionSuggestStatus","正在核对各章原文…");
+      $("#sectionSuggest").disabled=$("#sectionSave").disabled=true;
+      try {
+        const data=await post(edit.path+"/suggest");
+        if (!canSuggestSections(edit)) return;
+        if (data.version_id!==edit.version || data.schema_revision!==edit.schemaRevision || data.revision!==edit.revision) {
+          throw Object.assign(new Error("章节或字段已更新。"),{status:409});
+        }
+        showSectionSuggestions(edit,data);
+      } catch(error) {
+        if (!currentSection(edit)) return;
+        text("#sectionSuggestStatus",error.message);
+        if (error.status===409) {
+          edit.revision=null;
+          $("#sectionFields").disabled=true;
+          $("#sectionReload").hidden=false;
+          text("#sectionError","资料或设置已变更，草稿尚未保存。重新载入会替换当前修改。");
+        }
+      } finally {
+        edit.suggesting=false;
+        if (currentSection(edit)) $("#sectionSuggest").disabled=$("#sectionSave").disabled=!canSuggestSections(edit);
+      }
+    };
+    $("#mergeSectionSuggestions").onclick=()=>{
+      const edit=sectionEdit;
+      if (!canSuggestSections(edit) || mutation || edit.suggesting) return;
+      const paths=new Set();
+      for (const box of $$("#sectionSuggestionList input:checked")) {
+        const {section,field}=box.dataset;
+        const dims=edit.byPath.get(section).dimensions;
+        const values=Object.hasOwn(dims,field)?dims[field]:[];
+        if (!values.includes(box.value)) {
+          dims[field]=[...values,box.value];
+          paths.add(section);
+        }
+        box.checked=false;
+      }
+      $("#mergeSectionSuggestions").disabled=true;
+      if (paths.size) {
+        edit.dirty=true;
+        edit.section=paths.values().next().value;
+        $("#sectionSearch").value="";
+        loadSectionChoices();
+        updateSectionCount();
+      }
+      text("#sectionSuggestStatus",paths.size?"已更新 "+paths.size+" 个章节的草稿，保留了手动选择。核对后请保存章节设置。":"勾选的条件已在草稿中。");
+    };
+    function updateSectionCount() {
+      const edit=sectionEdit;
+      const count=edit.sections.filter(row=>Object.keys(row.dimensions).length).length;
+      text("#sectionStatus",edit.sections.length+" 个路径 · "+count+" 个独立设置"+
+        (edit.dirty?" · 有未保存的修改":!base.can_write?" · 仅查看":""));
+    }
+    function sectionView() {
+      const edit=sectionEdit, picker=$("#sectionSelect");
+      const selected=edit.byPath.get(picker.value);
+      const box=$("#sectionOptions");
+      box.replaceChildren();
+      $("#sectionPrev").disabled=picker.selectedIndex<=0;
+      $("#sectionNext").disabled=picker.selectedIndex<0 || picker.selectedIndex+1>=picker.options.length;
+      $("#sectionReset").hidden=!base.can_write || !selected;
+      if (!selected) { text("#sectionPath","没有匹配的章节。"); return; }
+      edit.section=selected.section;
+      text("#sectionPath",selected.section+" · "+selected.chunk_count+" 个片段");
+      const inherited=Object.assign(Object.create(null),edit.document);
+      const path=selected.section.split(" > ");
+      for (let i=1;i<path.length;i++) {
+        const parent=edit.byPath.get(path.slice(0,i).join(" > "));
+        if (parent) Object.assign(inherited,parent.dimensions);
+      }
+      for (const field of edit.fields) {
+        const name=field.name;
+        const own=Object.hasOwn(selected.dimensions,name) ? selected.dimensions[name] : [];
+        const group=definedDimension(field,own,box);
+        group.disabled=!base.can_write;
+        const note=node("p","docsNote word");
+        group.append(note);
+        function describe(values) {
+          const inheritedValues=inherited[name]||[];
+          note.classList.toggle("wait",Boolean(field.required&&!values.length&&!inheritedValues.length));
+          note.textContent=values.length ? "本节独立设置 · "+values.join("、") :
+            inheritedValues.length ? "继承 · "+inheritedValues.join("、") :
+            field.required ? "未补齐此字段的片段不会进入问答。" : "未设置，不限。";
+        }
+        describe(own);
+        group.onchange=()=>{
+          const values=Array.from(group.querySelectorAll("input:checked"),el=>el.value);
+          if (values.length) selected.dimensions[name]=values;
+          else delete selected.dimensions[name];
+          describe(values);
+          edit.dirty=true;
+          updateSectionCount();
+        };
+      }
+    }
+    function loadSectionChoices() {
+      const edit=sectionEdit, picker=$("#sectionSelect");
+      const query=normalized($("#sectionSearch").value.trim());
+      const matches=edit.sections.filter(row=>normalized(row.section).includes(query));
+      picker.replaceChildren(...matches.map(row=>new Option(row.section,row.section)));
+      if (matches.some(row=>row.section===edit.section)) picker.value=edit.section;
+      sectionView();
+    }
+    $("#sectionSearch").oninput=loadSectionChoices;
+    $("#sectionSelect").onchange=sectionView;
+    $("#sectionPrev").onclick=()=>{ $("#sectionSelect").selectedIndex--; sectionView(); };
+    $("#sectionNext").onclick=()=>{ $("#sectionSelect").selectedIndex++; sectionView(); };
+    $("#sectionReset").onclick=()=>{
+      sectionEdit.byPath.get(sectionEdit.section).dimensions={};
+      sectionEdit.dirty=true;
+      sectionView();
+      updateSectionCount();
+    };
+    async function loadSections() {
+      const edit=sectionEdit;
+      if (!currentSection(edit) || edit.loading || edit.suggesting || mutation) return;
+      edit.loading=true;
+      edit.revision=null;
+      clearSectionSuggestions();
+      $("#sectionSuggestions").hidden=true;
+      $("#sectionFields").disabled=$("#sectionSave").disabled=$("#sectionReload").hidden=true;
+      text("#sectionError","");
+      text("#sectionStatus","正在读取章节…");
+      try {
+        const [data,schema,metadata]=await Promise.all([
+          request(edit.path,{force:true}),
+          request(root()+"/metadata-schema",{force:true}),
+          request(root()+"/documents/"+enc(edit.doc)+"/metadata",{force:true})
+        ]);
+        if (!currentSection(edit)) return;
+        if (data.schema_revision!==schema.revision) throw new Error("字段模型已变更，请重新载入。");
+        if (!schema.fields.length || !data.sections.length) {
+          text("#sectionStatus",!schema.fields.length?"请先在资料区定义元数据模型。":"此版本没有可标注的章节，可设置整份文档的适用范围。");
+          $("#sectionFields").hidden=true;
+          return;
+        }
+        edit.fields=schema.fields;
+        edit.schemaRevision=schema.revision;
+        edit.document=metadata.dimensions;
+        edit.revision=data.revision;
+        edit.dirty=false;
+        // 取消和冲突时保留服务端响应的缓存快照，草稿单独维护。
+        edit.sections=structuredClone(data.sections);
+        edit.byPath=new Map(edit.sections.map(row=>[row.section,row]));
+        $("#sectionSuggestions").hidden=$("#sectionSuggest").disabled=!canSuggestSections(edit);
+        $("#sectionSearch").value="";
+        loadSectionChoices();
+        updateSectionCount();
+        $("#sectionFields").disabled=$("#sectionFields").hidden=false;
+        $("#sectionSave").disabled=!base.can_write;
+      } catch(error) {
+        if (!currentSection(edit)) return;
+        text("#sectionStatus","");
+        text("#sectionError",error.message);
+        $("#sectionReload").hidden=false;
+      } finally { edit.loading=false; }
+    }
+    function openSections(section) {
+      if (mutation || loading || sectionDialog.open || selectedVersion?.state!=="ready") return;
+      if (currentUser()!==userId) { toast("用户已切换，请刷新页面。"); return; }
+      sectionEdit={version:selectedVersion.id,doc:selectedDoc.id,kb:base.id,section,
+        path:root()+"/versions/"+enc(selectedVersion.id)+"/section-scopes"};
+      text("#sectionName",selectedDoc.filename+" · v"+selectedVersion.version);
+      text("#sectionCancel",base.can_write?"取消":"关闭");
+      $("#sectionFields").hidden=true;
+      $("#sectionSave").hidden=!base.can_write;
+      sectionDialog.showModal();
+      loadSections();
+    }
+    $("#sectionScope").onclick=()=>openSections($("#chunks .selected")?.dataset.section||$("#chunks .chunk")?.dataset.section);
+    $("#sectionReload").onclick=loadSections;
+    sectionDialog.onclose=()=>{ if (!sectionDialog.open) sectionEdit=null; };
+    $("#sectionSearch").onkeydown=event=>{ if (event.key==="Enter") event.preventDefault(); };
+    $("#sectionForm").onsubmit=async event=>{
+      event.preventDefault();
+      const edit=sectionEdit;
+      if (!currentSection(edit) || !base.can_write || edit.revision==null || $("#sectionSave").disabled) return;
+      await modify(async()=>{
+        const sections=edit.sections.filter(row=>Object.keys(row.dimensions).length)
+          .map(({section,dimensions})=>({section,dimensions}));
+        const body={revision:edit.revision,schema_revision:edit.schemaRevision,sections};
+        $("#sectionFields").disabled=$("#sectionSave").disabled=$("#sectionCancel").disabled=true;
+        try {
+          await request(edit.path,{method:"PUT",body});
+          if (!currentSection(edit)) return;
+          cache.clear();
+          sectionDialog.close();
+          resetResults();
+          await readDocs(true);
+          toast("此版本的章节设置已保存。");
+        } catch(error) {
+          if (error.status!==409) throw error;
+          edit.revision=null;
+          text("#sectionError","章节或字段定义已经改变。草稿尚未保存，重新载入会替换当前修改。");
+          $("#sectionReload").hidden=false;
+        } finally {
+          $("#sectionFields").disabled=$("#sectionSave").disabled=edit.revision==null || !sameBase(edit);
+          $("#sectionCancel").disabled=false;
+        }
+      },"#sectionError");
+      if ($("#sectionError").textContent) $("#sectionError").scrollIntoView({block:"nearest"});
+    };
+
     const allowed = ".txt,.md,.markdown,.pdf,.csv,.docx,.xlsx,.html,.htm";
     function resetSplit() {
       $("#chunkSize").value = 650;
@@ -895,8 +2169,9 @@
     window.addEventListener("drop",e => e.preventDefault());
     $("#pasteText").onclick = () => {
       if (!splitParams()) return;
+      $("#pasteForm").reset();
       text("#pasteError","");
-      text("#pasteHint","保存为 .md 文件，同名时创建新版本。" + (base.semantic ? "文档片段会发送至火山方舟生成向量。" : ""));
+      text("#pasteHint","保存为 .md 文件，同名时创建新版本。" + (localOnly() ? "" : "文档片段会发送至火山方舟生成向量。"));
       $("#pasteDialog").showModal();
     };
     $("#pasteForm").onsubmit = e => {
@@ -908,7 +2183,7 @@
       upload([new File([value], /\.md$/i.test(name) ? name : name + ".md",{type:"text/markdown"})], true);
     };
     async function upload(files, paste=false) {
-      if (!files.length) return;
+      if (!base?.can_write || !files.length) return;
       const query = splitParams();
       if (!query) return;
       const target = paste ? "#pasteError" : "#docError";
@@ -942,30 +2217,51 @@
       searching = false;
       text("#searchError",""); text("#searchWarning",""); text("#summary","");
       $("#ask").hidden = true;
+      $("#ask").removeAttribute("href");
       $("#hits").replaceChildren();
       $("#guide").hidden = false;
       updateButtons();
     }
+    function localOnly() {return base?.index_policy==="local"}
     function setMode(requested) {
-      const ready = base.semantic && vectorAvailable;
-      mode = ready ? requested : "lexical";
+      const local=localOnly(), ready=vectorConfigured&&vectorAvailable;
+      mode=local?"lexical":requested||"hybrid";
       for (const button of $$("[data-mode]")) {
-        button.disabled = !ready && button.dataset.mode !== "lexical";
-        button.setAttribute("aria-pressed",String(mode === button.dataset.mode));
+        button.disabled=local && button.dataset.mode!=="lexical";
+        button.setAttribute("aria-pressed",String(mode===button.dataset.mode));
       }
-      $("#indexStatus").dataset.level = !base.semantic ? "local" : ready ? "yes" : "no";
-      text("#indexStatus", !base.semantic ? "本地关键词索引" : ready ? "向量服务可用" : "向量服务不可用");
-      $("#upgrade").hidden = base.semantic || !vectorConfigured;
-      const note = !base.semantic ? "此库使用本地 BM25 索引。" :
-        !ready ? "目前仍可使用 BM25 检索。Milvus 恢复后，请刷新状态并重建缺少向量的文档。" :
-        mode === "lexical" ? "BM25 按关键词检索，不调用向量模型。" :
-        (mode === "hybrid" ? "综合关键词和语义排名。" : "按向量相似度召回。") + "检索词会发送至火山方舟生成向量。";
+      $("#indexStatus").dataset.level=local?"local":ready?"yes":"no";
+      text("#indexStatus",local?"本地关键词索引":!vectorConfigured?"向量未配置":ready?"Milvus 可用":"Milvus 暂不可用");
+      const activeDocs = docs.filter(doc => active(doc)?.state === "ready");
+      const hybridCount = activeDocs.filter(doc => hybridReady(active(doc))).length;
+      const missing = activeDocs.filter(doc => !hybridReady(active(doc)));
+      const canBuild = missing.some(doc => !doc.versions.some(pending));
+      $("#upgrade").hidden=!base.can_manage||!vectorConfigured||(!local&&!canBuild);
+      text("#upgrade",local?"启用混合检索":"补建缺失的混合索引");
+      const imports = vectorConfigured ? "向量服务可用时，新导入或重建的文档片段会发送至火山方舟。" :
+        "尚未配置向量服务，当前导入的文档将建立本地关键词索引。";
+      text("#uploadNotice", imports + (missing.length ? "已有的关键词资料可手动补建混合索引。" :
+        vectorConfigured ? "混合索引保存在本机 Milvus。" : ""));
+      let note=mode==="lexical"?"仅按 BM25 排序。":
+        mode==="dense"?"仅按稠密向量相似度检索。":"按 RRF 融合 BM25 与稠密向量的排名。";
+      if (local)note="此库显式启用了本地关键词索引。";
+      else {
+        if (activeDocs.length) note+=" 生效资料中 "+hybridCount+" / "+activeDocs.length+" 份混合索引就绪。";
+        if (activeDocs.length && (!ready || !hybridCount)) {
+          if (mode==="hybrid") note+=" 当前可用关键词检索。";
+          if (mode==="dense") note+=" 当前没有可用的语义检索。";
+        } else if (ready && hybridCount && mode!=="lexical") {
+          if (missing.length) note+=mode==="hybrid"?" 其余资料用关键词补充召回。":" 仅检索向量就绪的资料。";
+          note+=" 检索词会发送至火山方舟生成向量。";
+        }
+      }
       text("#searchNote",note);
     }
     $$("[data-mode]").forEach(el => el.onclick = () => {
       if (el.dataset.mode !== mode) { setMode(el.dataset.mode); resetResults(); }
     });
     $("#limit").onchange = resetResults;
+    $("#scopeTest").onchange = resetResults;
     $("#query").oninput = resetResults;
     $("#query").onkeydown = event => {
       if (event.key === "Enter" && !event.isComposing && !event.shiftKey) {
@@ -1002,7 +2298,46 @@
       if (+value === 0) return "0";
       return String(+Number(value).toPrecision(4));
     }
-    function hitRow(hit, index, query) {
+    function renderSummary(data) {
+      const searchMode = data.mode || mode;
+      const engines = {
+        milvus_hybrid:"Milvus 混合检索 · BM25 + HNSW → RRF",
+        milvus_bm25:"Milvus 关键词检索 · BM25",
+        milvus_dense:"Milvus 语义检索 · HNSW",
+        sqlite_fts5:"本地关键词检索 · SQLite FTS5 / BM25",
+        none:"未执行检索",
+        mixed:(searchMode === "lexical" ? "Milvus BM25" : "Milvus 混合检索") + " + SQLite FTS5 补充"
+      };
+      const engine = engines[data.backend] || data.backend || "服务端未报告检索后端";
+      const counts = data.candidates || {};
+      const parts = [];
+      if ((data.backend === "milvus_hybrid" || (data.backend === "mixed" && searchMode === "hybrid")) && counts.fused != null) {
+        parts.push("融合候选 " + counts.fused);
+      }
+      if (counts.unique != null && (counts.unique !== counts.fused || !parts.length)) {
+        parts.push((parts.length ? "合计候选 " : "候选 ") + counts.unique);
+      }
+      parts.push("返回 " + data.hits.length + " 个片段");
+      const times = data.timings_ms || {};
+      const phases = [["总耗时",times.total],["召回",times.retrieval],["排序",times.rank]];
+      const labels = phases.filter(([,v]) => v != null).map(([label,v]) => label + " " + number(v) + " ms");
+      $("#summary").replaceChildren(node("strong","",engine), " · " + parts.join(" · "));
+      if (data.scope) {
+        const criteria=Object.entries(data.scope.dimensions||{}).map(([k,v])=>k+" = "+v);
+        const ops={eq:"=",in:"属于",gte:"≥",lte:"≤",lt:"<",gt:">"};
+        for (const t of data.scope.filters||[]) criteria.push(t.field+" "+ops[t.op]+" "+t.values.join("、"));
+        if (data.scope.as_of) criteria.push("适用日 "+data.scope.as_of);
+        const plan=data.query_plan;
+        if (plan) {
+          criteria.push(plan.eligible_documents+"/"+plan.total_documents+" 份资料可检索");
+          if (plan.incomplete_documents) criteria.push(plan.incomplete_documents+" 份资料缺少必填字段");
+          if (plan.excluded_chunks) criteria.push("另排除 "+plan.excluded_chunks+" 个章节片段");
+        }
+        $("#summary").append(node("div","word",criteria.join(" · ") || "未匹配额外筛选条件"));
+      }
+      if (labels.length) $("#summary").append(node("div","",labels.join(" · ")));
+    }
+    function hitRow(hit, index, query, backend) {
       const row = node("button","hit");
       const heading = node("div","row");
       heading.append(node("span","rank",String(index+1).padStart(2,"0")),node("b","docName fit clip",hit.filename),
@@ -1010,13 +2345,20 @@
       const excerpt = node("div","excerpt");
       highlight(excerpt,hit.text,query);
       const metrics = [];
-      if (hit.lexical_rank) metrics.push("BM25 #" + hit.lexical_rank + " · " + number(hit.lexical_score));
-      if (hit.dense_rank) metrics.push("语义 #" + hit.dense_rank + " · " + number(hit.dense_score));
-      if (hit.rrf_score != null) metrics.push("RRF " + number(hit.rrf_score));
+      const fused = backend === "milvus_hybrid" || backend === "mixed";
+      if (hit.lexical_rank) {
+        const label = backend === "mixed" && mode === "hybrid" && hit.rrf_score == null ? "SQLite BM25" : "BM25";
+        metrics.push(label + " #" + hit.lexical_rank + (hit.lexical_score == null ? "" : " · " + number(hit.lexical_score)));
+      }
+      if (hit.dense_rank) metrics.push("语义 #" + hit.dense_rank + (hit.dense_score == null ? "" : " · " + number(hit.dense_score)));
+      if (fused && hit.rrf_score != null) metrics.push("Milvus RRF " + number(hit.rrf_score));
+      if (fused && !hit.dense_rank && hit.dense_score != null) metrics.push("余弦复核 " + number(hit.dense_score));
       const evidence = [["词覆盖",hit.coverage],["短语",hit.phrase_score],["标题",hit.title_coverage],["重复扣分",hit.diversity_penalty]];
       const scores = evidence.filter(([,v]) => v != null).map(([k,v]) => k + " " + number(v));
-      row.append(heading,node("small","", "v" + hit.version + " · " + position(hit)),excerpt,
-        node("div","metrics",metrics.join("　")),node("div","metrics",scores.join("　")));
+      row.append(heading,node("small","", "v" + hit.version + " · " + position(hit)),excerpt);
+      if (hit.applicability) row.append(node("div","metrics word",scopeSummary(hit.applicability)));
+      if (metrics.length) row.append(node("div","metrics",metrics.join("　")));
+      if (scores.length) row.append(node("div","metrics",scores.join("　")));
       row.onclick = () => {
         const doc = docs.find(d => d.id === hit.doc_id);
         if (!doc) { toast("资料已更新，请刷新文档后重新检索。"); return; }
@@ -1035,24 +2377,17 @@
       $("#guide").hidden = true;
       text("#summary","正在检索…");
       try {
-        const data = await post(root() + "/search",{query,mode,top_k:Number($("#limit").value)});
+        const scope=$("#scopeTest").checked ? {} : undefined;
+        const data = await post(root() + "/search",{query,mode,scope,top_k:Number($("#limit").value)});
         if (token !== searchToken) return;
-        const times = data.timings_ms || {};
-        const phases = [["总耗时",times.total],["关键词",mode !== "dense" ? times.lexical : null],
-          ["语义",mode !== "lexical" ? times.dense : null],["排序",times.rank]];
-        const labels = phases.filter(([,v]) => v != null).map(([label,v]) => label + " " + number(v) + " ms");
         text("#searchWarning",data.warning);
         const hits = data.hits;
-        const candidates = data.candidates?.unique;
-        const label = (modes[data.mode] || modes[mode]) + "检索 · " +
-          (candidates == null ? "" : "候选 " + candidates + " 个 · ") + "返回 " + hits.length + " 个片段";
-        text("#summary",[label,...labels].join(" · "));
+        renderSummary(data);
         if (hits.length) {
           $("#summary").append(node("div","","排序分用于比较本次命中，不能当作概率。点击结果可定位原文。"));
-          $("#hits").replaceChildren(...hits.map((hit,i) => hitRow(hit,i,query)));
+          $("#hits").replaceChildren(...hits.map((hit,i) => hitRow(hit,i,query,data.backend)));
           $("#hits").scrollTop = 0;
-          $("#ask").href = "/?" + new URLSearchParams({kb:base.id,q:query});
-          $("#ask").hidden = false;
+          $("#ask").href = chatUrl(query);
         } else {
           $("#summary").append(node("div","","没有符合条件的片段。试试原文中的术语、编号或更短的关键词。"));
         }
@@ -1064,7 +2399,7 @@
     };
 
     // 片段链接只保存版本和序号，检索词不写入地址栏。
-    function openSource(doc, versionId, ordinal=null, query="") {
+    function openSource(doc, versionId, ordinal=null, query="", fromHistory=false) {
       const version = doc.versions.find(v => v.id === versionId);
       if (!version) { toast("该版本已不在此文档中，请刷新资料。"); return; }
       selectedDoc = doc;
@@ -1083,20 +2418,24 @@
       const current = active(doc);
       const busy = doc.versions.some(pending);
       text("#activeMark",!current ? "暂无生效版本" : current.id !== version.id ? "检索使用 v" + current.version : "");
-      const vectors = {ready:"向量已就绪",pending:"等待生成向量",degraded:"向量未就绪",off:"本地关键词索引"};
+      const vectors = {ready:hybridReady(version) ? "Milvus 混合索引已就绪" : "当前向量配置下仅关键词可用",pending:"等待生成向量",degraded:"向量未就绪",off:"本地关键词索引"};
       const details = [size(version.size_bytes),version.chunk_count + " 个片段",vectors[version.vector_state]];
       if (version.chunk_size) details.push("分块 " + version.chunk_size + " 字，重叠 " + version.overlap + " 字");
       if (version.reused_count) details.push("复用 " + version.reused_count + " 个片段");
+      if (version.scoped_sections) details.push(version.scoped_sections+" 节已设范围");
       text("#versionMeta",details.filter(Boolean).join(" · "));
+      $("#sectionScope").hidden=version.state!=="ready";
       text("#retry",version.state === "failed" ? "重试解析" : "重建索引");
+      $("#retry").hidden = $("#deleteDoc").hidden = !base.can_write;
       $("#retry").disabled = busy;
-      $("#restore").hidden = version.state !== "ready" || version.id === doc.active_version_id;
+      $("#restore").hidden = !base.can_write || version.state !== "ready" || version.id === doc.active_version_id;
       $("#restore").disabled = busy;
       text("#restore",current && current.version > version.version ? "回滚到此版本" : "启用此版本");
       const degraded = version.vector_state === "degraded";
       text("#parseError",[version.error,degraded && "关键词索引仍可用，向量服务恢复后请重建索引。"].filter(Boolean).join(" "));
-      if (!$("#drawer").open) $("#drawer").showModal();
-      syncAddress();
+      const opening=!$("#drawer").open;
+      if (opening) $("#drawer").showModal();
+      syncAddress(opening && !fromHistory);
       chunksToken++;
       $("#pager").hidden = true;
       if (version.state === "ready" && version.chunk_count) {
@@ -1108,7 +2447,19 @@
         readChunks(Math.floor((focusOrdinal || 0)/pageSize)*pageSize);
       } else text("#chunks",pending(version) ? "正在准备文档，片段生成后会自动显示。" : "此版本没有可显示的片段。");
     }
-    $("#drawer").onclose = () => { chunksToken++; syncAddress(); };
+    $("#drawer").onclose = () => {
+      if (!base || $("#drawer").open) return;
+      chunksToken++;
+      if (history.state?.mercurySource && new URLSearchParams(location.search).has("version")) history.back();
+      else syncAddress();
+    };
+    window.addEventListener("popstate",()=>{
+      const params=new URLSearchParams(location.search);
+      if (!base || params.get("kb") !== base.id) { location.reload(); return; }
+      for (const dialog of $$("dialog[open]:not(#drawer)")) dialog.close();
+      if (params.has("version")) restoreSource(params);
+      else if ($("#drawer").open) $("#drawer").close();
+    });
     $("#version").onchange = e => openSource(selectedDoc,e.target.value);
     function copyButton(kind, label, value) {
       const el = node("button","iconBtn");
@@ -1135,8 +2486,14 @@
         let target;
         container.replaceChildren(...data.chunks.map(chunk => {
           const article = node("article","chunk");
-          const header = node("div","between");
+          article.dataset.section=chunk.section||"";
+          const header = node("div","between wrap");
           const tools = node("div","row");
+          if (chunk.section) {
+            const jump=metaButton("章节范围","link sectionLink",()=>openSections(chunk.section));
+            jump.setAttribute("aria-haspopup","dialog");
+            tools.append(jump);
+          }
           const url = location.origin + address(versionId,chunk.ordinal);
           tools.append(copyButton("copy","复制原文",chunk.text),copyButton("link","复制片段链接",url));
           header.append(node("b","",position(chunk)),tools);
@@ -1172,11 +2529,11 @@
 
     const offlineHint = "Milvus 暂不可用。请到对话工作台右上角启用 Milvus，再回到资料区刷新状态。";
     $("#upgrade").onclick = () => {
-      if (!vectorConfigured || base.semantic) return;
+      if (!vectorConfigured || !base.can_manage) return;
       if (!vectorAvailable) { text("#searchWarning",offlineHint); return; }
-      const detail = "「" + base.name + "」中所有当前生效的文档片段将发送至已配置的火山方舟，" +
-        "在本机 Milvus 建立向量索引。原版本会保留。后续导入的片段、混合与语义检索的查询也会发送至火山方舟。";
-      confirmOperation("升级为混合检索",detail,false,async () => {
+      const detail = "「" + base.name + "」中缺少混合索引的生效文档将发送至已配置的火山方舟，" +
+        "在本机 Milvus 建立 BM25 和向量索引。原版本会保留。后续导入的片段、混合与语义检索的查询也会发送至火山方舟。";
+      confirmOperation($("#upgrade").textContent,detail,false,async () => {
         const result = await post(root() + "/semantic");
         $("#confirmDialog").close();
         base.semantic = true;
@@ -1202,7 +2559,7 @@
       const filename = "「" + doc.filename + "」";
       const detail = remove ? filename + " 的原件、全部版本和索引都将删除，无法撤销。" :
         rebuild ? "将使用 " + filename + " 的 v" + v.version + " 原件生成新版本。完成后自动切换，旧版本保留。" +
-          (base.semantic ? "文档片段可能会再次发送至火山方舟。" : "") :
+          (localOnly() ? "" : "文档片段会发送至已配置的火山方舟生成向量。") :
         "切换后，检索和对话将使用 " + filename + " 的 v" + v.version + "，其他版本仍保留。";
       confirmOperation(title,detail,remove,async () => {
         const result = remove ? await request(root() + "/documents/" + enc(doc.id),{method:"DELETE"}) :
@@ -1211,7 +2568,7 @@
         if (remove) { $("#drawer").close(); cache.clear(); }
         resetResults();
         const ok = await readDocs(true);
-        if (ok && !remove) {
+        if (ok && !remove && $("#drawer").open && selectedDoc?.id === doc.id && selectedVersion?.id === v.id) {
           const current = docs.find(d => d.id === doc.id);
           if (current) openSource(current, rebuild ? result.id || current.versions[0].id : v.id);
         }

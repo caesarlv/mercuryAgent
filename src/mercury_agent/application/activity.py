@@ -6,6 +6,8 @@ from time import monotonic
 from typing import Any
 from uuid import uuid4
 
+from langgraph.errors import GraphInterrupt
+
 _SECRET = re.compile(
     r"(?i)(?:sk-[\w-]{8,}|bearer\s+\S+|(?:api[_-]?key|password|secret|authorization|"
     r"cookie|token|密钥|密码)[\"']?\s*[:=]\s*[\"']?[^\s,;\"]+)"
@@ -45,7 +47,10 @@ class Activity:
             common["sources"] = data["sources"]
         if event["event"] == "on_tool_start":
             self.started[key] = monotonic()
-            args = display_input(data.get("input"))
+            # 飞书链接和查询词可能指向私有数据，不复制到工具活动记录。
+            args = (
+                {} if name.startswith(("feishu_", "memory_")) else display_input(data.get("input"))
+            )
             if "filesystem" in name or name in {"read_file", "write_file", "edit_file"}:
                 args = (
                     {
@@ -61,18 +66,20 @@ class Activity:
         if start is not None:
             common["duration_ms"] = round((monotonic() - start) * 1000)
         output = data.get("output")
+        if name.startswith("memory_") and isinstance(data.get("error"), GraphInterrupt):
+            return "tool_finished", {**common, "status": "waiting_approval", "output": "等待确认"}
         if event["event"] == "on_tool_error" or getattr(output, "status", "") == "error":
-            error = (
-                data.get("error")
-                if name in {"search_frontier", "save_insight", "read_source"}
-                else None
-            )
+            error = data.get("error") if name in {"search_web", "read_source"} else None
             return "tool_finished", {
                 **common,
                 "status": "failed",
                 "error": clean(error or "工具未返回有效结果，请检查参数、访问权限或服务连接。"),
             }
         result = getattr(output, "content", output)
+        if name.startswith("memory_"):
+            result = "记忆操作完成，内容不写入工具活动记录。"
+        if name.startswith("feishu_"):
+            result = "飞书查询完成，内容不写入执行记录。"
         if "filesystem" in name or name in {"read_file", "write_file", "edit_file"}:
             result = "文件操作已完成，文件内容不写入执行记录。"
         return "tool_finished", {**common, "status": "completed", "output": clean(result, 1400)}

@@ -5,7 +5,7 @@ import sqlite3
 import unicodedata
 from pathlib import PurePath
 
-from . import fulltext
+from . import fulltext, metadata
 from .config import Identity, Problem
 from .database import Database, audit, missing, now, uid
 from .parsing import SUPPORTED_EXTENSIONS
@@ -40,7 +40,9 @@ def enqueue(
     if not 160 <= size <= 2000 or not 0 <= overlap < size / 2:
         raise Problem(422, "chunk_size", "片段长度需在 160 到 2000 之间，重叠需小于片段的一半。")
     sha = hashlib.sha256(payload).hexdigest()
-    semantic = conn.execute("SELECT semantic FROM bases WHERE id=?", (kb,)).fetchone()[0]
+    semantic = conn.execute("SELECT index_policy!='local' FROM bases WHERE id=?", (kb,)).fetchone()[
+        0
+    ]
     model = model if semantic else "fts5-v1"
     stamp = now()
     conn.execute(
@@ -107,13 +109,19 @@ def version(conn: sqlite3.Connection, kb: str, job: str, *, original: bool = Fal
     return row
 
 
-def list_documents(db: Database, actor: Identity, kb: str) -> list[dict]:
+def list_documents(
+    db: Database, actor: Identity, kb: str, *, fingerprint: str | None = None
+) -> list[dict]:
     with db.scope(actor, kb) as conn:
         docs = {}
+        rules = metadata.catalog(conn, kb)
         for row in conn.execute(
             """SELECT d.id doc_id,d.filename,d.active_version,v.job_id id,
-          v.version,v.status,v.vector_state,v.chunk_count,v.error,v.created_at,v.sha256,
-          v.chunk_size,v.overlap,v.reused_count,length(v.payload) size_bytes FROM documents d
+          v.version,v.status,v.vector_state,v.native_ready,v.embedding_model,v.chunk_count,
+          v.error,v.created_at,v.sha256,
+          v.chunk_size,v.overlap,v.reused_count,length(v.payload) size_bytes,
+          (SELECT count(*) FROM section_scopes s WHERE s.job_id=v.job_id) scoped_sections
+          FROM documents d
           JOIN versions v ON v.document_id=d.id WHERE d.kb_id=?
           ORDER BY d.updated_at DESC,d.id,v.version DESC""",
             (kb,),
@@ -121,12 +129,29 @@ def list_documents(db: Database, actor: Identity, kb: str) -> list[dict]:
             item = dict(row)
             key, filename = item.pop("doc_id"), item.pop("filename")
             doc = docs.setdefault(
-                key, dict(id=key, filename=filename, active_version_id=None, versions=[])
+                key,
+                dict(
+                    id=key,
+                    filename=filename,
+                    active_version_id=None,
+                    versions=[],
+                    metadata=rules.get(key),
+                ),
             )
             if item.pop("active_version") == item["version"]:
                 doc["active_version_id"] = item["id"]
             state = item.pop("status")
+            model = item.pop("embedding_model")
+            item["native_ready"] = bool(item["native_ready"])
             item["state"] = {"pending": "queued", "processing": "indexing"}.get(state, state)
+            item["index_status"] = item["state"]
+            if state == "ready":
+                hybrid = (
+                    item["native_ready"]
+                    and item["vector_state"] == "ready"
+                    and (fingerprint is None or model == fingerprint)
+                )
+                item["index_status"] = "hybrid_ready" if hybrid else "keyword_only"
             doc["versions"].append(item)
         return list(docs.values())
 

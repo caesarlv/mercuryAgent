@@ -1,0 +1,12 @@
+{"query":"项目今天的调用额度用光了，几点重新开始算？","gold":["rate"],"avoid":["429"]}
+{"query":"收到 HTTP 4290 是发得太快，还是调用方权限不够？","gold":["4290"],"avoid":["429"]}
+{"query":"哪个握手错误必须重新签发证书，不能直接再试？","gold":["err420"],"avoid":["err42"]}
+{"query":"快照过了保存期会被直接删除，还是会转去存档？","gold":["backup"],"avoid":["recycle"]}
+{"query":"Cache keys 有单独的 invalidation queue 吗？","gold":["scatter"],"avoid":["english"]}
+{"query":"缓存失效事件会通知所有副本吗？","gold":["english"],"avoid":["scatter"]}
+{"query":"换个说法也想搜到意思相同的内容，该用哪种检索？","gold":["query"],"avoid":["fts"]}
+{"query":"建立全文索引时，英文字母的大小写怎么处理？","gold":["fts"],"avoid":["query"]}
+{"query":"一次性密码恢复链接发出后多少分钟过期？","gold":[]}
+{"query":"HTTP 429 响应里没带 Retry-After 时，默认等几秒？","gold":[]}
+{"query":"v2.6.27 的增量导出包默认用什么压缩格式？","gold":[]}
+{"query":"纯 C 语言编译器的符号表默认放在哪个目录？","gold":[]}

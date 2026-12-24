@@ -23,7 +23,7 @@ class FakeAgentService:
         self,
         message: str,
         thread_id: str | None = None,
-        agent_name: str = "learning-agent",
+        agent_name: str = "python-coach",
     ) -> AgentTurn:
         self.calls.append((message, thread_id))
         return AgentTurn(thread_id=thread_id or "generated-thread", answer="Agent reply")
@@ -77,11 +77,13 @@ def test_invalid_request_id_is_replaced() -> None:
 def test_agent_generates_and_reuses_thread_id() -> None:
     client, _, agent = make_client()
     with client:
-        first = client.post("/api/v1/agent/chat", json={"message": "First turn"})
+        first = client.post(
+            "/api/v1/agent/chat", json={"message": "First turn", "agent_name": "python-coach"}
+        )
         thread_id = first.json()["thread_id"]
         second = client.post(
             "/api/v1/agent/chat",
-            json={"message": "Second turn", "thread_id": thread_id},
+            json={"agent_name": "python-coach", "message": "Second turn", "thread_id": thread_id},
         )
 
     assert first.status_code == second.status_code == 200

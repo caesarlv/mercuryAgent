@@ -2,9 +2,10 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Query, Request, Response, status
 
 from mercury_agent.api.dependencies import ApplicationServicesDep
+from mercury_agent.api.identity import require_actor
 from mercury_agent.api.v1.schemas import (
     ConversationCreateRequest,
     ConversationListResponse,
@@ -48,23 +49,6 @@ async def get_user(user_id: str, services: ApplicationServicesDep) -> UserRecord
     return UserRecord(**await _records(services).get_user(user_id))
 
 
-@users_router.get("/{user_id}/frontier")
-async def list_frontier_editions(
-    user_id: str,
-    services: ApplicationServicesDep,
-    before: Annotated[int | None, Query(ge=1)] = None,
-    limit: Annotated[int, Query(ge=1, le=100)] = 25,
-) -> dict:
-    """读取当前本地用户历次查新，不返回其他用户的内容。"""
-    items = await _records(services).list_editions(user_id, before, limit + 1)
-    return {"items": items[:limit], "next": items[limit - 1]["seq"] if len(items) > limit else None}
-
-
-@users_router.get("/{user_id}/frontier/{run_id}/activity")
-async def get_activity(user_id: str, run_id: str, services: ApplicationServicesDep) -> dict:
-    return {"activity": await _records(services).read_activity(user_id, run_id)}
-
-
 @users_router.patch("/{user_id}", response_model=UserRecord)
 async def update_user(
     user_id: str, body: UserUpdateRequest, services: ApplicationServicesDep
@@ -75,8 +59,10 @@ async def update_user(
 
 
 @users_router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(user_id: str, services: ApplicationServicesDep) -> Response:
+async def delete_user(user_id: str, services: ApplicationServicesDep, request: Request) -> Response:
     await _records(services).delete_user(user_id)
+    if connectors := getattr(request.app.state, "connectors", None):
+        await connectors.remove_user(user_id)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -90,6 +76,8 @@ messages_router = APIRouter(prefix="/messages")
 async def create_conversation(
     body: ConversationCreateRequest, services: ApplicationServicesDep
 ) -> ConversationRecord:
+    require_actor(body.user_id)
+    services.agent.require_agent(body.agent_name, user_id=body.user_id)
     conversation = await _records(services).create_conversation(**body.model_dump())
     return ConversationRecord(**conversation)
 
@@ -125,6 +113,7 @@ async def rename_conversation(
     body: ConversationUpdateRequest,
     services: ApplicationServicesDep,
 ) -> ConversationRecord:
+    require_actor(body.user_id)
     conversation = await _records(services).rename_conversation(
         conversation_id, user_id=body.user_id, title=body.title
     )

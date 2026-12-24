@@ -1,8 +1,6 @@
 """知识库 API。检索、评测和工作台问答都使用同一组当前版本。"""
 
-import asyncio
 import json
-from time import perf_counter
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -10,13 +8,14 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Res
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from mercury_agent.api.dependencies import ApplicationServicesDep
+from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
+from mercury_agent.api.dependencies import ApplicationServicesDep, while_connected
 
-from . import documents
-from .answer import grounded_answer
+from . import discovery, documents, extraction, field_schema, metadata, sections
+from .agent import KnowledgeAgent
 from .config import Identity, Problem
 from .database import audit
-from .search import elapsed
+from .scope import QueryScope, plan
 from .service import KnowledgeService
 
 router = APIRouter(prefix="/knowledge", tags=["知识库"])
@@ -61,7 +60,7 @@ class Strict(BaseModel):
 
 class NewBase(Strict):
     name: Name
-    semantic: bool = False
+    semantic: bool = True
 
 
 class DeleteBase(Strict):
@@ -74,6 +73,7 @@ class Options(Strict):
 
 
 class Search(Options):
+    scope: QueryScope | None = None
     query: Question
 
 
@@ -87,7 +87,9 @@ class Evaluation(Options):
 
 
 class Ask(Strict):
+    scope: QueryScope | None = None
     query: Question
+    strategy: Literal["direct", "agentic"] = "direct"
     thread_id: str | None = Field(default=None, min_length=1, max_length=128)
 
 
@@ -98,8 +100,6 @@ def catalog(service: Service, actor: Actor):
 
 @router.post("/bases", status_code=201)
 def create(body: NewBase, service: Service, actor: Actor):
-    if body.semantic and not service.vectors.configured:
-        raise HTTPException(409, "请先配置本机 Milvus 地址和方舟向量模型。")
     return service.db.create_base(actor, body.name, semantic=body.semantic)
 
 
@@ -122,7 +122,11 @@ def enable_semantic(kb: str, service: Service, actor: Actor):
 
 @router.get("/bases/{kb}/documents")
 def documents_in_base(kb: str, service: Service, actor: Actor):
-    return {"documents": documents.list_documents(service.db, actor, kb)}
+    return {
+        "documents": documents.list_documents(
+            service.db, actor, kb, fingerprint=service.vectors.fingerprint
+        )
+    }
 
 
 @router.post("/bases/{kb}/documents", status_code=202)
@@ -196,7 +200,23 @@ def download(kb: str, job: str, service: Service, actor: Actor):
 
 @router.post("/bases/{kb}/search")
 def search(kb: str, body: Search, service: Service, actor: Actor):
-    return service.search(actor, kb, **body.model_dump())
+    if body.scope is None:
+        return service.search(actor, kb, **body.model_dump(exclude={"scope"}))
+    selected = plan(service.db, actor, kb, body.query, body.scope, agent=False)
+    if selected.ambiguous:
+        raise Problem(422, "ambiguous_scope", selected.ambiguous)
+    result = service.search(
+        actor,
+        kb,
+        selected.retrieval_text(body.query),
+        allowed_docs=selected.allowed,
+        excluded_chunks=selected.excluded_chunks,
+        **body.model_dump(exclude={"scope", "query"}),
+    )
+    if result["generation"] != selected.generation:
+        raise Problem(409, "index_changed", "资料已经变更，请重新检索。")
+    selected.annotate(result["hits"])
+    return {**result, "scope": selected.scope.model_dump(), **selected.details()}
 
 
 @router.post("/bases/{kb}/evaluate")
@@ -234,39 +254,113 @@ def audit_history(
 
 
 @router.post("/bases/{kb}/ask")
-async def ask(kb: str, body: Ask, service: Service, actor: Actor, services: ApplicationServicesDep):
-    start = perf_counter()
-    records = services.records
-    history = []
-    if body.thread_id:
-        messages = await records.list_messages(body.thread_id, user_id=actor.user_id)
-        replies = [m for m in messages if m["role"] == "assistant"]
-        if not replies or any(m["metadata"].get("kb_id") != kb for m in replies):
-            raise HTTPException(409, "请为当前知识库开启新会话。")
-        history = [m["content"] for m in messages if m["role"] == "user"][-2:]
-    query = body.query
-    if (
-        history
-        and len(query) <= 24
-        and query.startswith(("那", "它", "这", "还", "他们", "具体呢"))
-    ):
-        query = history[-1][:120] + " " + query
-    result = await asyncio.to_thread(service.search, actor, kb, query)
-    response = await grounded_answer(service.model, body.query, result, history)
-    response["timings_ms"]["total"] = elapsed(start)
-    await asyncio.to_thread(
-        service.verify_and_record, actor, kb, body.query, result["generation"], response
+async def ask(
+    kb: str,
+    body: Ask,
+    service: Service,
+    actor: Actor,
+    services: ApplicationServicesDep,
+    request: Request,
+    response: Response,
+):
+    response.headers["Cache-Control"] = "no-store"
+    runtime = KnowledgeAgent(service, services.records)
+    return await while_connected(
+        request,
+        runtime.ask(
+            kb=kb,
+            user_id=actor.user_id,
+            message=body.query,
+            thread_id=body.thread_id,
+            strategy=body.strategy,
+            scope=body.scope,
+        ),
     )
-    thread = await records.save_knowledge_turn(
-        user_id=actor.user_id,
-        thread_id=body.thread_id,
-        query=body.query,
-        answer=response["answer"],
-        metadata={
-            "kb_id": kb,
-            "sources": response["sources"],
-            "grounded": response["grounded"],
-            "warning": response["warning"],
-        },
+
+
+class AgentAccess(Strict):
+    enabled: bool = Field(strict=True)
+
+
+@router.put("/bases/{kb}/agent-access")
+def agent_access(kb: str, body: AgentAccess, service: Service, actor: Actor):
+    return service.db.set_agent_access(actor, kb, KNOWLEDGE_AGENT, body.enabled)
+
+
+@router.get("/bases/{kb}/documents/{doc_id}/metadata")
+def get_metadata(kb: str, doc_id: str, service: Service, actor: Actor):
+    return metadata.read(service.db, actor, kb, doc_id)
+
+
+class MetadataEdit(metadata.Metadata):
+    schema_revision: int | None = Field(default=None, ge=0, le=2**53 - 1)
+    version_id: str | None = Field(default=None, min_length=1, max_length=128)
+
+
+@router.put("/bases/{kb}/documents/{doc_id}/metadata")
+def set_metadata(kb: str, doc_id: str, body: MetadataEdit, service: Service, actor: Actor):
+    item = metadata.Metadata.model_validate(
+        body.model_dump(exclude={"schema_revision", "version_id"})
     )
-    return {**response, "thread_id": thread, "kb_id": kb}
+    return metadata.update(
+        service.db,
+        actor,
+        kb,
+        doc_id,
+        item,
+        schema_revision=body.schema_revision,
+        version_id=body.version_id,
+    )
+
+
+@router.get("/bases/{kb}/metadata-schema")
+def get_schema(kb: str, service: Service, actor: Actor):
+    return field_schema.read(service.db, actor, kb)
+
+
+class SchemaEdit(field_schema.FieldSchema):
+    expected_generation: int | None = Field(default=None, ge=0, le=2**53 - 1)
+
+
+@router.put("/bases/{kb}/metadata-schema")
+def set_schema(kb: str, body: SchemaEdit, service: Service, actor: Actor):
+    schema = field_schema.FieldSchema(revision=body.revision, fields=body.fields)
+    return field_schema.update(
+        service.db, actor, kb, schema, expected_generation=body.expected_generation
+    )
+
+
+@router.post("/bases/{kb}/metadata-schema/discover")
+async def discover_schema(
+    kb: str, service: Service, actor: Actor, request: Request, response: Response
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await while_connected(request, discovery.discover(service, actor, kb))
+
+
+@router.post("/bases/{kb}/documents/{doc_id}/metadata/suggest")
+async def suggest_metadata(
+    kb: str, doc_id: str, service: Service, actor: Actor, request: Request, response: Response
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await while_connected(request, extraction.suggest(service, actor, kb, doc_id))
+
+
+@router.get("/bases/{kb}/versions/{job}/section-scopes")
+def get_section_scopes(kb: str, job: str, service: Service, actor: Actor):
+    return sections.read(service.db, actor, kb, job)
+
+
+@router.put("/bases/{kb}/versions/{job}/section-scopes")
+def set_section_scopes(
+    kb: str, job: str, body: sections.SectionEdit, service: Service, actor: Actor
+):
+    return sections.update(service.db, actor, kb, job, body)
+
+
+@router.post("/bases/{kb}/versions/{job}/section-scopes/suggest")
+async def suggest_section_scopes(
+    kb: str, job: str, service: Service, actor: Actor, request: Request, response: Response
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await while_connected(request, extraction.suggest_sections(service, actor, kb, job))
