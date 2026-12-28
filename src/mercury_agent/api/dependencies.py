@@ -6,7 +6,6 @@ from typing import Annotated
 from fastapi import Depends, HTTPException, Request
 
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
-from mercury_agent.application.research import AGENT_NAME as SEARCH_AGENT
 from mercury_agent.application.services import ApplicationServices
 from mercury_agent.core.errors import ServiceUnavailableError
 
@@ -23,8 +22,7 @@ ApplicationServicesDep = Annotated[ApplicationServices, Depends(get_application_
 
 
 def default_agent_name(request: Request) -> str:
-    settings = getattr(request.app.state, "connector_settings", None)
-    return SEARCH_AGENT if getattr(settings, "workspace_id", "") else DEFAULT_AGENT_NAME
+    return DEFAULT_AGENT_NAME
 
 
 async def while_connected(request: Request, coroutine):

@@ -8,7 +8,6 @@ from langchain.agents.middleware import AgentMiddleware
 from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
-from mercury_agent.application.research import AGENT_NAME
 from mercury_agent.application.run_policy import PageBudget
 
 from .context import current_user
@@ -18,10 +17,8 @@ from .selection import DISCOVER
 READ = "read_result"
 
 
-def _references(messages, *, current_only=False):
+def _references(messages):
     for message in reversed(messages):
-        if current_only and isinstance(message, HumanMessage):
-            break
         if isinstance(message, ToolMessage) and isinstance(message.artifact, dict):
             result_id = message.artifact.get(RESULT_KEY)
             if isinstance(result_id, str):
@@ -97,7 +94,7 @@ class ToolResultBudget(AgentMiddleware):
         self.tools = [self._reader()]
 
     def _refs(self, messages):
-        return _references(messages, current_only=self.agent == AGENT_NAME)
+        return _references(messages)
 
     def _reader(self):
         @tool

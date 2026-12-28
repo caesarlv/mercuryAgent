@@ -28,14 +28,13 @@ const services=[{name:"volcengine_search",authorized:true},{name:"weather",autho
 const view={items:services, library_available:true, user_id:"owner"};
 const endpoint="/api/v1/connectors";
 let requests=[], saved;
-const agents={agents:["web-search-agent","knowledge-agent"],definitions:[]};
+const agents={agents:["knowledge-agent"],definitions:[]};
 const api=async (path,method,body)=>{
   if(method==="PUT"){saved=body;return body.original}
   if(path.startsWith("/api/v1/agents"))return agents;
   if(path.startsWith("/api/v1/tools"))return [
     {name:web,source_name:"volcengine_search"},
-    {name:"weather_get_forecast",source_name:"weather"},
-    {name:"search_web"}, {name:"read_source"}
+    {name:"weather_get_forecast",source_name:"weather"}
   ];
   requests.push(body);
 };

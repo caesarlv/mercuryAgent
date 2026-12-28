@@ -157,7 +157,7 @@ def test_workspace_conversation_defaults_to_the_only_shared_agent(tmp_path):
             "/api/v1/conversations", headers=page, json={"user_id": info["actor"]}
         )
         assert result.status_code == 201, result.text
-        assert result.json()["agent_name"] == "web-search-agent"
+        assert result.json()["agent_name"] == "knowledge-agent"
 
 
 def test_legacy_accounts_and_case_insensitive_duplicates_cannot_be_claimed(browser):

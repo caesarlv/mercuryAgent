@@ -11,7 +11,6 @@ from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.api.dependencies import ApplicationServicesDep
 from mercury_agent.api.identity import selected_actor
 from mercury_agent.api.v1.routes.connector_auth import router as auth_router
-from mercury_agent.application.research import AGENT_NAME, RESEARCH_TOOLS
 from mercury_agent.connectors.config import WorkspaceEndpoint
 from mercury_agent.connectors.context import authentication_enabled, current_user, is_admin
 from mercury_agent.connectors.credentials import CredentialError
@@ -222,13 +221,6 @@ async def preview(body: Preview, service: Connectors, services: ApplicationServi
     if body.agent_name:
         definition = services.agent.definition(body.agent_name, user_id=user)
         runtime = services.agent.require_agent(body.agent_name, user_id=user)
-        if body.agent_name == AGENT_NAME:
-            return {
-                **result,
-                "mode": "research",
-                "initial": ["search_web"],
-                "later": ["read_source"],
-            }
         if body.agent_name == KNOWLEDGE_AGENT:
             return {**result, "mode": "knowledge", "initial": []}
         selector = getattr(runtime, "tool_selector", None)
@@ -236,9 +228,7 @@ async def preview(body: Preview, service: Connectors, services: ApplicationServi
     registry = services.tool_registry
     if not registry:
         raise ServiceUnavailableError
-    registered = {
-        item.name: item for item in registry.describe() if item.name not in RESEARCH_TOOLS
-    }
+    registered = {item.name: item for item in registry.describe()}
     bound = definition.tool_names if definition else []
     requested = body.tool_names if body.tool_names is not None else bound
     names = list(dict.fromkeys(requested))

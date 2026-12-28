@@ -160,8 +160,8 @@ def test_tenant_lifecycle_and_internal_knowledge(tmp_path):
         trial_cookies = dict(c.cookies)
         assert c.get(ROOT, headers=trial_page).status_code == 403
         catalog = c.get("/api/v1/agents", headers=trial_page).json()
-        assert [a["name"] for a in catalog["definitions"]] == ["web-search-agent"]
-        assert catalog["default_agent"] == "web-search-agent"
+        assert [a["name"] for a in catalog["definitions"]] == ["knowledge-agent"]
+        assert catalog["default_agent"] == "knowledge-agent"
         assert c.get(ACCOUNT, headers=trial_page).json()["actor"] == trial["actor"]
         c.cookies.clear()
         c.cookies.update(super_cookies)

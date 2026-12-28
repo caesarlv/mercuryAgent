@@ -27,7 +27,7 @@ document.getElementById = id => fields[id];
 let poll, url, delayed, actor="alice", status="failed", empty=false, forbidden=false;
 const tick = () => new Promise(resolve=>setImmediate(resolve));
 const definitions = [
-  ["knowledge-agent","read_write"],["web-search-agent","read_write"],
+  ["knowledge-agent","read_write"],
   ["denied","off"],["only-write","write"],["reader","read"],
   ["agent-common","read_write"],["unpublished","read_write"],
 ].map(([name,memory_mode])=>({name,memory_mode}));

@@ -52,13 +52,9 @@ function createActivity(parent) {
     section{margin-top:10px}
     @media(max-width:580px){.list{padding:0 9px}.list summary{gap:6px}.title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}article{padding-left:0}summary{gap:7px}.headline{font-size:13px}}
   `), panel);
-  const names = {memory_search:"检索个人记忆", memory_add:"新增记忆", memory_update:"更新记忆", memory_delete:"删除记忆",search_web:"检索", read_source:"阅读", search_tools:"查找工具", read_result:"读取详情",
+  const names = {memory_search:"检索个人记忆", memory_add:"新增记忆", memory_update:"更新记忆", memory_delete:"删除记忆", search_tools:"查找工具", read_result:"读取详情",
     query_agent_library:"查专属资料", ask_knowledge_agent:"查共享资料"};
   const rows = new Map();
-  const sourcesByUrl = new Map();
-  const hostName = source => {
-    try { return new URL(source.url).hostname.replace(/^www[.]/,"") } catch { return "" }
-  };
   let done = false;
   let failedAction;
   function refresh() {
@@ -66,14 +62,7 @@ function createActivity(parent) {
     const running = all.filter(r => r.pending);
     const tools = all.filter(r => !r.memory);
     const totals = [];
-    const searches = tools.filter(r=>r.name==="search_web").length;
-    const count = accepts => [...sourcesByUrl.values()].filter(accepts).length;
-    const read = count(s=>s.state==="已读");
-    if (searches) totals.push("检索 "+searches+" 次");
-    if (read) totals.push("已读 "+read+" 篇");
-    const summaries = count(s=>s.state==="摘要");
-    if (summaries) totals.push("摘要 "+summaries+" 条");
-    if (!totals.length && tools.length) totals.push(tools.length+" 次工具调用");
+    if (tools.length) totals.push(tools.length+" 次工具调用");
     const recalled=all.find(r=>r.name==="memory_retrieved" && r.origin);
     if(recalled)totals.push("已参考"+recalled.origin);
     // 连续审批时优先显示最近一次决定，之前的回执仍可展开查看。
@@ -81,24 +70,13 @@ function createActivity(parent) {
     if(receipt)totals.unshift(receipt.receipt);
     if(!totals.length)totals.push("记忆记录");
     const failures = all.filter(r => r.failed && r!==receipt);
-    if (failures.length) {
-      const onlyPages=failures.every(r=>r.name==="read_source");
-      totals.push(failures.length+(onlyPages?" 次未读到正文":" 次未完成"));
-    }
+    if (failures.length) totals.push(failures.length+" 次未完成");
     const current = running.at(-1);
     panel.classList.toggle("live", !done);
     headline.textContent = done ? totals.join(" · ") : current ?
       (running.length > 1 ? running.length+" 项并行 · " : "")+"正在"+(names[current.name] || "调用")+" · "+current.title.textContent :
       (tools.length ? totals.join(" · ")+" · 正在整理" : "正在准备回答");
     headline.title = headline.textContent;
-  }
-  // 历史流可能保存的是工具给模型的指令，回放时仅展示可判断的事实。
-  function failureText(name,text) {
-    if (name==="read_source" && /原文不可读|未能完成正文读取|工具执行失败或超时|无效的当轮来源/.test(text))
-      return "未能读取正文";
-    if (name==="search_web" && /请|不得|已查过/.test(text))
-      return text.includes("已查过")?"已检索相同条件":"本次检索未返回可用资料";
-    return text;
   }
   function push(type, data = {}) {
     const memory = {memory_retrieved:"自动参考",memory_queued:"整理记忆",memory_unchanged:"保存记忆",memory_saved:"保存记忆",memory_save_failed:"保存记忆"}[type];
@@ -140,11 +118,10 @@ function createActivity(parent) {
     row.input=data.input ?? row.input;
     const input=row.input;
     const args=typeof input==="string" ? input : Object.entries(input||{}).filter(([,v])=>v!=null && v!=="").map(([k,v])=>k+"　"+v).join("\n");
-    const sources=data.sources || [];
-    row.title.textContent=memory || (name==="search_tools" && input?.query) || input?.关键词 || input?.文章 || sources[0]?.title || names[name] || name;
+    row.title.textContent=memory || (name==="search_tools" && input?.query) || names[name] || name;
     row.title.title=row.title.textContent;
     row.time.textContent=Number.isFinite(data.duration_ms) ? (data.duration_ms<1000 ? data.duration_ms+" ms" : (data.duration_ms/1000).toFixed(1)+" 秒") : "";
-    const result=failureText(name,data.error || "") || data.output || (memory && !row.failed ? count+" 条" : "");
+    const result=data.error || data.output || (memory && !row.failed ? count+" 条" : "");
     row.status.textContent=pending?"进行中":row.failed?(result||"未完成"):names[name]||memory?result||"已完成":"已完成";
     row.body.replaceChildren();
     if(memory){
@@ -170,49 +147,8 @@ function createActivity(parent) {
       const link=el("a","管理我的记忆 ↗");link.href="/memories";link.target="_blank";link.rel="noopener";
       row.body.append(link);
     }
-    if (name==="read_source" && sources.length) {
-      const source=sources[0];
-      const page=hostName(source);
-      const info=row.failed?result:source.date||"日期待核";
-      row.status.textContent=[page,info].filter(Boolean).join(" · ");
-    }
-    if (name==="search_web" && sources.length) {
-      const sites = [...new Set(sources.map(hostName).filter(Boolean))];
-      if (sites.length) row.status.textContent += " · " + sites.slice(0,3).join("、") + (sites.length>3?" 等":"");
-    }
-    if (args && !(sources.length && input?.文章 && Object.keys(input).length===1))
-      row.body.append(el("p",args));
-    if ((!names[name] && !memory || name==="read_source" && !row.failed && !pending) && result)
-      row.body.append(el("p",result));
-    for (const source of sources) {
-      let url;
-      try {url=new URL(source.url)} catch {continue}
-      const publicGov = !!names[name] && url.protocol==="http:" && /(^|[.])gov[.]cn$/.test(url.hostname) && !url.port;
-      if ((url.protocol!=="https:" && !publicGov) || url.username || url.password) continue;
-      const block=el("section"), link=el("a",(source.title || url.hostname)+" ↗");
-      link.href=url.href;
-      link.target="_blank";
-      link.rel="noopener noreferrer";
-      const info=el("small");
-      let record=sourcesByUrl.get(url.href);
-      if (!record) {
-        record={labels:[],state:""};
-        sourcesByUrl.set(url.href,record);
-      }
-      record.labels.push(info);
-      if (!record.state || record.state==="候选" ||
-          (["摘要","待阅读"].includes(record.state) && source.state==="已读")) record.state=source.state;
-      if (source.date) record.date=source.date;
-      if (name==="read_source" && row.failed) record.state="读取失败";
-      if (name==="read_source" && !row.failed && source.state!=="摘要") record.state="已读";
-      for (const label of record.labels)
-        label.textContent=[url.hostname,record.date,record.state].filter(Boolean).join(" · ");
-      block.append(link,info);
-      if (source.quote && !/skip to (?:main )?content|press enter to search|opens in a new window/i.test(source.quote)) {
-        block.append(el("p",source.quote));
-      }
-      row.body.append(block);
-    }
+    if (args) row.body.append(el("p",args));
+    if (!names[name] && !memory && result) row.body.append(el("p",result));
     if (!row.body.childElementCount) row.body.append(el("p",pending?"等待返回结果…":memory?"仅记录条数，不展示记忆正文。":"没有返回更多信息。"));
     refresh();
     return true;
@@ -228,14 +164,6 @@ function createActivity(parent) {
       r.status.textContent="未收到结果";
       if (r.body.textContent==="等待返回结果…") r.body.replaceChildren();
       r.body.append(el("p","本次调用未返回结果。"));
-    }
-    // 给已经展开的行保留阅读位置。其余无法读取的页面归到一处，链接仍能打开。
-    const missed=[...rows.values()].filter(r=>r.name==="read_source" && r.failed && !r.item.open);
-    if (missed.length>1) {
-      const group=el("details",null,"skipped");
-      group.append(el("summary","未读到正文的尝试 · "+missed.length+" 次"));
-      for (const r of missed) group.append(r.item);
-      list.append(group);
     }
     refresh();
   }

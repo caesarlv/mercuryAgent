@@ -195,7 +195,6 @@ def rank_tools(
 DIRECT_TOOLS = frozenset(
     {
         WEB_SEARCH_TOOL,
-        "search_web",
         "knowledge_search",
         "query_agent_library",
         "ask_knowledge_agent",

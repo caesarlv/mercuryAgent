@@ -59,7 +59,7 @@ async def upload_skill(
     ) == "cross-site" or not services.agent.can_manage_shared(user):
         raise HTTPException(403, "仅工作区管理员可上传技能。")
     agent = services.agent.editable_definition(agent_name, user_id=user)
-    if agent.runtime_type != "deepagents" or agent.name == "web-search-agent":
+    if agent.runtime_type != "deepagents":
         raise HTTPException(422, "该 Agent 不支持挂载技能。")
     require_binding_manager(agent, services, user)
     if file.filename and file.filename.rsplit("/", 1)[-1] != "SKILL.md":

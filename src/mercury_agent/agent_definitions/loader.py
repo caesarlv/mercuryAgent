@@ -17,7 +17,7 @@ class AgentDefinitionLoadError(RuntimeError):
 
 def _read_definition(path: Path) -> AgentDefinition:
     definition = AgentDefinition.model_validate(tomllib.loads(path.read_text("utf-8")))
-    if definition.name in {"knowledge-agent", "web-search-agent"}:
+    if definition.name == "knowledge-agent":
         definition = definition.model_copy(update={"memory_mode": "off"})
     # 旧 TOML 没有子级审批字段。读取时按原规则生成快照，保存后不再跟随父级。
     # 显式的空列表表示子级无需审批，不能被旧规则覆盖。
@@ -74,9 +74,9 @@ def load_agent_definitions(directory: Path) -> dict[str, AgentDefinition]:
         definitions[definition.name] = definition
         files_by_name[definition.name] = definition_file
 
-    if DEFAULT_AGENT_NAME not in definitions and "web-search-agent" not in definitions:
+    if DEFAULT_AGENT_NAME not in definitions:
         raise AgentDefinitionLoadError(
-            f"Agent 定义中必须包含 web-search-agent 或 {DEFAULT_AGENT_NAME!r}: {directory}"
+            f"Agent 定义中必须包含 {DEFAULT_AGENT_NAME!r}: {directory}"
         )
 
     return definitions

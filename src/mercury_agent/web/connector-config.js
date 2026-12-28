@@ -3,8 +3,8 @@ const agentSelect = el("agent");
 let catalog, original, draft, lastPlan, pickerDraft, readOnlyPicker;
 let metadata = new Map();
 // 专用运行时有固定工具流程。平台内置搜索仍可在 Agent 编辑页管理。
-const specialNames = new Set(["web-search-agent","knowledge-agent"]);
-const builtins = new Set(["search_web","read_source","volcengine_search_web_search"]);
+const specialNames = new Set(["knowledge-agent"]);
+const builtins = new Set(["volcengine_search_web_search"]);
 const configurableServices = items => items.filter(item=>item.name!=="volcengine_search");
 const configurableNames = names => [...names].filter(name=>!builtins.has(name));
 let baseline, libraryDefault;
@@ -28,7 +28,7 @@ function icon(name) {
   const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
   svg.setAttribute("viewBox","0 0 24 24"); svg.setAttribute("aria-hidden","true");
   const path=document.createElementNS(svg.namespaceURI,"path");
-  path.setAttribute("d",paths[name] || (["volcengine_search","search_web","volcengine_search_web_search"].includes(name)?paths.globe:paths.file));
+  path.setAttribute("d",paths[name] || (["volcengine_search","volcengine_search_web_search"].includes(name)?paths.globe:paths.file));
   svg.append(path);tile.append(svg);return tile;
 }
 function renderBudget(limits) {

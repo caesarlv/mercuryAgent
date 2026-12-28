@@ -13,8 +13,8 @@ from langchain_openai import ChatOpenAI
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 from pydantic import ValidationError
-from test_web_search import ScriptModel
-from test_web_search import call as tool_call
+from script_model import ScriptModel
+from script_model import call as tool_call
 
 from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT

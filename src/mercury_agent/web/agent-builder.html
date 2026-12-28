@@ -305,7 +305,6 @@ const node=(tag,text,cls)=>{const el=document.createElement(tag);if(text!==undef
 function catalogTools(tools){
  graphReady=tools.some(tool=>tool.name==="graph_search");
  for(const tool of tools){
-  if(["search_web","read_source"].includes(tool.name))continue;
   const operation=tool.upstream_name||tool.name;
   const preset=presets.find(([source,,,ops])=>source===tool.source_name&&Object.hasOwn(ops,operation));
   const label=preset?.[1]||"其他操作",source=tool.source_name,key=JSON.stringify([source,label]);
@@ -337,7 +336,7 @@ function toolSummary(){
   summary.append(row);
  }
  for(const name of enabled.keys()){
-  if(!displayed.has(name))summary.append(show({name,title:original?.name==="web-search-agent"?name:name+(toolsLoaded?"（未绑定凭据或未登记）":"（目录未载入）")}));
+  if(!displayed.has(name))summary.append(show({name,title:name+(toolsLoaded?"（未绑定凭据或未登记）":"（目录未载入）")}));
  }
  if(!enabled.size){
   summary.append(node("span","尚未添加工具","hint"));preview.textContent="未绑定";
@@ -649,13 +648,13 @@ function populateEdit(agent){
  setAssignedSkills(agent.skill_names);
  enabled=new Map(agent.tool_names.map(name=>[name,agent.approval_required_tools.includes(name)]));
  renderPrivate();
- const knowledge=agent.runtime_type==="agentic_rag",research=agent.name==="web-search-agent";
+ const knowledge=agent.runtime_type==="agentic_rag";
  $("model").readOnly=knowledge;
  $("skills").closest("fieldset").hidden=agent.runtime_type!=="deepagents";
- $("chooseTools").hidden=knowledge||research;
- $("knowledgeAccess").hidden=knowledge||research;
- $("privateSection").hidden=knowledge||research;
- $("memoryPanel").hidden=knowledge||research;
+ $("chooseTools").hidden=knowledge;
+ $("knowledgeAccess").hidden=knowledge;
+ $("privateSection").hidden=knowledge;
+ $("memoryPanel").hidden=knowledge;
  $("manageMemory").href="/memories?agent_name="+encodeURIComponent(agent.name);
  setMemory(agent.memory_mode||"read_write");
  $("toolSummary").closest("section").hidden=knowledge;
@@ -799,9 +798,6 @@ async function load(){
   $("memoryOffline").hidden=catalog.memory_available;
   $("privateKnowledge").disabled=!basesLoaded;
   sync();
-  if(original?.name==="web-search-agent"){
-   $("toolSummary").textContent=original.tool_names.join(" · ");$("toolNote").textContent="这些工具由联网搜索运行时配置。";
-  }
   $("newPrivate").disabled=false;$("chooseTools").disabled=!toolsLoaded;$("publish").disabled=false;
   $("editor").inert=false;$("discardDraft").disabled=false;$("serverDraft").disabled=false;
   startDraft(previous);

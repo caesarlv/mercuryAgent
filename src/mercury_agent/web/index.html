@@ -198,7 +198,6 @@
     .assistant .message-content{flex:1}
     .message-meta:empty,.bubble:empty{display:none}
     .assistant .message-meta{font-size:12px;color:#e0dcd2;margin:10px 0 0}
-    .retry-search{display:block;margin:10px 0;border-radius:14px;background:#f5efe7;color:#cc6b4a;padding:8px 14px;font-size:14px}
     .bubble{font-size:16px;line-height:1.8;overflow-wrap:anywhere;white-space:pre-wrap}
     .user .message-content{max-width:85%}
     .user .bubble{padding:10px 17px;background:#f5efe7;border-radius:19px}
@@ -465,7 +464,7 @@
     };
     // 不同账号的上次会话与 Agent 独立保存，避免账号切换后恢复其他人的选择。
     const chatKey = key => "mercury." + state.userId + "." + key;
-    const agentLabels = {[knowledgeAgent]:"知识库问答 Agent","writing-coach":"写作教练","python-coach":"Python 教练","web-search-agent":"联网搜索"};
+    const agentLabels = {[knowledgeAgent]:"知识库问答 Agent","writing-coach":"写作教练","python-coach":"Python 教练"};
     const inKnowledge = () => state.agent === knowledgeAgent && !state.readOnly;
     const suggestions = [
       ["理解一段代码","请用一个输入输出示例解释下面这段代码，标出关键分支和可能的边界情况。\n"],
@@ -481,19 +480,10 @@
       $("#kbDefinition").hidden = !inKnowledge() || !definition;
       $("#agentName").textContent = state.readOnly ? "选择 Agent" :
         state.mode==="llm" && !inKnowledge() ? "基础模型" : state.agentDefinitions[state.agent]?.display_name || agentLabels[state.agent] || state.agent || "选择 Agent";
-      const research = state.agent === "web-search-agent" && state.mode !== "llm" && !state.readOnly;
-      if ($("#welcome") && state.agent === "web-search-agent") {
-        $("#welcome h1").textContent = research ? "想查点什么？" : welcomeTemplate.querySelector("h1").textContent;
-        $("#welcome p").textContent = research ? "搜索公开网页，查看答案和信息来源。" : welcomeTemplate.querySelector("p").textContent;
-      }
       const topics=inKnowledge() ? [
         ["理解核心原理","请根据资料解释这个概念的定义和工作原理，并标出出处。\n"],
         ["查实现细节","请从资料中找出关键步骤、配置参数和注意事项。\n"],
         ["比较方案","请结合原文比较以下方案的适用条件和限制。\n"]
-      ] : research ? [
-        ["查出行路线","从北京南站到首都机场有哪些公共交通路线？请列出换乘和信息来源。"],
-        ["核对公开信息","帮我核对下面的信息，并附上原始出处。\n"],
-        ["查项目文档","请找出 DeepAgents 官方文档中关于工具调用的示例，附上链接。"]
       ] : suggestions;
       document.querySelectorAll(".suggestion").forEach((b,i)=>{
         b.querySelector("span").textContent=topics[i][0];
@@ -810,7 +800,6 @@
       kbStrategy.disabled = !inKnowledge() || knowledgeUnavailable() || state.busy || Boolean(state.pendingApproval);
       for (const radio of kbStrategy.querySelectorAll("input")) radio.checked = radio.value === state.strategy;
       inputEl.placeholder = state.readOnly ? "此历史会话只读" :
-        state.agent === "web-search-agent" && state.mode !== "llm" ? "输入要搜索的问题" :
         !inKnowledge() ? (state.mode === "llm" ? "给 Mercury 发消息" : "给 Mercury 发消息，可粘贴或上传图片") :
         knowledgeUnavailable() ? "请先选择有可用资料的知识库" :
         direct ? "输入想查找的条款、编号或问题" : "向这份资料提问，回答附原文出处";
@@ -1052,9 +1041,7 @@
       syncKnowledge();
       syncAgent();
       messagesEl.replaceChildren();
-      let question = "";
       for (const saved of result.messages) {
-        if (saved.role === "user") question = saved.content;
         if (saved.role === "assistant" && saved.status === "waiting_approval" && !saved.content) continue;
         const message = addMessage(saved.role, saved.content);
         if (saved.role === "user" && saved.metadata?.attachments?.length) {
@@ -1063,7 +1050,6 @@
         if (message.activity) {
           for (const event of saved.metadata?.activity || []) message.activity.push(event.type, event.data);
           message.activity.finish();
-          if (needsRetry(saved.content)) offerRetry(message, question);
         }
         if (state.kbId && saved.role === "assistant") {
           renderKnowledgeSources(message, saved.metadata || {});
@@ -1184,14 +1170,7 @@
 
     function followAnswer(assistant, shouldFollow) {
       if (!shouldFollow || assistant.activity.open) return;
-      if (state.agent !== "web-search-agent" || !assistant.rawText) {
-        scrollToBottom(true);
-        return;
-      }
-      // 联网搜索结果整篇到达。让提问和正文开头留在屏幕上，用户翻阅时不抢滚动位置。
-      const question = assistant.row.previousElementSibling || assistant.row;
-      const offset = question.getBoundingClientRect().top - messagesEl.getBoundingClientRect().top;
-      if (offset > 18) messagesEl.scrollTop += offset - 18;
+      scrollToBottom(true);
     }
 
     function addMessage(role, text = "") {
@@ -1221,24 +1200,6 @@
       scrollToBottom(shouldFollow);
       const activity = role === "assistant" ? createActivity(content) : null;
       return { row, bubble, content, meta, activity, rawText: role === "assistant" ? text : "" };
-    }
-
-    function needsRetry(answer) {
-      return state.agent === "web-search-agent" &&
-        /本次联网查询超时|本次联网检索未能完成|没有找到匹配的公开网页|未能核实完整答案|仅获取到搜索摘要|链接未通过检查/.test(answer || "");
-    }
-
-    function offerRetry(message, question) {
-      if (!question) return;
-      const retry = document.createElement("button");
-      retry.className = "retry-search";
-      retry.textContent = "重新搜索";
-      retry.onclick = () => {
-        if (state.busy || state.pendingApproval) return toast("请先完成当前对话");
-        if (inputEl.value.trim() || state.pendingFiles.length) return toast("请先处理输入框中的草稿");
-        sendMessage(question);
-      };
-      message.meta.before(retry);
     }
 
     function setAssistantMarkdown(message, markdown) {
@@ -1921,7 +1882,6 @@
             assistant.meta.textContent = `${state.agent} · 等待你审批 · ${formatTokenUsage(result.token_usage)}`;
           } else {
             setAssistantMarkdown(assistant, result.answer || "");
-            if (needsRetry(result.answer)) offerRetry(assistant, message);
             assistant.meta.textContent = replyMeta(startedAt, result.token_usage);
           }
           $("#sessionLabel").textContent = `thread · ${state.threadId}`;
@@ -2002,7 +1962,6 @@
           if (event.type === "turn_waiting_approval") terminal = "waiting_approval";
           if (event.type === "turn_finished") {
             setAssistantMarkdown(assistant, result.data?.answer || assistant.rawText);
-            if (needsRetry(assistant.rawText)) offerRetry(assistant, message);
             terminal = "completed";
           }
           followAnswer(assistant, shouldFollow);

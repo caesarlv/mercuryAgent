@@ -1,6 +1,6 @@
 # mercuryAgent
 
-mercuryAgent 将对话、知识库和文档索引放在同一个 FastAPI 进程中。[对话工作台](http://127.0.0.1:8000/)租户默认仅提供**联网搜索**，知识库问答从具体知识库进入。原来的 `learning-agent` 已移除。
+mercuryAgent 将对话、知识库和文档索引放在同一个 FastAPI 进程中。[对话工作台](http://127.0.0.1:8000/)租户默认提供**知识库问答**，其余 Agent 由租户自行创建。原来的 `learning-agent` 和内置 `web-search-agent` 已移除。
 
 本机 `APP_ENV=dev` 使用 **SQLite、Milvus 和 Neo4j**，云端 `APP_ENV=prod` 使用 **MySQL 8.4、Milvus 和 Neo4j**。见[本地与 ECS 启动、验收及更新](deploy/README.md)。
 
@@ -81,7 +81,7 @@ mercuryAgent 将对话、知识库和文档索引放在同一个 FastAPI 进程�
 
 [Agentic RAG 面试讲解](docs/learning/agentic-rag-interview.md)从两份容易混淆的通知讲解知识归属、召回前过滤、跨段取证、时效判断和评测。
 
-工作台还提供 Python 教练、写作教练和联网搜索。它们使用各自的工具和运行时，无法借用知识库问答 Agent 的检索范围。需要无历史的单轮调用时，可使用 LangChain 接口。
+工作台还提供 Python 教练和写作教练。它们使用各自的工具和运行时，无法借用知识库问答 Agent 的检索范围。需要无历史的单轮调用时，可使用 LangChain 接口。
 
 点击顶部头像可查看当前用户。对话、知识库、连接器、管理后台和 Agent 编辑页都按这个身份加载。历史会话和消息保存在当前工作区的业务表，普通 Agent 的 LangGraph checkpoint 用于续聊和恢复审批。详见[用户、Agent 和会话归属](docs/learning/user-conversation-message-management.md)。
 
@@ -176,7 +176,7 @@ grep -h 'run=你的运行编号' data/logs/graph-jobs.log*
 **普通聊天每轮结束，符合条件的用户发言会立即排队，由 Mem0 自动分析。** 想看完整调用链，从[逐轮写入和召回](docs/learning/memory-with-mem0.md#谁在决定记什么)开始。
 
 1. 右上角确认当前账号，点击顶部 [记忆与偏好](http://127.0.0.1:8000/memories)。「个人指令」决定怎么回答，例如“讲 Python 时对照 Java”。「个人记忆」统一查看你要求记住的事、自动整理出的事实和旧记忆，默认按更新时间倒序。你可以直接添加一句话。新建的普通文本默认按需参考。后台任务就在个人记忆上方。天气地点和范围收在「更多设置与历史」里。
-2. 在管理后台编辑普通 Agent，选择「个人记忆」。读取与写入分别控制，默认都开。挂专属知识库、委派共享问答都能同时用个人记忆。专用的 `knowledge-agent` 和 `web-search-agent` 关闭个人记忆。
+2. 在管理后台编辑普通 Agent，选择「个人记忆」。读取与写入分别控制，默认都开。挂专属知识库、委派共享问答都能同时用个人记忆。专用的 `knowledge-agent` 关闭个人记忆。
 3. 同一账号选同一个普通 Agent，先问「北京明天下雨吗」，再开新对话问「未来一星期下不下雨」。未设默认城市时，可参考近 7 天同一 Agent 的天气查询。流式回答展开「查看过程」可看来源。指定其他地点时按当次要求查询。
 4. 同一段对话里先说「本项目周报先列风险，最后写进度」，再说「这两点都给我记下来」。助手会结合前文整理成一条记忆。卡片会显示保存范围和正文，核对后点「确认保存」或「取消」。无需重复粘贴，也不用特定开头。
 5. 以后说「在周报规则里补上负责人」或「把周报规则删掉」，助手会先查当前版本。更新和删除都需确认。直接要求新增本轮原话时，系统可直接保存。默认天气城市和个人指令属于账号设置，也能在记忆页编辑。
@@ -351,7 +351,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/agent/chat \
 
 ### 联网搜索
 
-配置 `VOLCENGINE_SEARCH_API_KEY` 后，在对话页选择「联网搜索」。[web-search-agent](agent_definitions/web-search-agent.toml) 使用 `search_web` 检索公开关键词，按需用 `read_source` 核对本轮来源并给出出处。请勿提交内部材料或凭据。
+配置 `VOLCENGINE_SEARCH_API_KEY` 后，在 Agent 编辑页把 `volcengine_search_web_search` 加入工具清单即可让该 Agent 联网。搜索结果按其他业务工具同样的方式发现、分页和引用。请勿提交内部材料或凭据。
 
 ### 工具调用人工审批（HITL）
 
@@ -409,7 +409,6 @@ curl http://127.0.0.1:8000/api/v1/tools
 ├── .env.example
 ├── agent_definitions/
 │   ├── knowledge-agent.toml # 知识库问答，使用 agentic_rag
-│   ├── web-search-agent.toml # 联网搜索与来源核对
 │   ├── connector-demo.toml   # 共享示例，查询天气与工作目录
 │   ├── python-coach.toml    # Python 教练：选择 Python 概念辅导 Skill
 │   └── writing-coach.toml   # 写作教练：只启用单词统计工具
@@ -552,7 +551,7 @@ PromptTemplate → ChatOpenAI → StrOutputParser → answer
 | --- | --- | --- | --- |
 | 文件 `local_filesystem` | `npx --yes @modelcontextprotocol/server-filesystem@2.3.0 <工作目录>` | `local_filesystem_read_text_file` | 读写受限工作目录，具体权限由 Agent 清单和审批规则控制。 |
 | 天气 `weather` | Streamable HTTP `/weather` | `weather_get_weather_summary`、`weather_get_forecast`、`weather_get_current_conditions`、`weather_get_alerts`、`weather_search_location` | 天气服务提供地点查找、实况、预报和预警。可用 `connector-demo` 练习。 |
-| 火山引擎搜索 `volcengine_search` | Streamable HTTP `/volcengine_search` | `volcengine_search_web_search` | 联网搜索 Agent 通过 `search_web` 查询公开信息并保留来源。 |
+| 火山引擎搜索 `volcengine_search` | Streamable HTTP `/volcengine_search` | `volcengine_search_web_search` | 供任意 Agent 查询公开信息，结果按统一的分页与引用规则返回。 |
 
 豆包搜索 API Key 在火山引擎联网搜索控制台创建，放入本机 `.env` 的 `VOLCENGINE_SEARCH_API_KEY`。搜索 MCP 从 .env 读取密钥，不写进 Agent TOML 或工具目录接口。`.env` 已被 Git 忽略，`.env.example` 只包含空占位。搜索服务由火山引擎按其账号和搜索产品规则计量；请在控制台查看当前额度及计费说明。
 
@@ -586,10 +585,10 @@ DeepAgents 自带的 `read_file`、`write_file` 等工具操作的是 Agent 图�
 2. `core/config.py` 用 Pydantic Settings 读取密钥，并以 `SecretStr` 避免普通字符串展示密钥。
 3. `infra/mcp.py` 生成 HTTP 配置。连接池使用 `MCP_HTTP_TOKEN` 访问服务，只有服务向火山引擎发送搜索密钥。
 4. FastAPI 启动时装配代理。执行搜索时，连接池首次进入 `MCPAdapter` 生命周期，发现原始工具并执行 `web_search`。
-5. `tools/registry.py` 为每个工具登记来源和 JSON Schema。联网搜索运行时通过 `web-search-agent.toml` 声明的 `search_web` 和 `read_source` 检索并核对来源。
+5. `tools/registry.py` 为每个工具登记来源和 JSON Schema。Agent 在 TOML 的 `tool_names` 中声明 `volcengine_search_web_search` 即可使用联网搜索。
 6. 空闲到期、撤权或 FastAPI 关闭时，连接池释放连接。独立的 MCP 服务继续运行。
 
-搜索能力需要有效的 `VOLCENGINE_SEARCH_API_KEY`。可在 `GET /api/v1/tools` 查看本地登记的工具，在 `GET /api/v1/agents` 检查对应 Agent 的授权清单。工作台选择「联网搜索」可试用公开问答。知识库问答不会使用这些联网工具。
+搜索能力需要有效的 `VOLCENGINE_SEARCH_API_KEY`。可在 `GET /api/v1/tools` 查看本地登记的工具，在 `GET /api/v1/agents` 检查对应 Agent 的授权清单。知识库问答不会使用这些联网工具。
 
 如果工具不可用，先检查 `curl -fsS http://127.0.0.1:8765/health`，再在连接器页同步目录。修改服务令牌后需重启 MCP 和应用。文件服务还需确保 FastAPI 的 PATH 包含 `npx`。
 

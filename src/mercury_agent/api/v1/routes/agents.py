@@ -15,7 +15,6 @@ from mercury_agent.agent_definitions.models import (
 from mercury_agent.api.dependencies import ApplicationServicesDep
 from mercury_agent.api.identity import selected_actor
 from mercury_agent.api.v1.schemas import AgentCatalogResponse, AgentDefinitionView, AgentEditRequest
-from mercury_agent.application.research import RESEARCH_TOOLS
 from mercury_agent.core.errors import AgentEditConflict
 from mercury_agent.knowledge.config import Identity
 from mercury_agent.knowledge.database import require_agent_access
@@ -37,7 +36,11 @@ async def list_agents(
         agents=names,
         can_manage_shared=services.agent.can_manage_shared(user_id),
         memory_available=services.memory is not None,
-        default_agent=DEFAULT_AGENT_NAME if DEFAULT_AGENT_NAME in names else "web-search-agent",
+        default_agent=(
+            DEFAULT_AGENT_NAME
+            if DEFAULT_AGENT_NAME in names
+            else (names[0] if names else DEFAULT_AGENT_NAME)
+        ),
         definitions=[
             AgentDefinitionView.model_validate(definition.model_dump())
             for definition in services.agent.describe_agents(user_id)
@@ -63,7 +66,6 @@ async def create_agent(
         raise HTTPException(409, "该 Agent 标识已使用") from exc
     if body.runtime_type not in {"deepagents", "react"} or body.name in {
         "knowledge-agent",
-        "web-search-agent",
         "python-coach",
         "writing-coach",
     }:
@@ -119,11 +121,7 @@ def _validate(body: AgentDefinition, services: ApplicationServicesDep, user_id: 
             ],
             user_id,
         )
-    child_selectable = selectable - RESEARCH_TOOLS
-    if body.name == "web-search-agent":
-        selectable |= RESEARCH_TOOLS
-    else:
-        selectable -= RESEARCH_TOOLS
+    child_selectable = selectable
     if not set(body.tool_names) <= selectable or not set(body.approval_required_tools) <= set(
         body.tool_names
     ):
@@ -222,7 +220,7 @@ async def update_agent(
             changes.pop(optional)
     updated = AgentDefinition.model_validate(current.model_dump() | changes)
     require_binding_manager(current, services, user_id)
-    if name in {KNOWLEDGE_AGENT, "web-search-agent"}:
+    if name == KNOWLEDGE_AGENT:
         fixed = [
             "memory_mode",
             "tool_names",
@@ -232,9 +230,9 @@ async def update_agent(
             "retrieval_mode",
             "private_agents",
             "private_knowledge",
+            "model",
+            "skill_names",
         ]
-        if name == KNOWLEDGE_AGENT:
-            fixed += ["model", "skill_names"]
         if any(getattr(current, key) != getattr(updated, key) for key in fixed):
             raise HTTPException(422, "此配置项由专用运行时管理")
     elif (

@@ -9,7 +9,7 @@ from unittest.mock import Mock
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
-from test_web_search import ScriptModel, call
+from script_model import ScriptModel, call
 
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.core.config import Settings

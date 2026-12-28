@@ -960,7 +960,7 @@
         }
       }else{
         if(!catalog)throw Error("Agent 目录暂时不可用，请重试或打开全部资料库。");
-        const editable=catalog.definitions.filter(a=>a.runtime_type!=="agentic_rag"&&a.name!=="web-search-agent"&&
+        const editable=catalog.definitions.filter(a=>a.runtime_type!=="agentic_rag"&&
           (a.owner_id?a.owner_id===userId:catalog.can_manage_shared));
         const owned=new Map(bases.filter(b=>b.owner_agent).map(b=>[b.owner_agent,b]));
         const byId=new Map(bases.map(b=>[b.id,b]));

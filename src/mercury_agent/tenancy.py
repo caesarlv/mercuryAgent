@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints,
 from starlette.datastructures import Headers, QueryParams
 from starlette.responses import JSONResponse
 
+from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
 from mercury_agent.core.config import PROJECT_ROOT, Settings
 
 Slug = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,39}$")]
@@ -70,10 +71,9 @@ def seed(settings: Settings):
     """只复制明确公开的内置模板，绝不复制本地账号或 overrides。"""
     target = Path(settings.agent_definitions_dir)
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("web-search-agent",):
-        path = target / f"{name}.toml"
-        if not path.exists():
-            path.write_bytes((PROJECT_ROOT / "agent_definitions" / path.name).read_bytes())
+    path = target / f"{DEFAULT_AGENT_NAME}.toml"
+    if not path.exists():
+        path.write_bytes((PROJECT_ROOT / "agent_definitions" / path.name).read_bytes())
 
 
 class TenantDispatch:

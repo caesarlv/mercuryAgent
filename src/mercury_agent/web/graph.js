@@ -208,7 +208,7 @@
         if (!result.memory_available)
           return empty("长期记忆未启用","请先启用长期记忆，再查看个人记忆图谱。");
         choices = result.definitions.filter(a => result.agents.includes(a.name) &&
-          !["knowledge-agent","web-search-agent"].includes(a.name) &&
+          a.name !== "knowledge-agent" &&
           ["read","read_write"].includes(a.memory_mode))
           .map(a => ({id:a.name,name:a.display_name || a.name,can_write:a.memory_mode==="read_write"}));
         if (!choices.length)

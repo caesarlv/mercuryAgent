@@ -9,8 +9,8 @@ import test_memory_evolution as fixtures
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import InMemorySaver
+from script_model import ScriptModel, call
 from test_memory_evolution import A, U, build_api
-from test_web_search import ScriptModel, call
 
 from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.application.services import AgentRuntimeService, AgentService

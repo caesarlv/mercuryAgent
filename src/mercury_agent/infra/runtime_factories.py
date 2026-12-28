@@ -15,7 +15,6 @@ from langchain_core.tools import BaseTool
 from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
-from mercury_agent.application.research import AGENT_NAME, SearchRun
 from mercury_agent.application.run_policy import GraphBudget, RunPolicies, RunPolicy
 from mercury_agent.connectors.selection import ToolSelectorMiddleware
 from mercury_agent.connectors.service import ConnectorService
@@ -23,11 +22,9 @@ from mercury_agent.infra.middleware.configured_tools import ConfiguredTools
 from mercury_agent.infra.middleware.dsml_guard import DsmlLeakGuard
 from mercury_agent.infra.middleware.memory_prompt import memory_prompt_middleware
 from mercury_agent.infra.middleware.recursion_guard import RecursionGuardMiddleware
-from mercury_agent.infra.middleware.research_guard import ResearchGuard
 from mercury_agent.infra.middleware.skill_files import SkillFiles
 from mercury_agent.infra.middleware.token_usage import TokenUsageMiddleware
 from mercury_agent.infra.middleware.vision_model import VisionModelMiddleware
-from mercury_agent.infra.research_runtime import ResearchRuntime
 from mercury_agent.runtime.contracts import AgentRuntime, RuntimeFactory
 from mercury_agent.tools.memory import MEMORY_TOOLS, MemoryTools
 
@@ -118,7 +115,6 @@ class AgentRunContext(TypedDict, total=False):
     delegations: list[str]
     graph_scopes: list[tuple[str, str]]
     run_policy: RunPolicy
-    research: SearchRun
     memory_context: str
     memory_turn: Any
     token_usage: dict[str, int]
@@ -152,15 +148,10 @@ class _ConnectorFactory:
             raise AgentDefinitionLoadError("工具发现与结果分页名称为系统保留。")
         if any(t.name in MEMORY_TOOLS for t in tools):
             raise AgentDefinitionLoadError("记忆工具名称为系统保留，不能用普通工具覆盖。")
-        enabled = self.memory_enabled and definition.name not in {AGENT_NAME, KNOWLEDGE_AGENT}
+        enabled = self.memory_enabled and definition.name != KNOWLEDGE_AGENT
         mode = definition.memory_mode if enabled else "off"
         memory = MemoryTools(mode)
-        # 联网问答逐轮生成检索、引用与重写指令，只能有一个中间件负责系统提示。
-        prompt = (
-            ResearchGuard()
-            if definition.name == AGENT_NAME
-            else memory_prompt_middleware(definition.system_prompt, mode)
-        )
+        prompt = memory_prompt_middleware(definition.system_prompt, mode)
         layers = [
             VisionModelMiddleware(),
             prompt,
@@ -249,8 +240,6 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
             name=policy_key or definition.name,
             policies=self.policies,
         )
-        if definition.name == AGENT_NAME:
-            return ResearchRuntime(runtime, self.policies, policy_key=runtime.name)
         return runtime
 
 

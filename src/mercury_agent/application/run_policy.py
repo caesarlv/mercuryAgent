@@ -44,30 +44,6 @@ class PageBudget(PolicyFields):
     )
 
 
-class SearchBudget(PolicyFields):
-    search_calls: int = Field(
-        8,
-        ge=1,
-        le=32,
-        title="检索与阅读总额度",
-        description="搜索、读原文和翻页共用。证据足够时可提前回答。",
-    )
-    search_seconds: int = Field(
-        90,
-        ge=20,
-        le=300,
-        title="整次查询时限（秒）",
-        description="检索、阅读、生成和引用校验共用的总时间。",
-    )
-    final_seconds: int = Field(
-        12,
-        ge=0,
-        le=15,
-        title="收尾预留时间（秒）",
-        description="剩余时间达到此值后，不再开始新一轮检索。",
-    )
-
-
 class KnowledgeBudget(PolicyFields):
     rag_rounds: int = Field(
         3, ge=1, le=8, title="证据复核轮数", description="智能问答检索、补查和复核证据的最多轮数。"
@@ -91,7 +67,7 @@ class KnowledgeBudget(PolicyFields):
     )
 
 
-class RunPolicy(KnowledgeBudget, SearchBudget, PageBudget, GraphBudget, ToolBudget):
+class RunPolicy(KnowledgeBudget, PageBudget, GraphBudget, ToolBudget):
     """运行参数的类型、表单元数据和校验共用组件的字段定义。"""
 
 

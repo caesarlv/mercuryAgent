@@ -77,11 +77,10 @@ class Activity:
         if name.startswith("memory_") and isinstance(data.get("error"), GraphInterrupt):
             return "tool_finished", {**common, "status": "waiting_approval", "output": "等待确认"}
         if event["event"] == "on_tool_error" or getattr(output, "status", "") == "error":
-            error = data.get("error") if name in {"search_web", "read_source"} else None
             return "tool_finished", {
                 **common,
                 "status": "failed",
-                "error": clean(error or "工具未返回有效结果，请检查参数、访问权限或服务连接。"),
+                "error": clean("工具未返回有效结果，请检查参数、访问权限或服务连接。"),
             }
         result = getattr(output, "content", output)
         if name == "read_result":

@@ -23,7 +23,6 @@ from mercury_agent.application.events import AgentEvent
 from mercury_agent.application.local_data import LocalDataService, checkpoint_key
 from mercury_agent.application.memory import MemoryService
 from mercury_agent.application.memory_actions import MemoryTurn
-from mercury_agent.application.research import AGENT_NAME
 from mercury_agent.application.run_policy import RunPolicies
 from mercury_agent.connectors.context import as_user, current_user, is_admin
 from mercury_agent.core.errors import (
@@ -780,7 +779,7 @@ class AgentService:
 
     def memory_mode(self, agent_name: str) -> str:
         """知识库委派与个人记忆独立。专用检索引擎不接触个人记忆。"""
-        if self._memory is None or agent_name in {AGENT_NAME, KNOWLEDGE_AGENT}:
+        if self._memory is None or agent_name == KNOWLEDGE_AGENT:
             return "off"
         return getattr(self._definitions.get(agent_name), "memory_mode", "read_write")
 

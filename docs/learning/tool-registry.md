@@ -110,4 +110,4 @@ Registry 是进程内目录，启动时从 Python 代码和连接器目录装配
 
 在 .env 设置 `VOLCENGINE_SEARCH_API_KEY`，运行 `bash deploy/install-mcp.sh` 生成独立的服务令牌。密钥不写入 TOML 或工具目录。
 
-火山引擎 MCP 提供 `web_search`，项目公开名为 `volcengine_search_web_search`。缺少搜索密钥时，通用 Agent 跳过这一个可选工具，依赖它的联网搜索 Agent 暂不可用。`web-search-agent` 声明的两个 Python 工具分别用 `search_web` 发起查询、用 `read_source` 核对来源。详见 [README 的 MCP 章节](../../README.md#接入-mcp-服务)。
+火山引擎 MCP 提供 `web_search`，项目公开名为 `volcengine_search_web_search`。缺少搜索密钥时，声明了该工具的 Agent 会跳过这一个可选工具，其余工具照常可用。任意 Agent 在 `tool_names` 中声明即可联网。详见 [README 的 MCP 章节](../../README.md#接入-mcp-服务)。

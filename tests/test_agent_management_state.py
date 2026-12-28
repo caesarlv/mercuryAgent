@@ -83,7 +83,7 @@ def test_chinese_display_name_preserves_execution_identity_and_old_edits(workspa
     with c:
         for invalid in ("  ", "上下\n两行", "名" * 65):
             assert c.post(AGENTS, json={**body, "display_name": invalid}).status_code == 422
-        assert c.post(AGENTS, json={**body, "name": "web-search-agent"}).status_code == 409
+        assert c.post(AGENTS, json={**body, "name": "python-coach"}).status_code == 409
         response = c.post(AGENTS, json=body)
         assert response.status_code == 201, response.text
         created = response.json()
@@ -139,7 +139,7 @@ def test_unready_declarations_can_be_repaired_without_chatting(workspace):
     )
     c, _ = app(knowledge=False)
     with c:
-        for name in ["catalog-audit", "python-coach", "knowledge-agent", "web-search-agent"]:
+        for name in ["catalog-audit", "python-coach", "knowledge-agent"]:
             assert name not in c.get(AGENTS).json()["agents"]
             assert get(c, name)["name"] == name
         coach = get(c, "python-coach")
@@ -151,7 +151,7 @@ def test_unready_declarations_can_be_repaired_without_chatting(workspace):
         )
         assert repaired.status_code == 200, repaired.text
         assert repaired.json()["edit_revision"] == 1
-        for name in ["knowledge-agent", "web-search-agent"]:
+        for name in ["knowledge-agent"]:
             result = edit(c, get(c, name), system_prompt="补充内部作业说明")
             assert result.status_code == 200, result.text
             assert name not in c.get(AGENTS).json()["agents"]

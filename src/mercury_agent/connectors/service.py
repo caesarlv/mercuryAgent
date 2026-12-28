@@ -20,7 +20,6 @@ from langchain_core.tools import BaseTool, StructuredTool, ToolException
 from pydantic import SecretStr
 from referencing import Registry
 
-from mercury_agent.application.research import AGENT_NAME
 from mercury_agent.core.request_context import request_id_context
 from mercury_agent.infra.sql_store import MySQLDatabase
 
@@ -391,7 +390,6 @@ class ConnectorService:
         reserved = DIRECT_TOOLS | {
             "search_tools",
             "read_result",
-            "read_source",
             "memory_add",
             "memory_search",
             "read_file",
@@ -514,11 +512,9 @@ class ConnectorService:
         bound = {t.name: t for t in tools}
         candidates = self._descriptions(list(bound))
         native = bound.keys() - candidates.keys()
-        # 联网问答已有独立的分阶段工具约束，其余业务工具共用发现机制。
-        if agent != AGENT_NAME:
-            candidates.update({name: bound[name].description for name in sorted(native)})
-            if "read_file" in support:
-                candidates["read_file"] = "读取已授权的技能说明 SKILL.md"
+        candidates.update({name: bound[name].description for name in sorted(native)})
+        if "read_file" in support:
+            candidates["read_file"] = "读取已授权的技能说明 SKILL.md"
 
         def permitted(user, name):
             if not user or not self.enabled():
@@ -528,7 +524,7 @@ class ConnectorService:
             return name in support or framework
 
         layers = []
-        if agent != AGENT_NAME and (candidates or framework):
+        if candidates or framework:
             layers.append(
                 ToolSelectorMiddleware(
                     candidates,

@@ -49,7 +49,7 @@ function saveSkillDraft(key,value){
  if(value)skillDrafts.set(key,value);else skillDrafts.delete(key);
  try{if(value)sessionStorage.setItem(key,JSON.stringify(value));else sessionStorage.removeItem(key)}catch{}
 }
-const labels={"knowledge-agent":"知识库问答","web-search-agent":"联网搜索","writing-coach":"写作教练","python-coach":"Python 教练"};
+const labels={"knowledge-agent":"知识库问答","writing-coach":"写作教练","python-coach":"Python 教练"};
 function node(tag,text,cls){
  const el=document.createElement(tag);
  if(text!==undefined)el.textContent=text;
@@ -173,13 +173,13 @@ function agentCard(agent,skills,bases,available,user,canManageShared){
  body.append(dl);
  if(canEdit&&available&&agent.runtime_type==="deepagents"&&skills.length)body.append(skillEditor(agent,skills,user));
  else field(dl,"Skill",agent.skill_names.join("、"));
- if(canEdit&&canManageShared&&available&&agent.runtime_type==="deepagents"&&agent.name!=="web-search-agent")
+ if(canEdit&&canManageShared&&available&&agent.runtime_type==="deepagents")
   body.append(skillUpload(agent,user,skills));
  body.append(actionLink("运行参数", "/admin/runtime?"+new URLSearchParams({agent:agent.name})));
  if(available){
   const actions=node("div",undefined,"actions");
   actions.append(actionLink("用此 Agent 对话","/?"+new URLSearchParams({agent:agent.name})));
-  if(canEdit&&agent.runtime_type!=="agentic_rag"&&agent.name!=="web-search-agent")
+  if(canEdit&&agent.runtime_type!=="agentic_rag")
    actions.append(actionLink("配置知识库","/agents/edit?"+new URLSearchParams({name:agent.name})+"#knowledgeAccess"));
   body.append(actions);
  }

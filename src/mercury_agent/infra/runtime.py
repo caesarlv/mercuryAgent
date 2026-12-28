@@ -15,7 +15,6 @@ from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError, pub
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT, AgentDefinition
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
-from mercury_agent.application.research import AGENT_NAME, RESEARCH_TOOLS
 from mercury_agent.application.run_policy import RunPolicies
 from mercury_agent.application.services import (
     AgentRuntimeService,
@@ -47,7 +46,6 @@ from mercury_agent.tools.delegation import (
     private_delegation,
 )
 from mercury_agent.tools.registry import ToolRegistry, ToolRegistryError
-from mercury_agent.tools.research import research_tools
 from mercury_agent.tools.word_count import count_words
 
 logger = logging.getLogger(__name__)
@@ -124,16 +122,11 @@ def build_application_services(
                     ),
                     source_name="mercury_agent.knowledge.graph_search",
                 )
-            if any(item.name == MCP_NAME for item in registry.describe()):
-                (provider,) = registry.resolve([MCP_NAME], agent_name=AGENT_NAME)
-                for tool in research_tools(provider):
-                    registry.register_python(tool, source_name="mercury_agent.tools.research")
         except ToolRegistryError as exc:
             raise AgentDefinitionLoadError(f"工具目录初始化失败：{exc}") from exc
         return registry
 
     tool_registry = build_registry()
-    has_search = any(item.name == MCP_NAME for item in tool_registry.describe())
 
     memory_enabled = bool(getattr(memory_service, "store", None))
     policies = RunPolicies(
@@ -159,9 +152,6 @@ def build_application_services(
         current: AgentDefinition, *, saver=checkpointer, registry=None, policy_key=None
     ):
         registry = registry or tool_registry
-        if current.name == AGENT_NAME and not has_search:
-            skill_registry.resolve_sources(current.skill_names, agent_name=current.name)
-            return None
         try:
             names = current.tool_names
             # 可选的火山搜索未配置时，其余已声明的工具仍可使用。
@@ -178,8 +168,7 @@ def build_application_services(
             for spec in current.private_agents:
                 if (
                     spec.name in workers
-                    or RESEARCH_TOOLS.intersection(spec.tool_names)
-                    or current.name in {KNOWLEDGE_AGENT, AGENT_NAME}
+                    or current.name == KNOWLEDGE_AGENT
                 ):
                     raise AgentDefinitionLoadError("私有子 Agent 的名称、工具或父级配置无效")
                 child_definition = AgentDefinition(

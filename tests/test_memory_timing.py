@@ -5,10 +5,10 @@ from types import SimpleNamespace
 
 import pytest
 from langchain_core.messages import AIMessage
+from script_model import call
 from test_memory_batch import COFFEE, FRENCH, JAVA, active, process, response, snapshot
 from test_memory_evolution import A, U, make_state, record_pair
 from test_memory_tools import chat, decide, graph
-from test_web_search import call
 
 from mercury_agent.application.memory_worker import SessionFact, _expires_at
 

@@ -372,9 +372,8 @@ async def test_no_local_grant_even_after_restart_and_separate_workspaces(tmp_pat
 def test_connector_draft_and_published_tool_plan(tmp_path):
     folder = tmp_path / "defs"
     folder.mkdir()
-    for name in ("knowledge-agent", "web-search-agent"):
-        src = Path(__file__).parents[1] / "agent_definitions" / (name + ".toml")
-        (folder / src.name).write_bytes(src.read_bytes())
+    src = Path(__file__).parents[1] / "agent_definitions" / "knowledge-agent.toml"
+    (folder / src.name).write_bytes(src.read_bytes())
     cfg = settings(
         tmp_path,
         agent_definitions_dir=str(folder),
@@ -391,10 +390,6 @@ def test_connector_draft_and_published_tool_plan(tmp_path):
             assert response.status_code == 200, response.text
             return response.json()
 
-        research = plan(agent_name="web-search-agent", query="天气预报", tool_names=names)
-        assert research["initial"] == ["search_web"]
-        assert research["later"] == ["read_source"]
-        assert not research["items"]
         assert client.get(URL).json()["limits"]["top_k"] == 2
         draft = plan(tool_names=[*names, "bogus"], query=weather)
         assert draft["initial"] == [web, "search_tools"]

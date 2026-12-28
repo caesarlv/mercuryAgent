@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.memory import InMemorySaver
+from script_model import ScriptModel, call
 from test_knowledge_agent_api import QUERY, QUOTE, reply, stream_events
-from test_web_search import ScriptModel, call
 
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.core.config import Settings

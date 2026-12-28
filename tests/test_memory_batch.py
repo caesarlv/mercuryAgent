@@ -5,9 +5,9 @@ from types import SimpleNamespace
 
 import pytest
 from langchain_core.messages import AIMessage
+from script_model import call
 from test_memory_evolution import A, U, make_state, record_pair
 from test_memory_tools import chat, decide, graph
-from test_web_search import call
 
 
 @pytest.fixture

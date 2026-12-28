@@ -103,7 +103,7 @@ async function start(){
     const catalog=await request("/api/v1/agents?"+new URLSearchParams({user_id:workspaceAccount.id}));
     chooser.replaceChildren(new Option("工作区默认值",scopeKey()));
     for(const a of catalog.definitions){
-      const title=a.display_name||({"web-search-agent":"联网搜索","knowledge-agent":"知识库问答"})[a.name]||a.name;
+      const title=a.display_name||({"knowledge-agent":"知识库问答"})[a.name]||a.name;
       chooser.add(new Option(title,scopeKey(a.name)));
       for(const child of a.private_agents||[])chooser.add(new Option(title+" / "+child.name,scopeKey(a.name,child.name)));
     }
