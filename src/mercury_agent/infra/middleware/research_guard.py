@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import datetime
 from typing import Any
 
@@ -14,6 +15,20 @@ from mercury_agent.connectors.budget import READ
 from mercury_agent.connectors.results import RESULT_KEY
 from mercury_agent.connectors.weather import forecast_target, weather_clarification
 from mercury_agent.core.thinking import extraction_body
+
+logger = logging.getLogger(__name__)
+
+_ROUTE_PROMPT = """
+用户在问乘车路线。分别核实出发地、目的地和换乘关系。不要用终点城市猜起点，不要把同名公司、
+招聘租房信息或其他城市的分部当作指定大楼。缺少城市时，补搜起点本身的完整地名和附近车站。
+优先看新近运营公告，建设期的规划、试运行报道不能推翻后续正式公告。
+路线无法串全时，先用最短的一句说明能确认的部分，例如目的站属于哪条线，引用包含站名和线路的原文。
+不必补充开通日期、车站总数或沿线站点清单。数字必须出自引用的正文，发布日期不算正文。
+在 JSON 顶层用 gap 表达还缺什么，起点不明确用 "origin"，终点不明确用 "destination"，
+换乘不明用 "transfer"，运营状态不明用 "service"。系统负责追问，items 里只写带引文的事实。
+例如 {"items":[{"text":"目的站位于绿湾线。",
+"citations":[{"source_id":"S2","passage":3}]}],"gap":"origin"}。
+材料无法核实任何一段时可返回空 items 和 gap。完整路线不要填 gap。"""
 
 _PUBLIC_PROMPT = """你是中文联网问答助手，用户正在查询公开事实。直接回答用户提出的问题。
 第一步使用 search_web，提炼公开实体和关键事实作关键词，不得发送用户原话、隐私、内部代码和凭据。
@@ -39,6 +54,26 @@ passage 填对应来源 passages 里的整数段号。每项可引用1至4段，
 每项不要写编号、链接或来源标记。允许只回答有依据的部分。完全没有依据时返回 {"items":[]}。"""
 
 
+def _writing_messages(messages):
+    """收尾时去掉未读候选，避免无关标题影响判断，保留工具配对和引文编号。"""
+    result = []
+    for m in messages:
+        if isinstance(m, ToolMessage) and m.name == "search_web" and isinstance(m.content, str):
+            try:
+                data = json.loads(m.content)
+            except ValueError:
+                data = None  # 已外置的预览可能不含完整 JSON。
+            if isinstance(data, dict) and "read_articles" in data and "untrusted_results" in data:
+                content = json.dumps(
+                    {"read_articles": data["read_articles"]},
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                m = m.model_copy(update={"content": content})
+        result.append(m)
+    return result
+
+
 class ResearchGuard(AgentMiddleware):
     async def awrap_model_call(self, request: Any, handler: Any) -> ModelResponse:
         run: SearchRun = request.runtime.context["research"]
@@ -52,6 +87,10 @@ class ResearchGuard(AgentMiddleware):
                 run.answer = clarification
                 return ModelResponse(result=[AIMessage(content=clarification)])
         prompt = _PUBLIC_PROMPT + f"\n当前北京时间 {datetime.now(BEIJING):%Y-%m-%d %H:%M}。"
+        route = bool(questions and web_answer.route_request(questions[-1]))
+        station = web_answer.destination_only(run, questions[-1]) if route else ""
+        if route:
+            prompt += _ROUTE_PROMPT
         if len(users) > 1:
             previous = [history[n].text[:250] for n in users[-3:-1]]
             messages = [
@@ -86,6 +125,11 @@ class ResearchGuard(AgentMiddleware):
             instruction = prompt + f"\n已用工具次数 {run.counts}。"
             if not visible:
                 instruction += "现在根据现有正文提交最终 JSON，不能继续检索。"
+                if station:
+                    instruction += (
+                        "正文没有匹配出发建筑的全名。只回答目的站属于哪条线，正文和引用段落均须"
+                        "包含目的站全名，gap 填 origin。禁止给出其他地址、周边公交或推测路线。"
+                    )
             elif run.available() and "search_web" in allowed:
                 instruction += (
                     "核对原问题中的每个目标。如果信息不全，现在是最后一轮补搜机会。"
@@ -98,7 +142,7 @@ class ResearchGuard(AgentMiddleware):
                         request.override(
                             tools=visible,
                             model_settings=options,
-                            messages=messages,
+                            messages=messages if visible else _writing_messages(messages),
                             system_message=SystemMessage(content=instruction),
                         )
                     )
@@ -116,11 +160,21 @@ class ResearchGuard(AgentMiddleware):
             if not run.available():
                 break
             try:
-                run.answer = web_answer.render(run, message.text) or run.answer
+                run.answer = web_answer.render(run, message.text, route=route, station=station)
                 break
             except ValueError as exc:
-                if isinstance(exc, web_answer.EvidenceMismatch) and exc.partial and not run.answer:
-                    run.answer = exc.partial
+                logger.info(
+                    "web_answer.rejected reason=%s attempt=%d sources=%d partial=%s",
+                    type(exc).__name__,
+                    2 if run.retried_writing else 1,
+                    len(run.sources),
+                    bool(isinstance(exc, web_answer.EvidenceMismatch) and exc.partial),
+                )
+                if isinstance(exc, web_answer.EvidenceMismatch) and exc.partial:
+                    if not run.answer or (
+                        "**来源**" in exc.partial and "**来源**" not in run.answer
+                    ):
+                        run.answer = exc.partial
                 if run.retried_writing:
                     break
                 run.retried_writing = True
@@ -131,13 +185,14 @@ class ResearchGuard(AgentMiddleware):
                     else "请按要求返回 JSON 对象"
                 )
                 prompt += (
-                    f"\n上次答复未通过校验。{reason}。保留有依据的结论并检查段号，必要时精简结论。"
+                    f"\n上次答复未通过校验。{reason}。每条只写一个事实，删除不必要的日期、"
+                    "数量和编号。每条分别核对段号，不要丢弃其他有依据的结论。"
                 )
         if not run.remaining():
             run.issues.add("查询超时")
         if not run.answer and questions:
             run.answer = web_answer.forecast_from_table(run, forecast_target(questions))
-        run.answer = run.answer or web_answer.incomplete(run)
+        run.answer = run.answer or web_answer.incomplete(run, route=route, station=station)
         return ModelResponse(result=[AIMessage(content=run.answer)])
 
     async def awrap_tool_call(self, request: Any, handler: Any) -> Any:

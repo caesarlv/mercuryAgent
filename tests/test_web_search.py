@@ -230,6 +230,81 @@ def test_partial_survives_failed_correction_without_invalid_source(monkeypatch):
     assert "3分钟" not in answer and unrelated["Url"] not in answer and "缺失引用" not in answer
 
 
+def test_route_recovers_empty_answer_without_guessing_origin(monkeypatch):
+    page = dict(_PAGE, Content="轨道交通22号线河北段设燕郊站、神威大街站、潮白大街站等车站。")
+    reply = json.loads(web_reply("潮白大街站在22号线上。").text)
+    reply["gap"] = "origin"
+    client, model, queries = build(
+        monkeypatch,
+        [
+            call("search_web", query="潮白大街站 线路"),
+            AIMessage(content='{"items":[]}'),
+            AIMessage(content=json.dumps(reply)),
+        ],
+        public_rows=[page, dict(_PAGE, Url=N1, Title="同名分公司", Content="")],
+    )
+    with client:
+        response = client.post(
+            "/api/v1/agent/chat/stream",
+            json={"agent_name": AGENT_NAME, "message": "从58同城大楼到潮白大街站怎么走？地铁的话"},
+        )
+    events = [json.loads(s[6:]) for s in response.text.splitlines() if s.startswith("data: ")]
+    answer = events[-1]["data"]["answer"]
+    assert len(queries) == 1 and not model.steps
+    assert "同名分公司" in model.seen[1] and "同名分公司" not in model.seen[2]
+    assert "22号线" in answer and "最近的地铁站" in answer and _PAGE["Url"] in answer
+    assert "未能核实完整答案" not in answer and N1 not in answer
+
+
+def test_same_brand_is_not_an_origin_building():
+    run = SearchRun()
+    question = "从58同城大楼到潮白大街站的话，怎么走？地铁的话"
+    for url, text in [(N1, "22号线设潮白大街站。"), (N2, "燕郊58同城在某广场。")]:
+        src = run.sources[run.register("网页", url)]
+        src.text = text
+        web_answer.excerpts(src, 0, len(text))
+    station = web_answer.destination_only(run, question)
+    assert station == "潮白大街站"
+    reply = json.loads(web_reply("潮白大街站在22号线上。").text)
+    reply["items"].extend(json.loads(web_reply("燕郊58同城在某广场。", source="S2").text)["items"])
+    with pytest.raises(web_answer.EvidenceMismatch) as exc:
+        web_answer.render(run, json.dumps(reply), route=True, station=station)
+    answer = exc.value.partial
+    assert "22号线" in answer and "最近的地铁站" in answer
+    assert "某广场" not in answer and N2 not in answer
+    src.text += "58同城大楼位于另一条街。"
+    web_answer.excerpts(src, 0, len(src.text))
+    assert web_answer.destination_only(run, question) == ""
+
+
+def test_route_missing_evidence_only_asks_for_clarification(monkeypatch):
+    empty = AIMessage(content='{"items":[],"gap":"origin"}')
+    client, model, _ = build(
+        monkeypatch,
+        [call("search_web", query="地铁"), empty, web_reply("从这里坐99号线。")],
+        public_rows=[_PAGE],
+    )
+    with client:
+        answer = client.post(
+            "/api/v1/agent/chat", json={"agent_name": AGENT_NAME, "message": _TRAVEL}
+        ).json()["answer"]
+    assert not model.steps and "最近的地铁站" in answer
+    assert "99" not in answer and "http" not in answer
+
+
+def test_citation_retry_hints_only_point_to_exposed_passages():
+    run = SearchRun()
+    key = run.register("运营公告", N1)
+    source = run.sources[key]
+    source.text = _BODY + "22号线试运行。未展示的第98号线。"
+    web_answer.excerpts(source, 0, len(_BODY))
+    web_answer.excerpts(source, len(_BODY), len(_BODY) + len("22号线试运行。"))
+    with pytest.raises(web_answer.EvidenceMismatch) as exc:
+        web_answer.render(run, web_reply("22号线和98号线试运行。").text)
+    assert "S1 第2段含22" in str(exc.value) and "含98" not in str(exc.value)
+    assert not exc.value.partial
+
+
 def test_public_later_read_is_distinct_from_search_candidates(monkeypatch):
     pages = [{**_PAGE, "Url": _PAGE["Url"] + str(i)} for i in range(4)]
     client, model, _ = build(

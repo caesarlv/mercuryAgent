@@ -2,6 +2,7 @@
 
 import re
 from datetime import timedelta
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -24,6 +25,39 @@ class Finding(BaseModel):
 class WebAnswer(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     items: list[object] = Field(max_length=8)
+    gap: Literal["origin", "destination", "transfer", "service"] | None = None
+
+
+_ROUTE_GAPS = {
+    "origin": "还不能确定出发地点。你在哪个城市、哪条街道？也可以直接告诉我最近的地铁站名。",
+    "destination": "还不能确定具体目的地。你要去哪个城市的哪一站或哪个地标？",
+    "transfer": "现有资料不足以确认全程换乘。你打算从哪一站上车？",
+    "service": "还没查到能确认当天载客运营的公告，暂时不能把这条线路当作可乘方案。",
+}
+
+
+def route_request(question: str) -> bool:
+    return bool(
+        re.search(r"地铁|公交|乘车|换乘|轨道交通|号线", question)
+        and re.search(r"怎么|如何|换乘|路线|从.{1,50}到|到.{1,40}站", question)
+    )
+
+
+def destination_only(run: SearchRun, question: str) -> str:
+    """从具体建筑去车站时，同名商家不能证明是该建筑。只在收尾阶段限制结论。"""
+    match = re.search(
+        r"(?:^|从|由)([^，。！？,?]{2,32}?(?:大楼|大厦|园区|广场|写字楼|产业园|总部))"
+        r"(?:出发)?(?:到|去|前往)([^，。！？,?]{1,24}?站)(?=的|[，。！？,?\s]|怎么|如何|$)",
+        question,
+    )
+    if not match:
+        return ""
+    origin, station = match.groups()
+    origin = origin.removeprefix("从").removeprefix("由").strip()
+    for src in run.sources.values():
+        if src.passages and origin in "".join(src.passages.values()):
+            return ""
+    return station.strip()
 
 
 def _link(source: Source) -> str:
@@ -76,22 +110,49 @@ def _validate(run: SearchRun, raw: object) -> Finding:
             raise ValueError("仅能引用该来源已展示的正文段落编号")
         numbers.update(re.findall(r"\d+(?:\.\d+)?", passage))
     if missing := set(re.findall(r"\d+(?:\.\d+)?", item.text)) - numbers:
+        # 只提示同来源里已展示的段号。换段仍须重新校验，不能自动拼接数字。
+        hints = []
+        for key in dict.fromkeys(ref.source_id for ref in item.citations):
+            for n, text in run.sources[key].passages.items():
+                found = missing.intersection(re.findall(r"\d+(?:\.\d+)?", text))
+                if found:
+                    hints.append(f"{key} 第{n}段含{'、'.join(sorted(found))[:40]}")
+                if len(hints) == 4:
+                    break
+            if len(hints) == 4:
+                break
         raise ValueError(
             f"数字{'、'.join(sorted(missing))[:50]}缺少本条引文支持，请补引段落或去掉无依据的数字"
+            + ("。请核对语义后选用：" + "，".join(hints) if hints else "")
         )
     return item
 
 
-def render(run: SearchRun, raw: str) -> str:
+def render(run: SearchRun, raw: str, *, route: bool = False, station: str = "") -> str:
     """按条核对。让模型有机会修正，同时保留可单独展示的结论。"""
     if not raw or len(raw) > 16000:
         raise ValueError("缺少有效的答复")
     answer = WebAnswer.model_validate_json(re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw))
+    gap = _ROUTE_GAPS.get(answer.gap) if route and answer.gap else None
+    if station:
+        gap = _ROUTE_GAPS["origin"]
+    if not answer.items:
+        raise EvidenceMismatch(
+            "未提供任何结论。请逐项检查正文，只回答能核实的部分。无依据时不要猜测", gap or ""
+        )
     paragraphs, errors = [], []
     refs: dict[str, int] = {}
     for index, raw_item in enumerate(answer.items, 1):
         try:
             item = _validate(run, raw_item)
+            if station and (
+                station not in item.text
+                or any(
+                    station not in run.sources[ref.source_id].passages[ref.passage]
+                    for ref in item.citations
+                )
+            ):
+                raise ValueError("只保留目的站信息，结论和引用的段落都必须包含目的站全名")
         except ValidationError:
             errors.append(f"第{index}项格式有误，请按要求返回 text 和 citations")
             continue
@@ -107,9 +168,13 @@ def render(run: SearchRun, raw: str) -> str:
         src = run.sources[key]
         date_label = f" · {src.published}" if src.published else ""
         links.append(f"- [{n}] {_link(src)}{date_label}")
-    if errors and paragraphs:
+    if gap:
+        paragraphs.append(gap)
+    elif errors and paragraphs:
         paragraphs.append("部分细节缺少可核对的正文依据，已略去。")
-    result = "\n\n".join(paragraphs) + "\n\n**来源**\n" + "\n".join(links) if paragraphs else ""
+    result = "\n\n".join(paragraphs)
+    if links:
+        result += "\n\n**来源**\n" + "\n".join(links)
     if errors:
         raise EvidenceMismatch("。".join(errors[:2]), result)
     return result
@@ -147,7 +212,7 @@ def forecast_from_table(run: SearchRun, target: tuple[str, str] | None) -> str:
     return ""
 
 
-def incomplete(run: SearchRun) -> str:
+def incomplete(run: SearchRun, *, route: bool = False, station: str = "") -> str:
     sources = sorted(run.sources.values(), key=rank)
     if not sources:
         if "敏感检索词" in run.issues:
@@ -159,6 +224,10 @@ def incomplete(run: SearchRun) -> str:
         if not run.successes:
             return "本次联网检索未能完成，请稍后重试。"
         return "没有找到匹配的公开网页，请补充具体名称或地点。"
+    if station:
+        return _ROUTE_GAPS["origin"]
+    if route and run.available():
+        return "还不能确认全程怎么换乘。能补充出发地和目的地附近的车站，或所在城市和街道吗？"
     if not any(s.text for s in sources):
         reason = "仅获取到搜索摘要，未能核实正文。以下链接可供核对。"
     else:
