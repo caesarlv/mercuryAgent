@@ -10,9 +10,10 @@ from uuid import uuid4
 from langchain_core.tools import BaseTool
 
 from mercury_agent.application.activity import clean
+from mercury_agent.connectors.config import WEB_SEARCH_TOOL
 from mercury_agent.infra.source_reader import ArticleHTML
 
-MCP_NAME = "volcengine_search_web_search"
+MCP_NAME = WEB_SEARCH_TOOL
 _HOST = re.compile(
     r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})"
 )

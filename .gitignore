@@ -17,7 +17,14 @@ build/
 *.egg-info/
 .DS_Store
 data/migrations/
+data/backups/
+data/uploads/
+data/connector-users/
+tool-results/
+data/logs/
 *.sqlite3.lock
 
-# 随项目发布的飞书操作指南
-!/skills/feishu-cli/SKILL.md
+
+data/tenants/
+
+node_modules/

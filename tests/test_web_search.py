@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 from datetime import date
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -21,11 +22,13 @@ from mercury_agent.application.research import (
     RESEARCH_TOOLS,
     SearchRun,
 )
+from mercury_agent.connectors.service import ConnectorToolTimeout
 from mercury_agent.core.config import Settings
 from mercury_agent.infra import runtime
 from mercury_agent.infra.source_reader import official_url, parse_article
 from mercury_agent.infra.volcengine_search import MCP_NAME, parse_response
 from mercury_agent.main import create_app
+from mercury_agent.tools.research import research_tools
 
 SECOND_QUERY = "context engineering"
 N1 = "https://www.anthropic.com/research/effective-context-engineering-for-ai-agents"
@@ -84,7 +87,7 @@ def build(monkeypatch, steps, *, public_rows):
         Settings(_env_file=None, openai_api_key="offline"),
         InMemorySaver(),
         mcp_tools=tools,
-        mcp_server_names=["volcengine_search", "local_filesystem", "mind_map", "weather"],
+        mcp_server_names=["volcengine_search", "local_filesystem", "weather"],
         memory_service=object(),
     )
     return TestClient(create_app(services_override=services)), model, queries
@@ -108,6 +111,42 @@ def web_reply(text="绿湾线目前仍在试运行，尚未对外载客。", pas
             ensure_ascii=False,
         )
     )
+
+
+async def test_search_accepts_slow_cold_start_and_reports_failure_per_call(monkeypatch):
+    loop = asyncio.get_running_loop()
+    clock = loop.time
+    offset = 0
+    monkeypatch.setattr(loop, "time", lambda: clock() + offset)
+
+    async def provider(**args):
+        nonlocal offset
+        match args["Query"]:
+            case "冷启动":
+                # 推进事件循环时钟，覆盖首次握手需要 15 秒的情况。
+                offset += 15
+                await asyncio.sleep(0.001)
+                return json.dumps({"Result": {"WebResults": [_PAGE]}})
+            case "上游超时":
+                raise ConnectorToolTimeout("timeout")
+            case _:
+                raise ValueError("provider_error")
+
+    tool = StructuredTool(
+        name=MCP_NAME,
+        description="test provider",
+        coroutine=provider,
+        args_schema={"type": "object"},
+        handle_tool_error=True,
+    )
+    search, _ = research_tools(tool)
+    run = SearchRun()
+    runtime = SimpleNamespace(context={"research": run})
+    assert (await search.coroutine("冷启动", runtime))["read_articles"]
+    assert (await search.coroutine("上游超时", runtime))["error"] == "检索超时"
+    assert (await search.coroutine("其他错误", runtime))["error"] == "搜索服务未返回有效结果"
+    assert "检索超时" in run.issues and run.successes == 1
+    assert tool.handle_tool_error is True
 
 
 @pytest.mark.parametrize("stream", [True, False])
@@ -436,3 +475,95 @@ def test_repeated_or_sensitive_queries_not_sent(monkeypatch):
         )
     assert "隐私" in response.json()["answer"]
     assert queries == ["绿湾 线"]
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_search_with_different_monotonic_epoch(monkeypatch, stream):
+    from mercury_agent.application import research
+
+    # 模拟 uvloop 时钟比应用时钟领先数小时，模型和工具都仍有时间。
+    clock = research.monotonic
+    monkeypatch.setattr(research, "monotonic", lambda: clock() - 217365)
+    client, _, queries = build(
+        monkeypatch, [call("search_web", query="绿湾线"), web_reply()], public_rows=[_PAGE]
+    )
+    with client:
+        response = client.post(
+            "/api/v1/agent/chat" + ("/stream" if stream else ""),
+            json={"agent_name": AGENT_NAME, "message": _TRAVEL},
+        )
+        assert queries == ["绿湾线"]
+        assert "尚未对外载客" in response.text
+
+
+async def test_budget_does_not_reset_between_tools():
+    from time import monotonic
+
+    from mercury_agent.infra.middleware.research_guard import ResearchGuard
+
+    run = SearchRun(deadline=monotonic() + 0.02)
+    request = SimpleNamespace(
+        runtime=SimpleNamespace(context={"research": run}),
+        tool_call={"name": "search_web", "id": "one"},
+    )
+    calls = []
+
+    async def slow(req):
+        calls.append(req)
+        await asyncio.sleep(1)
+
+    for _ in range(2):
+        reply = await ResearchGuard().awrap_tool_call(request, slow)
+        assert reply.status == "error"
+    assert len(calls) == 1 and not run.remaining()
+    assert "超时" in web_answer.incomplete(run)
+
+
+def test_weather_without_location_asks_once_then_searches(monkeypatch):
+    page = dict(_PAGE, Title="杭州天气预报", Content="杭州明天多云，最高气温十一度，最低气温三度。")
+    unrelated = dict(_PAGE, Title="税务局", Url="https://example.gov.cn/tax")
+    client, model, queries = build(
+        monkeypatch,
+        [call("search_web", query="杭州 天气预报"), web_reply("杭州明天多云。")],
+        public_rows=[unrelated, page],
+    )
+    with client:
+        question = client.post(
+            "/api/v1/agent/chat", json={"agent_name": AGENT_NAME, "message": "明天天气如何？"}
+        ).json()
+        assert "城市" in question["answer"] and not model.seen and not queries
+        response = client.post(
+            "/api/v1/agent/chat/stream",
+            json={"agent_name": AGENT_NAME, "message": "杭州", "thread_id": question["thread_id"]},
+        )
+        assert queries == ["杭州 天气预报"]
+        assert "杭州明天多云" in response.text and "税务局" not in response.text
+
+
+def test_weather_clarification_uses_only_recent_weather_context():
+    from mercury_agent.connectors.weather import weather_clarification
+
+    assert weather_clarification(["杭州美食", "明天天气怎么样"])
+    assert not weather_clarification(["杭州天气", "明天天气怎么样"])
+    assert not weather_clarification(["明天天气如何", "杭州", "后天会下雨吗"])
+    assert not weather_clarification(["明天海淀区天气如何"])
+
+
+def test_forecast_fallback_only_for_matching_current_table():
+    from mercury_agent.connectors.weather import forecast_target
+
+    run = SearchRun(today=date(2026, 12, 31))
+    key = run.register("杭州天气预报", "https://www.weather.com.cn/weather/123.shtml")
+    source = run.sources[key]
+    source.text = "31日（今天） 多云 5/1℃ 1日（明天） 阴 3 /-2℃ 2日（后天） 晴 6/1℃"
+    source.published = run.today
+    target = forecast_target(["明天天气如何", "杭州"])
+    assert target == forecast_target(["杭州明天天气如何"]) == ("杭州", "明天")
+    assert not web_answer.forecast_from_table(run, target)
+    web_answer.excerpts(source, 0, len(source.text))
+    answer = web_answer.forecast_from_table(run, target)
+    assert "1月1日" in answer and "阴" in answer and "-2～3℃" in answer and source.url in answer
+    assert not web_answer.forecast_from_table(run, ("北京", "明天"))
+    source.published = date(2026, 12, 30)
+    assert not web_answer.forecast_from_table(run, target)
+    assert not forecast_target(["杭州上海明天天气"])

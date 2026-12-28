@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#f6f7fa">
+  <meta name="theme-color" content="#faf9f5">
   <title>知识库 · Mercury</title>
   <style>
     :root {
-      color-scheme:light; --ink:#1d2028; --sub:#636b78; --line:#e3e6ed;
-      --blue:#0067d6; --brand:#0071e3; --tint:#edf5ff; --bg:#f6f7fa;
-      --green:#12734e; --amber:#93530a; --red:#be342e;
+      color-scheme:light; --ink:#1f1e1d; --sub:#6e6e6a; --line:#e6e2d8;
+      --blue:#cc6b4a; --brand:#d97757; --tint:#f5efe7; --bg:#faf9f5;
+      --green:#0f9d6c; --amber:#8a5a1f; --red:#b33634;
       font:15px/1.55 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;
       -webkit-font-smoothing:antialiased;
     }
@@ -22,8 +22,8 @@
     :is(button,a){border:0;background:none;padding:0;text-decoration:none;color:inherit;transition:background .16s,box-shadow .16s,color .16s}
     input,textarea,select{min-width:0;max-width:100%}
     button:disabled,option:disabled,.disabled{opacity:.46;cursor:default}
-    :focus-visible{outline:3px solid #0071e34a;outline-offset:3px}
-    ::placeholder{color:#878e99}
+    :focus-visible{outline:3px solid #00000029;outline-offset:3px}
+    ::placeholder{color:#e0dcd2}
     h1,h2,h3{letter-spacing:-.025em;font-weight:650}
     h1{font-size:25px}h2{font-size:18px}h3{font-size:15px}
     small,.muted{color:var(--sub);font-size:13px}
@@ -37,13 +37,13 @@
     .clip{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .word{overflow-wrap:anywhere}
     .num{font-variant-numeric:tabular-nums}
-    .btn,.iconBtn{flex:none;justify-content:center;background:white;border:1px solid #dfe3eb;color:#323b49;
-      font-size:14px;font-weight:540;padding:9px 15px;min-height:40px;border-radius:12px;line-height:1.4;box-shadow:0 1px 2px #0e234007}
-    .btn:hover:enabled,.iconBtn:hover:enabled,a.btn[href]:hover{background:#f4f7fc;box-shadow:0 2px 6px #0c1e400c}
+    .btn,.iconBtn{flex:none;justify-content:center;background:#fffdf8;border:1px solid #e0dcd2;color:#cc6b4a;
+      font-size:14px;font-weight:540;padding:9px 15px;min-height:40px;border-radius:12px;line-height:1.4;box-shadow:0 1px 2px #1f1e1d0a}
+    .btn:hover:enabled,.iconBtn:hover:enabled,a.btn[href]:hover{background:#f5efe7;box-shadow:0 2px 6px #0c1e400c}
     .primary,.primary:hover{background:var(--brand);color:white;border-color:transparent}
-    .primary:hover:enabled,a.primary[href]:hover{background:#005fc9}
+    .primary:hover:enabled,a.primary[href]:hover{background:#cc6b4a}
     .subtle{background:var(--tint);color:var(--blue);border-color:transparent;box-shadow:none}
-    .subtle:hover:enabled{background:#deedff}
+    .subtle:hover:enabled{background:#f5efe7}
     .danger{color:var(--red)}
     .btn.destructive,.btn.destructive:hover:enabled{background:var(--red);color:white;border-color:var(--red)}
     .iconBtn{border-color:transparent;padding:0;width:34px;min-height:34px;height:34px;border-radius:10px;box-shadow:none}
@@ -51,22 +51,22 @@
     .link:hover:enabled{text-decoration:underline;text-underline-offset:3px}
     .link .i,.btn .i{width:17px;height:17px}
     main{max-width:1390px;width:92%;margin:32px auto 64px}
-    .paper{background:white;border-radius:21px;border:1px solid var(--line);box-shadow:0 6px 25px #172f5004,0 1px 3px #15264605}
-    .notice,.problem{padding:11px 14px;border-radius:12px;background:#fff6e6;font-size:13px;line-height:1.65;color:var(--amber);overflow-wrap:anywhere}
-    .problem{background:#fff1ee;color:#a93328}
+    .paper{background:#fffdf8;border-radius:21px;border:1px solid var(--line);box-shadow:0 6px 25px #172f5004,0 1px 3px #15264605}
+    .notice,.problem{padding:11px 14px;border-radius:12px;background:#fdeae5;font-size:13px;line-height:1.65;color:#b33634;overflow-wrap:anywhere}
+    .problem{background:#f5efe7;color:#cc6b4a}
     .notice:empty,.problem:empty{display:none}
-    .notice.ok{background:#ebf8f2;color:var(--green)}
+    .notice.ok{background:#e6f4ee;color:var(--green)}
     .boot{display:flex;justify-content:center;align-items:center;gap:10px;font-size:14px;color:var(--sub);min-height:38vh}
-    .spin{display:inline-block;width:16px;height:16px;border:2px solid #bbd9ff;border-right-color:var(--blue);border-radius:50%;animation:turn .8s linear infinite}
+    .spin{display:inline-block;width:16px;height:16px;border:2px solid #f5efe7;border-right-color:var(--blue);border-radius:50%;animation:turn .8s linear infinite}
     @keyframes turn{to{transform:rotate(1turn)}}
-    /* 知识库先选 Agent，只有带库 ID 的链接才进入资料和检索工作区。 */
+    /* 知识库目录和 Agent 绑定是同一批资料的两个视图。 */
     #directory{max-width:1024px;margin:42px auto}
     #directory h1{font-size:28px}
     #directory .dirLead{margin:5px 0 0;color:var(--sub);font-size:14px}
     .dirToolbar{margin:26px 0 15px;gap:14px}
-    .dirViews{display:flex;gap:3px;border-radius:11px;background:#e9edf3;padding:4px}
-    .dirViews a{border-radius:8px;padding:6px 15px;font-size:14px;color:#536075}
-    .dirViews a[aria-current]{background:white;color:#153a78;box-shadow:0 1px 4px #1b28441a;font-weight:600}
+    .dirViews{display:flex;gap:3px;border-radius:11px;background:#f5efe7;padding:4px}
+    .dirViews a{border-radius:8px;padding:6px 15px;font-size:14px;color:#cc6b4a}
+    .dirViews a[aria-current]{background:#fffdf8;color:#cc6b4a;box-shadow:0 1px 4px #1b28441a;font-weight:600}
     .dirSearch{position:relative;width:min(100%,285px)}
     .dirSearch .i{position:absolute;top:11px;left:12px;color:var(--sub)}
     .dirSearch input{padding:9px 12px 9px 38px;font-size:14px}
@@ -77,12 +77,12 @@
     .dirBadge .i{height:22px;width:22px}
     .dirBody{min-width:0;margin-left:5px}
     .dirBody h2{font-size:16px;letter-spacing:0;overflow-wrap:anywhere}
-    .dirBody small{font-size:12px;background:#f1f3f6;padding:1px 7px;border-radius:5px}
+    .dirBody small{font-size:12px;background:#f5efe7;padding:1px 7px;border-radius:5px}
     .dirBody p{margin-top:4px;font-size:13px;color:var(--sub);overflow-wrap:anywhere}
-    .dirBody a{color:#195fab}
+    .dirBody a{color:#cc6b4a}
     .dirItem .btn{min-width:96px}
     .dirEmpty{padding:38px 18px;text-align:center;color:var(--sub)}
-    .dirBack{display:inline-block;margin-bottom:18px;color:#3565a2;font-size:14px}
+    .dirBack{display:inline-block;margin-bottom:18px;color:#cc6b4a;font-size:14px}
     @media(max-width:660px){
       #directory{margin-top:20px}
       #directory h1{font-size:23px}
@@ -100,18 +100,18 @@
     #newSlot{display:flex;align-items:center}
     #libraryForm{width:100%}
     .sample{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;
-      background:radial-gradient(ellipse at 72% 25%,#cee5ff,transparent 70%),linear-gradient(140deg,#f6faff,#eaf2ff);border-left:1px solid #e4ebf6}
-    .sample:before{position:absolute;content:"";inset:0;z-index:-1;background:radial-gradient(#83a9de70 .8px,transparent 1px) 0 0/15px 15px;mask-image:linear-gradient(#000a,transparent 72%)}
+      background:radial-gradient(ellipse at 72% 25%,#f5efe7,transparent 70%),linear-gradient(140deg,#f5efe7,#f5efe7);border-left:1px solid #f5efe7}
+    .sample:before{position:absolute;content:"";inset:0;z-index:-1;background:radial-gradient(#83a9de70 .8px,transparent 1px) 0 0/15px 15px;mask-image:linear-gradient(#ffffff5e,transparent 72%)}
     .sampleArt{align-self:center;width:240px;max-width:90%;margin:-14px 0 10px}
-    .sample p{margin:8px 0 21px;color:#4b617d;font-size:14px}
-    .sample button{color:var(--blue);border-color:#d2e2fa;box-shadow:0 2px 6px #1f53920a}
+    .sample p{margin:8px 0 21px;color:#cc6b4a;font-size:14px}
+    .sample button{color:var(--blue);border-color:#f5efe7;box-shadow:0 2px 6px #1f53920a}
     .field{display:block;font-size:14px;font-weight:560;margin:19px 0 8px}
-    .input{background:white;border:1px solid #d9dee7;padding:11px 13px;width:100%;border-radius:11px;outline:none}
-    .input:focus,.queryBox:focus-within{border-color:#73aff7;box-shadow:0 0 0 3px #0071e314;outline:none}
+    .input{background:#fffdf8;border:1px solid #f5efe7;padding:11px 13px;width:100%;border-radius:11px;outline:none}
+    .input:focus,.queryBox:focus-within{border-color:#cc6b4a;box-shadow:0 0 0 3px #0071e314;outline:none}
     .choice{display:flex;align-items:flex-start;gap:11px;border:1px solid var(--line);padding:13px;border-radius:13px;cursor:pointer}
     .choice+.choice{margin-top:9px}
-    .choice:has(:checked){border-color:#76b1f4;background:#f5faff}
-    .choice:has(:disabled){cursor:default;background:#f6f7f9;color:var(--sub)}
+    .choice:has(:checked){border-color:#cc6b4a;background:#f5efe7}
+    .choice:has(:disabled){cursor:default;background:#f5efe7;color:var(--sub)}
     .choice input{width:16px;height:16px;flex:none;margin:3px 0;accent-color:var(--blue)}
     .choice strong{display:block;font-size:14px;margin-bottom:2px}
     .choice small{display:block;font-size:12.5px}
@@ -123,27 +123,27 @@
     .picker{position:relative;gap:11px;max-width:100%}
     .picker h1{font-size:23px}
     .picker select{cursor:pointer;position:absolute;inset:0;width:100%;height:100%;opacity:0}
-    .picker:focus-within{outline:3px solid #0071e342;outline-offset:5px;border-radius:5px}
+    .picker:focus-within{outline:3px solid #00000024;outline-offset:5px;border-radius:5px}
     .picker .i{color:var(--sub)}
-    .picker .folder{display:grid;place-items:center;border-radius:13px;width:41px;height:41px;background:#e2efff;flex:none}
+    .picker .folder{display:grid;place-items:center;border-radius:13px;width:41px;height:41px;background:#f5efe7;flex:none}
     .picker .folder .i{color:var(--blue);width:24px;height:24px}
     .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:22px}
     .panel{padding:clamp(19px,2vw,28px);min-width:0}
     .heading{margin-bottom:18px}
     .heading .i{color:var(--sub)}
     .heading h2+.muted{margin-left:5px}
-    .agentAccess{font-size:13px;color:#424d5e;margin:-4px 0 15px;cursor:pointer}
+    .agentAccess{font-size:13px;color:#cc6b4a;margin:-4px 0 15px;cursor:pointer}
     .agentAccess input{accent-color:var(--blue);width:16px;height:16px;margin:0;cursor:pointer}
     #accessHint{margin:-4px 0 14px;line-height:1.7}
     .dot{color:var(--sub);display:flex;align-items:center;font-size:12px;gap:7px}
     .dot:before,.state:before{content:"";border-radius:50%;width:6px;height:6px;flex:none;background:currentColor}
-    .dot[data-level="yes"]:before{background:#2fb376;box-shadow:0 0 0 3px #ebf9f2}
-    .dot[data-level="no"]:before{background:#e9922b;box-shadow:0 0 0 3px #fff6e6}
-    .drop{display:flex;align-items:center;justify-content:center;gap:15px;flex-wrap:wrap;padding:24px 13px;border:1px dashed #bed2ea;background:#f7fafe;border-radius:16px;text-align:center}
-    .drop.drag{outline:3px solid #7ebdff60;background:#e5f2ff;border-color:var(--blue)}
+    .dot[data-level="yes"]:before{background:#0f9d6c;box-shadow:0 0 0 3px #e6f4ee}
+    .dot[data-level="no"]:before{background:#d97706;box-shadow:0 0 0 3px #f5efe7}
+    .drop{display:flex;align-items:center;justify-content:center;gap:15px;flex-wrap:wrap;padding:24px 13px;border:1px dashed #f5efe7;background:#f5efe7;border-radius:16px;text-align:center}
+    .drop.drag{outline:3px solid #7ebdff60;background:#f5efe7;border-color:var(--blue)}
     .drop button{display:flex;align-items:center;gap:7px;color:var(--blue);font-size:14px;font-weight:570}
     .drop button:hover:enabled{text-decoration:underline;text-underline-offset:3px}
-    .separator{width:1px;height:15px;background:#cedce9}
+    .separator{width:1px;height:15px;background:#f5efe7}
     .drop small{display:block;font-size:12px;width:100%}
     .drop p{width:100%;font-size:13px;color:var(--sub);margin:-6px 0}
     .splitOptions{margin-top:12px;color:var(--sub);font-size:12px}
@@ -164,33 +164,33 @@
     #docList .missingLabel{color:var(--amber)}
     .docList{margin-top:16px;max-height:calc(100dvh - 490px);min-height:0;overflow:auto;overscroll-behavior:contain}
     .docList:not(:empty){min-height:min(200px,34vh)}
-    .docRow{display:flex;align-items:center;gap:8px;border-bottom:1px solid #edf0f4}
+    .docRow{display:flex;align-items:center;gap:8px;border-bottom:1px solid #f5efe7}
     .docRow:last-child{border-bottom:none}
     .doc{display:flex;text-align:left;gap:12px;align-items:center;padding:15px 3px;min-width:0;flex:1}
-    .doc:hover{background:#f7f9fc}
+    .doc:hover{background:#f5efe7}
     .docScope{font-size:12px;padding:7px 2px;white-space:nowrap}
     .docName{font-size:14px;display:block;line-height:1.5}
     .doc .muted{display:block;margin-top:4px;font-size:12px}
-    .doc>.i{color:#8a92a0;width:15px}
+    .doc>.i{color:#e0dcd2;width:15px}
     .fileType{font:650 10px/1.2 ui-monospace,SFMono-Regular,monospace;letter-spacing:.02em;width:38px;height:45px;display:grid;
-      place-items:end center;padding-bottom:8px;border-radius:6px;color:#0064ca;background:#e9f3ff;flex:none;position:relative}
-    .fileType:before{position:absolute;content:"";top:0;right:0;border-width:6px;border-style:solid;border-color:white white #bed8fa #bed8fa;border-bottom-left-radius:4px}
-    .pdf{color:#ba4332;background:#ffede9}.pdf:before{border-color:white white #f6c4ba #f6c4ba}
-    .sheet{color:var(--green);background:#e5f6ef}.sheet:before{border-color:white white #bbead6 #bbead6}
+      place-items:end center;padding-bottom:8px;border-radius:6px;color:#cc6b4a;background:#f5efe7;flex:none;position:relative}
+    .fileType:before{position:absolute;content:"";top:0;right:0;border-width:6px;border-style:solid;border-color:white white #f5efe7 #f5efe7;border-bottom-left-radius:4px}
+    .pdf{color:#b33634;background:#fdeae5}.pdf:before{border-color:#fffdf8 #fffdf8 #f0bfb2 #f0bfb2}
+    .sheet{color:var(--green);background:#e6f4ee}.sheet:before{border-color:#fffdf8 #fffdf8 #b5e3cd #b5e3cd}
     .state{gap:5px;font-size:12px;font-weight:520;color:var(--sub);white-space:nowrap}
     .good{color:var(--green)}.bad{color:var(--red)}.wait{color:var(--amber)}.busy{color:var(--blue)}
     .empty{display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center;padding:34px 10px 25px}
-    .empty .i:not(.link .i){width:31px;height:31px;stroke-width:1.3;color:#91a5bd;margin-bottom:3px}
-    .empty b{font-size:14px;color:#485366}
+    .empty .i:not(.link .i){width:31px;height:31px;stroke-width:1.3;color:#cc6b4a;margin-bottom:3px}
+    .empty b{font-size:14px;color:#cc6b4a}
     .empty small{max-width:380px;line-height:1.75}
     .empty .link{margin-top:7px}
     #query{display:block;width:100%;background:transparent;border:none;outline:none;padding:0 2px;resize:vertical;min-height:58px;max-height:260px;font-size:16px}
-    .queryBox{padding:15px 14px 12px;border:1px solid #d9dee7;border-radius:16px;box-shadow:0 2px 5px #133a7405}
+    .queryBox{padding:15px 14px 12px;border:1px solid #f5efe7;border-radius:16px;box-shadow:0 2px 5px #133a7405}
     .queryBox .btn{padding:8px 15px;min-height:36px;font-size:14px}
     .options{display:flex;align-items:center;gap:11px;flex-wrap:wrap;margin-top:10px}
-    .seg{display:flex;background:#f0f2f6;border-radius:10px;padding:3px;gap:1px}
-    .seg button{padding:5px 12px;font-size:13px;border-radius:8px;color:#575e6c;white-space:nowrap}
-    .seg button[aria-pressed="true"]{background:white;box-shadow:0 1px 4px #0d14351c;color:#135fb8;font-weight:580}
+    .seg{display:flex;background:#f5efe7;border-radius:10px;padding:3px;gap:1px}
+    .seg button{padding:5px 12px;font-size:13px;border-radius:8px;color:#6e6e6a;white-space:nowrap}
+    .seg button[aria-pressed="true"]{background:#fffdf8;box-shadow:0 1px 4px #0d14351c;color:#cc6b4a;font-weight:580}
     .options label{font-size:12px;color:var(--sub);margin-right:auto}
     .options select{background:transparent;border:none;font-weight:550;color:var(--ink)}
     .summary{font-size:12px;color:var(--sub);line-height:1.9;margin:20px 0 0;overflow-wrap:anywhere}
@@ -199,18 +199,18 @@
     .hit:hover .docName{color:var(--blue)}
     .hit .i{width:15px;height:15px;color:var(--blue)}
     .rank{color:var(--blue);font:600 12px ui-monospace,monospace;padding-right:3px}
-    .score{color:#0b69cb;font:550 12px ui-monospace,monospace;white-space:nowrap}
+    .score{color:#cc6b4a;font:550 12px ui-monospace,monospace;white-space:nowrap}
     .excerpt{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;
-      margin:8px 0 10px;font-size:14px;color:#394454;line-height:1.75;white-space:pre-line}
+      margin:8px 0 10px;font-size:14px;color:#cc6b4a;line-height:1.75;white-space:pre-line}
     .hit small,.metrics{font-size:12px;overflow-wrap:anywhere}
-    .metrics{color:#5b6575;font-variant-numeric:tabular-nums;line-height:1.8}
-    mark{background:#ffedb1;border-radius:3px;color:inherit}
+    .metrics{color:#6e6e6a;font-variant-numeric:tabular-nums;line-height:1.8}
+    mark{background:#f5efe7;border-radius:3px;color:inherit}
     #hits{margin-top:10px;max-height:calc(100dvh - 470px);overflow:auto}
     #hits:not(:empty){min-height:min(300px,45vh)}
     /* 对话框与原文 */
     body:has(dialog[open]){overflow:hidden}
-    dialog{border:1px solid var(--line);padding:26px;border-radius:22px;box-shadow:0 30px 100px #11234127;width:min(458px,94vw);max-height:93dvh;color:inherit}
-    dialog::backdrop{background:#14233e38;backdrop-filter:blur(3px)}
+    dialog{border:1px solid var(--line);padding:26px;border-radius:22px;box-shadow:0 30px 100px #00000015;width:min(458px,94vw);max-height:93dvh;color:inherit}
+    dialog::backdrop{background:#0000001f;backdrop-filter:blur(3px)}
     .closeTop{position:absolute;right:19px;top:19px}
     dialog h2{padding-right:27px}
     dialog .problem,dialog .notice{margin-top:14px}
@@ -222,7 +222,7 @@
     #sectionFields{padding:0;border:0;margin:0;min-width:0}
     #sectionFields .input{padding:8px 10px}
     #sectionPicker{margin:8px 0 10px}
-    #sectionSuggestions{background:#f4f8ff;border-radius:13px;padding:12px 14px;margin:12px 0}
+    #sectionSuggestions{background:#f5efe7;border-radius:13px;padding:12px 14px;margin:12px 0}
     #sectionSuggestions .docsNote{margin-top:5px}
     #sectionSuggestionList{max-height:27vh;overflow:auto;overscroll-behavior:contain;margin:8px 0}
     .sectionPath{margin-top:10px;font-size:14px;font-weight:560}
@@ -231,16 +231,16 @@
     .schemaBody input[type=checkbox]{margin:0;accent-color:var(--blue)}
     #schemaFields,.scopeGroup{border:0;margin:0;padding:0;min-width:0}
     .schemaTools{margin:14px 0;gap:10px 16px}
-    #discovery{padding:14px;background:#f3f7fd;border-radius:14px;margin:12px 0}
+    #discovery{padding:14px;background:#f5efe7;border-radius:14px;margin:12px 0}
     #discovery .docsNote{margin:5px 0;line-height:1.65}
     #fieldIdeas{max-height:43vh;overflow:auto;overscroll-behavior:contain}
-    #fieldIdeas .schemaItem{background:white;margin:8px 0 2px}
-    #fieldIdeas .example{border-left:2px solid #bdcff2;padding-left:10px;overflow-wrap:anywhere;font-size:13px}
+    #fieldIdeas .schemaItem{background:#fffdf8;margin:8px 0 2px}
+    #fieldIdeas .example{border-left:2px solid #f5efe7;padding-left:10px;overflow-wrap:anywhere;font-size:13px}
     #fieldIdeas a{display:block;color:var(--blue);margin-top:4px;font-size:12px}
     #schemaList{display:grid;gap:10px}
-    #schemaList:empty::before{content:"未定义字段，文档可自行填写适用条件。";padding:18px;border:1px dashed #c8d2e1;border-radius:12px;color:var(--sub);font-size:13px;text-align:center}
+    #schemaList:empty::before{content:"未定义字段，文档可自行填写适用条件。";padding:18px;border:1px dashed #f5efe7;border-radius:12px;color:var(--sub);font-size:13px;text-align:center}
     .schemaItem{border:1px solid var(--line);border-radius:14px;min-width:0}
-    .schemaItem[open]{border-color:#b8d5f3}
+    .schemaItem[open]{border-color:#f5efe7}
     .schemaItem summary{padding:12px 14px;cursor:pointer;font-size:14px;font-weight:580;overflow-wrap:anywhere}
     .schemaItem summary small{font-weight:400;margin-left:9px}
     .schemaBody{padding:0 14px 14px;display:grid;gap:10px}
@@ -252,19 +252,19 @@
     .valueRow{grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto}
     .removeValue{margin-top:2px;font-size:20px;color:var(--sub)}
     .schemaBody .link.danger,.removeValue:hover{color:var(--red)}
-    .modelFooter{border-top:1px solid var(--line);background:#fff;position:sticky;bottom:-26px;padding:14px 0 16px;margin-bottom:-14px;z-index:1}
+    .modelFooter{border-top:1px solid var(--line);background:#ffffff;position:sticky;bottom:-26px;padding:14px 0 16px;margin-bottom:-14px;z-index:1}
     .scopeGroup{margin:14px 0}
     .scopeGroup legend{font-size:14px;font-weight:560;padding:0}
     .scopeGroup .muted{margin:2px 0 5px}
     .scopeGroup .row{margin-top:6px}
     .scopeChoice{padding:6px 10px;border:1px solid var(--line);border-radius:10px;font-size:13px;cursor:pointer}
-    .scopeChoice:has(:checked){color:#075497;background:var(--tint);border-color:#adcef5}
+    .scopeChoice:has(:checked){color:#cc6b4a;background:var(--tint);border-color:#cc6b4a}
     .scopeChoice input,.suggestion input{accent-color:var(--blue);margin:0;flex:none}
-    #suggestBox{background:#f4f8ff;border-radius:13px;padding:14px;margin:14px 0 5px}
+    #suggestBox{background:#f5efe7;border-radius:13px;padding:14px;margin:14px 0 5px}
     #suggestBox .muted{margin-top:5px;font-size:12px}
-    .suggestion{display:flex;align-items:baseline;gap:10px;padding:10px 0;border-top:1px solid #dee9f8;font-size:13px;cursor:pointer}
+    .suggestion{display:flex;align-items:baseline;gap:10px;padding:10px 0;border-top:1px solid #f5efe7;font-size:13px;cursor:pointer}
     .suggestion small,.suggestion q{display:block;margin-top:4px;white-space:pre-wrap}
-    .suggestion q{color:#38475a}
+    .suggestion q{color:#cc6b4a}
     #suggestList{max-height:29vh;overflow:auto;margin:10px 0}
     #schemaError:not(:empty),#scopeError:not(:empty){scroll-margin-bottom:90px}
     #scopeFilename{margin:6px 0;color:var(--sub);font-size:14px}
@@ -280,27 +280,27 @@
     .dimension .iconBtn:hover{color:var(--red)}
     #scopeReload{margin-top:10px}
     #confirmDetail{font-size:14px;color:var(--sub);margin-top:14px}
-    #drawer{margin:0 0 0 auto;max-width:100%;max-height:none;width:min(680px,100vw);height:100dvh;padding:0;border:0;border-radius:22px 0 0 22px;background:#f7f8fb}
+    #drawer{margin:0 0 0 auto;max-width:100%;max-height:none;width:min(680px,100vw);height:100dvh;padding:0;border:0;border-radius:22px 0 0 22px;background:#f5efe7}
     #drawer[open]{display:flex;flex-direction:column}
-    .drawerHead{background:white;padding:23px 25px 19px;border-bottom:1px solid var(--line);overflow-y:auto;max-height:54dvh;flex:none}
+    .drawerHead{background:#fffdf8;padding:23px 25px 19px;border-bottom:1px solid var(--line);overflow-y:auto;max-height:54dvh;flex:none}
     .drawerHead h2{font-size:17px;padding:0}
     .detailRow{margin:15px 0 12px;flex-wrap:wrap;gap:8px 13px}
-    #version{font-size:13px;border:1px solid var(--line);padding:8px 9px;background:white;border-radius:9px}
+    #version{font-size:13px;border:1px solid var(--line);padding:8px 9px;background:#fffdf8;border-radius:9px}
     .mini{font-size:13px;padding:7px 11px;min-height:34px;border-radius:10px}
     #versionMeta{margin:10px 0 14px;line-height:1.75}
     .chunks{padding:21px 25px;min-height:0;overflow:auto;flex:1;overscroll-behavior:contain}
-    .chunk{background:white;padding:19px 21px;border:1px solid var(--line);border-radius:15px;scroll-margin:15px;overflow-wrap:anywhere}
+    .chunk{background:#fffdf8;padding:19px 21px;border:1px solid var(--line);border-radius:15px;scroll-margin:15px;overflow-wrap:anywhere}
     .chunk+.chunk{margin-top:14px}
-    .chunk.selected{background:#fbfdff;border-color:#71aef6;box-shadow:0 0 0 3px #cee4ff7a}
+    .chunk.selected{background:#f5efe7;border-color:#cc6b4a;box-shadow:0 0 0 3px #cee4ff7a}
     .chunk p{font-size:14px;white-space:pre-wrap;line-height:1.9;margin-top:9px}
     .chunk .between{color:var(--sub);font-size:12px}
     .chunk .iconBtn{width:29px;height:29px;min-height:29px;background:transparent}
-    .chunk .iconBtn:hover{background:#eff3f8}
+    .chunk .iconBtn:hover{background:#f5efe7}
     .chunk .i{width:16px;height:16px}
     .chunk .row{gap:3px}
-    .pager{background:white;padding:13px 24px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+    .pager{background:#fffdf8;padding:13px 24px max(13px,env(safe-area-inset-bottom));border-top:1px solid var(--line)}
     .toast{position:fixed;left:50%;bottom:32px;transform:translateX(-50%);max-width:min(92%,600px);padding:11px 18px;border-radius:13px;
-      background:#182336;color:white;font-size:14px;overflow-wrap:anywhere;z-index:10;box-shadow:0 3px 20px #1320441c;pointer-events:none}
+      background:#cc6b4a;color:white;font-size:14px;overflow-wrap:anywhere;z-index:10;box-shadow:0 3px 20px #1320441c;pointer-events:none}
     .toast{width:max-content}.toast:empty{display:none}
     @media(max-width:1100px){
       .options{gap:9px}.options .btn{margin-left:auto}.seg button{padding:4px 9px}
@@ -355,6 +355,19 @@
     }
     @media(max-width:405px){.tabs a{padding:6px 9px}.seg button{padding:5px 7px;font-size:12px}.options .btn{padding:7px 10px}.options label span{display:none}.queryBox{padding:12px}.user .i{width:25px;height:25px}.heading .dot{font-size:11px}}
     @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+    #directory{max-width:1120px}
+    #dirRows .dirBody{min-width:0}
+    #dirRows .dirItem{background:#fffdf8}
+    #dirRows .dirItem:hover{background:#f5efe7}
+    #dirRows .dirItem .btn{min-width:0}
+    #dirRows .dirRefs{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:9px}
+    #dirRows .dirRefs span{background:#f5efe7;color:#cc6b4a;font-size:12px;padding:3px 9px;border-radius:6px;overflow-wrap:anywhere}
+    #dirRows .dirRefs .unbound{background:#f5efe7;color:#e0dcd2}
+    #dirRows .dirRefs a{font-size:13px;color:#cc6b4a}
+    #dirRows .dirBody h2{overflow-wrap:anywhere}
+    #dirRows .dirBody p{overflow-wrap:anywhere}
+    #dirRows .dirItem>.row:last-child{gap:8px}
+    @media(max-width:850px){#dirRows .dirItem{grid-template-columns:1fr;min-width:0}#dirRows .dirItem>.row:last-child{padding-left:0}}
   </style>
 </head>
 <body>
@@ -390,7 +403,7 @@
       </div>
       <p id="dirLead" class="dirLead">选择一个 Agent，为它上传专属资料或绑定已有知识库。</p>
       <div class="between wrap dirToolbar">
-        <nav class="dirViews" aria-label="知识库视图"><a href="/knowledge" id="agentView">按 Agent 配置</a><a href="/knowledge?view=libraries" id="libraryView">全部资料库</a></nav>
+        <nav class="dirViews" aria-label="知识库视图"><a href="/knowledge" id="libraryView">全部知识库</a><a href="/knowledge?view=agents" id="agentView">Agent 绑定</a></nav>
         <label class="dirSearch"><svg class="i"><use href="#search"/></svg><input type="search" id="dirQuery" class="input" placeholder="搜索 Agent 或知识库" aria-label="搜索 Agent 或知识库"></label>
       </div>
       <div id="dirRows" class="paper" aria-live="polite"></div>
@@ -398,7 +411,7 @@
     <section id="intro" class="intro" hidden>
       <a href="/knowledge?view=libraries" class="dirBack">‹ 全部资料库</a>
       <h1>新建通用知识库</h1>
-      <p style="margin:0 0 18px" class="muted">可供知识库问答使用，也可在 Agent 配置中引用。只给某个 Agent 上传资料，请到 <a href="/knowledge" style="color:var(--blue)">按 Agent 配置</a>。</p>
+      <p style="margin:0 0 18px" class="muted">可供知识库问答使用，也可在 Agent 配置中引用。只给某个 Agent 上传资料，请到 <a href="/knowledge?view=agents" style="color:var(--blue)">Agent 绑定</a>。</p>
       <div class="introGrid paper">
         <div id="newSlot">
           <form id="libraryForm">
@@ -417,33 +430,33 @@
         <aside class="sample">
           <svg class="sampleArt" viewBox="0 0 256 170" aria-hidden="true">
             <defs>
-              <linearGradient id="stack" x1=".2" x2=".7" y1="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#dbeaff"/></linearGradient>
-              <linearGradient id="cover" x1=".15" y1="0" x2=".75" y2="1"><stop stop-color="#abd7ff"/><stop offset=".65" stop-color="#598dfd"/><stop offset="1" stop-color="#416de7"/></linearGradient>
-              <linearGradient id="lens" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="white"/><stop offset="1" stop-color="#7dcdff" stop-opacity=".5"/></linearGradient>
-              <filter id="lift" x="-.6" y="-.6" width="2.2" height="2.6"><feDropShadow dx="0" dy="9" stdDeviation="8" flood-color="#295596" flood-opacity=".18"/></filter>
+              <linearGradient id="stack" x1=".2" x2=".7" y1="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#f5efe7"/></linearGradient>
+              <linearGradient id="cover" x1=".15" y1="0" x2=".75" y2="1"><stop stop-color="#f0e3d5"/><stop offset=".65" stop-color="#cc6b4a"/><stop offset="1" stop-color="#cc6b4a"/></linearGradient>
+              <linearGradient id="lens" x1="0" y1="0" x2="1" y2=".6"><stop stop-color="white"/><stop offset="1" stop-color="#f0e3d5" stop-opacity=".5"/></linearGradient>
+              <filter id="lift" x="-.6" y="-.6" width="2.2" height="2.6"><feDropShadow dx="0" dy="9" stdDeviation="8" flood-color="#b85c3d" flood-opacity=".18"/></filter>
             </defs>
             <g filter="url(#lift)">
               <g transform="translate(45 41) rotate(-16 45 56)">
-                <rect width="91" height="113" rx="11" fill="url(#cover)" stroke="#699fe9"/>
+                <rect width="91" height="113" rx="11" fill="url(#cover)" stroke="#cc6b4a"/>
                 <path d="M14 9v95" stroke="#fff" stroke-width="1.4" opacity=".6"/>
               </g>
               <g transform="translate(75 22) rotate(-2 45 56)">
-                <rect width="92" height="115" rx="11" fill="#c4deff" stroke="white" stroke-width="2"/>
+                <rect width="92" height="115" rx="11" fill="#f5efe7" stroke="white" stroke-width="2"/>
               </g>
               <g transform="translate(95 15) rotate(10 45 56)">
                 <rect width="93" height="119" rx="11" fill="url(#stack)" stroke="#fff" stroke-width="2"/>
-                <path d="M15 20h32" stroke="#719ded" stroke-width="6" stroke-linecap="round"/>
-                <path d="M15 40h60M15 52h51M15 70h56M15 82h42M15 94h58" stroke="#aecbf5" stroke-width="4.3" stroke-linecap="round"/>
+                <path d="M15 20h32" stroke="#cc6b4a" stroke-width="6" stroke-linecap="round"/>
+                <path d="M15 40h60M15 52h51M15 70h56M15 82h42M15 94h58" stroke="#f0e3d5" stroke-width="4.3" stroke-linecap="round"/>
                 <path d="M58 0v29l8-6 8 6V0" fill="url(#cover)"/>
               </g>
             </g>
             <g filter="url(#lift)" stroke-linecap="round">
-              <path d="m184 119 27 25" stroke="#2263d4" stroke-width="14"/><path d="m184 116 27 25" stroke="#6cafff" stroke-width="9"/>
-              <circle cx="164" cy="99" r="30" fill="url(#lens)" stroke="#2f7fe6" stroke-width="7"/>
-              <circle cx="164" cy="97" r="31" fill="none" stroke="#91c9ff" stroke-width="4"/>
+              <path d="m184 119 27 25" stroke="#d97757" stroke-width="14"/><path d="m184 116 27 25" stroke="#cc6b4a" stroke-width="9"/>
+              <circle cx="164" cy="99" r="30" fill="url(#lens)" stroke="#d97757" stroke-width="7"/>
+              <circle cx="164" cy="97" r="31" fill="none" stroke="#f0e3d5" stroke-width="4"/>
               <path d="M146 94q2-9 10-12" stroke="white" stroke-width="4" fill="none"/>
             </g>
-            <path d="M41 25v16m-8-8h16M214 54v10m-5-5h10" stroke="#7cacf0" stroke-width="3" stroke-linecap="round"/>
+            <path d="M41 25v16m-8-8h16M214 54v10m-5-5h10" stroke="#cc6b4a" stroke-width="3" stroke-linecap="round"/>
             <circle cx="224" cy="40" r="3" fill="white"/>
           </svg>
           <h2>检索实验</h2>
@@ -479,10 +492,11 @@
               <button id="refreshDocs" class="iconBtn" title="刷新资料和向量状态" aria-label="刷新资料和向量状态"><svg class="i"><use href="#refresh"/></svg></button>
             </div>
           </div>
+          <a id="governLink" hidden>证据与治理 ↗</a>
           <label class="row agentAccess" id="agentAccessRow" hidden>
-            <input type="checkbox" id="agentAccess" role="switch">允许知识库问答 Agent 读取
+            <input type="checkbox" id="agentAccess" role="switch">允许 Agent 读取此库
           </label>
-          <p id="accessHint" class="muted word" hidden>已关闭此库的 Agent 问答。仍可在本页检索和管理资料。</p>
+          <p id="accessHint" class="muted word" hidden>已关闭 Agent 读取。绑定此库的 Agent 可能无法对话，请恢复权限或在 Agent 配置中解绑。仍可在本页检索资料。</p>
           <p id="accessError" class="problem" role="alert"></p>
           <div class="drop" id="drop">
             <button id="pickFile"><svg class="i"><use href="#upload"/></svg>上传文件</button><span class="separator"></span>
@@ -836,11 +850,15 @@
       const allowed = owner ? base.private_enabled : base?.agent_enabled !== false;
       $("#openSchema").hidden = !base?.can_manage;
       $("#openSchema").disabled = mutation || loading || !base?.can_manage;
+      if ($("#governLink")) {
+        $("#governLink").hidden = !base?.can_manage;
+        if (base) $("#governLink").href = "/graph/manage?" + new URLSearchParams({kb:base.id}) + "#facts";
+      }
       $("#agentAccessRow").hidden = Boolean(owner) || !base?.can_manage;
       $("#agentAccess").disabled = Boolean(owner) || loading || mutation || !base?.can_manage;
       if (!mutation) $("#agentAccess").checked = allowed;
       $("#accessHint").hidden = !owner && allowed;
-      text("#accessHint",owner ? (allowed ? "此库仅供 "+owner+" 在对话中检索。" : owner+" 已停用此库，仍可管理资料。") : "已关闭此库的 Agent 问答。仍可在本页检索和管理资料。");
+      text("#accessHint",owner ? (allowed ? "此库仅供 "+owner+" 在对话中检索。" : owner+" 已停用此库，仍可管理资料。") : "已关闭 Agent 读取。绑定此库的 Agent 可能无法对话，请恢复权限或在 Agent 配置中解绑。仍可在本页检索资料。");
       $("#agentSettings").hidden = !owner || !base?.can_manage;
       if (owner) $("#agentSettings").href="/agents/edit?"+new URLSearchParams({name:owner})+"#knowledgeAccess";
       text("#libraryChatLink span",owner ? "用此 Agent 对话" : "带此库去对话");
@@ -895,12 +913,17 @@
         a.href=href;
         return a;
       }
-      function add(name,kind,info,links,extra="") {
+      function add(name,kind,info,links,extra="",refs=[]) {
         const row=node("article","dirItem"), left=node("div","row fit"), badge=node("div","dirBadge");
         badge.append(icon(libraries?"library":"user"));
         const body=node("div","dirBody"), title=node("div","row wrap");
         title.append(node("h2","",name),node("small","",kind));
         body.append(title,node("p","",info));
+        if(refs.length){
+          const line=node("div","dirRefs");
+          line.append(...refs);
+          body.append(line);
+        }
         left.append(badge,body);
         const actions=node("div","row wrap");
         for(const link of links){
@@ -911,34 +934,47 @@
         options.push({row,key:[name,info,extra].join(" ").toLowerCase()});
       }
       $(libraries?"#libraryView":"#agentView").setAttribute("aria-current","page");
+      let catalog;
+      try{
+        const response=await fetch("/api/v1/agents?"+new URLSearchParams({user_id:userId}),{cache:"no-store"});
+        if(response.ok)catalog=await response.json();
+      }catch{/* Agent 目录不可用时仍可管理知识库。 */}
+      const definitions=catalog?.definitions||[];
+      const titleOf=a=>a.display_name||a.name;
       if(libraries){
-        text("#dirLead","管理资料、查看索引和测试检索。专属库只供对应的 Agent 使用。");
-        text("#dirCreate span","新建通用知识库");
+        text("#dirLead","上传一次，多位助手按权限使用。选择「图谱」可以追加文件、查看关系和核对来源。");
+        text("#dirCreate span","新建知识库");
         $("#dirCreate").href="/knowledge?view=create";
-        query.placeholder="搜索资料库或所属 Agent";
+        query.placeholder="搜索知识库或已绑定的 Agent";
         for(const item of bases){
           const owner=item.owner_agent;
-          const status=owner ? owner+(item.private_enabled?"":" · 已停用") :
-            item.agent_enabled?"已开启知识库问答":"已关闭知识库问答";
-          const links=[action(item.can_write?"管理资料":"查看资料",baseUrl(item),true)];
-          if((owner?item.private_enabled:item.agent_enabled)&&item.chunk_count){
-            links.unshift(action("对话","/?"+new URLSearchParams(owner?{agent:owner}:{kb:item.id})));
-          }
-          add(item.name,owner?"专属":"通用",status+" · "+item.document_count+" 份文档 · "+item.chunk_count+" 个片段",links);
+          const active=owner?item.private_enabled:item.agent_enabled;
+          const linked=definitions.filter(a=>owner?a.name===owner&&a.private_knowledge:
+            a.knowledge_base_ids?.includes(item.id)||a.knowledge_delegate?.kb_id===item.id);
+          const refs=linked.map(a=>node("span","",titleOf(a)));
+          if(!refs.length)refs.push(node("span","unbound",catalog?"暂无可见绑定":"Agent 目录暂不可用"));
+          const links=[action("图谱","/graph?"+new URLSearchParams({kb:item.id})),action(item.can_write?"管理资料":"查看资料",baseUrl(item),true)];
+          if(active&&item.chunk_count)links.unshift(action("对话","/?"+new URLSearchParams(owner?{agent:owner}:{kb:item.id})));
+          const info=[item.document_count+" 份文档",item.chunk_count+" 个片段",item.semantic?"混合检索":"全文检索",active?"已开放问答":"已暂停问答"].join(" · ");
+          add(item.name,owner?"专属":"通用",info,links,linked.map(titleOf).join(" "),refs);
         }
       }else{
-        const response=await fetch("/api/v1/agents?"+new URLSearchParams({user_id:userId}),{cache:"no-store"});
-        if(!response.ok)throw Error("Agent 目录暂时不可用，请重试或打开全部资料库。");
-        const catalog=await response.json();
+        if(!catalog)throw Error("Agent 目录暂时不可用，请重试或打开全部资料库。");
         const editable=catalog.definitions.filter(a=>a.runtime_type!=="agentic_rag"&&a.name!=="web-search-agent"&&
           (a.owner_id?a.owner_id===userId:catalog.can_manage_shared));
         const owned=new Map(bases.filter(b=>b.owner_agent).map(b=>[b.owner_agent,b]));
         const byId=new Map(bases.map(b=>[b.id,b]));
         const labels={"python-coach":"Python 教练","writing-coach":"写作教练"};
-        const rank=a=>(a.owner_id?0:2)+(a.private_knowledge||a.knowledge_delegate?0:1);
+        const rank=a=>(a.owner_id?0:2)+(a.private_knowledge||a.knowledge_delegate||a.knowledge_base_ids?.length?0:1);
         for(const agent of editable.sort((a,b)=>rank(a)-rank(b))){
           const own=owned.get(agent.name),shared=byId.get(agent.knowledge_delegate?.kb_id);
           const info=[],links=[];
+          const direct=(agent.knowledge_base_ids||[]).map(id=>byId.get(id));
+          if(direct.length){
+            const mode={hybrid:"混合检索",lexical:"全文检索",dense:"向量检索"}[agent.retrieval_mode]||"混合检索";
+            info.push(direct.length+" 个通用库 · "+mode);
+          }
+          if(agent.tool_names.includes("graph_search"))info.push("图谱检索");
           if(own){
             info.push("专属库"+(own.private_enabled?"":"（已停用）")+" · "+own.document_count+" 份文档");
             links.push(action(own.can_write?"管理资料":"查看资料",baseUrl(own)));
@@ -949,7 +985,8 @@
           }
           const href="/agents/edit?"+new URLSearchParams({name:agent.name,from:"knowledge"})+"#knowledgeAccess";
           links.push(action("配置知识库",href,true));
-          add(agent.display_name||(Object.hasOwn(labels,agent.name)?labels[agent.name]:agent.name),agent.owner_id?"个人":"共享",info.join("　/　")||"未绑定知识库",links,agent.name+" "+(own?.name||""));
+          add(agent.display_name||(Object.hasOwn(labels,agent.name)?labels[agent.name]:agent.name),agent.owner_id?"个人":"共享",info.join("　/　")||"未绑定知识库",links,[agent.name,own?.name,...direct.map(b=>b?.name)].join(" "),
+            direct.map(b=>b?action(b.name+(b.agent_enabled?"":"（已停用）"),baseUrl(b)):node("span","unbound","知识库不可用")));
         }
       }
       function filter(){
@@ -974,7 +1011,7 @@
         if (!requested && !owner) {
           const view = initial.get("view");
           if (view==="create") { $("#intro").hidden=false; return; }
-          await showDirectory(view==="libraries");
+          await showDirectory(view!=="agents");
           return;
         }
         const match = owner ? bases.find(b => b.owner_agent === owner && (!requested || b.id === requested)) :
@@ -995,6 +1032,7 @@
       docs = []; documentsReady = false;
       document.title = base.name + " · 知识库 · Mercury";
       text("#current", base.name);
+      $("#graphLink").href="/graph?" + new URLSearchParams({kb:base.id});
       text("#accessError","");
       $("#switchBase").value = base.id;
       $("#intro").hidden = true;
@@ -1043,7 +1081,7 @@
         if (base !== selected || currentUser() !== userId) return;
         selected.agent_enabled = saved.agent_enabled;
         cache.clear();
-        toast(saved.agent_enabled ? "已允许知识库问答 Agent 读取。" : "已关闭此库的 Agent 问答。");
+        toast(saved.agent_enabled ? "已允许 Agent 读取此库。" : "已关闭此库的 Agent 读取权限。");
       },"#accessError");
     };
     let deletion = null;
@@ -1461,7 +1499,7 @@
     }
     $("#addField").onclick = () => addSchemaField({},true).focus();
     function resetDiscovery() {
-      const blocked = !canUseMaterials() ? "请先授权知识库问答 Agent 读取本库。" :
+      const blocked = !canUseMaterials() ? "请先开启「允许 Agent 读取此库」。" :
         !canSearch() ? "有生效文档后即可从原文归纳字段。" : "";
       $("#discoverFields").disabled=!!blocked;
       text("#discoverPrivacy",blocked || "点击后会抽样本库生效资料，最多 16 份、32 个片段。部分原文和章节可能发送给配置的对话模型。只生成建议。");
@@ -2304,9 +2342,10 @@
         milvus_hybrid:"Milvus 混合检索 · BM25 + HNSW → RRF",
         milvus_bm25:"Milvus 关键词检索 · BM25",
         milvus_dense:"Milvus 语义检索 · HNSW",
+        mysql_bm25:"MySQL 关键词检索 · BM25",
         sqlite_fts5:"本地关键词检索 · SQLite FTS5 / BM25",
         none:"未执行检索",
-        mixed:(searchMode === "lexical" ? "Milvus BM25" : "Milvus 混合检索") + " + SQLite FTS5 补充"
+        mixed:(searchMode === "lexical" ? "Milvus BM25" : "Milvus 混合检索") + " + 关键词补充"
       };
       const engine = engines[data.backend] || data.backend || "服务端未报告检索后端";
       const counts = data.candidates || {};
@@ -2347,7 +2386,7 @@
       const metrics = [];
       const fused = backend === "milvus_hybrid" || backend === "mixed";
       if (hit.lexical_rank) {
-        const label = backend === "mixed" && mode === "hybrid" && hit.rrf_score == null ? "SQLite BM25" : "BM25";
+        const label = backend === "mixed" && mode === "hybrid" && hit.rrf_score == null ? "关键词 BM25" : "BM25";
         metrics.push(label + " #" + hit.lexical_rank + (hit.lexical_score == null ? "" : " · " + number(hit.lexical_score)));
       }
       if (hit.dense_rank) metrics.push("语义 #" + hit.dense_rank + (hit.dense_score == null ? "" : " · " + number(hit.dense_score)));

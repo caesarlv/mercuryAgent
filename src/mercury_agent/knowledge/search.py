@@ -1,9 +1,11 @@
-"""优先使用 Milvus 原生混合召回。网络调用期间释放 SQLite，回表时再次校验发布代次。"""
+"""优先使用 Milvus 原生混合召回。网络调用期间释放数据库连接，回表时再次校验发布代次。"""
 
 import logging
 import sqlite3
 from array import array
 from time import perf_counter
+
+from mercury_agent.infra.bailian import BailianReranker
 
 from .config import Identity, Problem
 from .database import Database
@@ -67,6 +69,26 @@ def _snapshot(
         return semantic, gen, ready, missing
 
 
+def _rerank_hits(
+    reranker: BailianReranker, query: str, hits: list[dict], top_k: int
+) -> tuple[list[dict], str | None]:
+    """融合分决定候选池，百炼相关性分决定最终顺序；失败时按原融合顺序降级。"""
+    try:
+        # 重排文本带上下文头，与建索引用的口径一致。
+        documents = [
+            f"{hit.get('filename') or ''} {hit.get('section') or ''}\n{hit['text']}" for hit in hits
+        ]
+        scores = reranker.rerank(query, documents)
+    except Exception as exc:
+        _log.warning("bailian rerank 降级为本地融合顺序 (%s)", type(exc).__name__)
+        return hits[:top_k], "重排服务暂不可用，本次使用本地融合排序。"
+    ranked = sorted(zip(hits, scores, strict=True), key=lambda pair: -pair[1])
+    result = []
+    for hit, score in ranked[:top_k]:
+        result.append({**hit, "rerank_score": score})
+    return result, None
+
+
 def search(
     db: Database,
     vectors: KnowledgeVectors,
@@ -78,6 +100,7 @@ def search(
     top_k: int = 5,
     allowed_docs: frozenset[str] | None = None,
     excluded_chunks: frozenset[str] = frozenset(),
+    reranker: BailianReranker | None = None,
 ) -> dict:
     start = perf_counter()
     limit = max(24, top_k * 6)
@@ -99,7 +122,8 @@ def search(
             )
         lexical, dense = [], []
         native = None
-        backend = "sqlite_fts5"
+        keyword_backend = "mysql_bm25" if db.mysql else "sqlite_fts5"
+        backend = keyword_backend
         warning = None
         if not semantic:
             if mode != "lexical":
@@ -144,7 +168,7 @@ def search(
                 if excluded_chunks:
                     raise Problem(409, "index_changed", "资料已变化，请重新检索。")
                 continue
-            if backend == "sqlite_fts5":
+            if backend == keyword_backend:
                 lexical = recall(conn, kb, query, limit, allowed_docs=allowed_docs, **restrictions)
                 if semantic and mode == "hybrid":
                     warning = (warning or "") + " 本次使用本地关键词检索。"
@@ -170,7 +194,7 @@ def search(
 
         retrieval = elapsed(t)
         t = perf_counter()
-        if backend != "sqlite_fts5":
+        if backend != keyword_backend:
             # 拒绝后端意外返回的其他版本，即使它也属于当前用户。
             allowed = set(ready)
             supplement = {cid for cid, _ in lexical} if backend == "mixed" else set()
@@ -192,7 +216,23 @@ def search(
                 if cid not in supplement and packed:
                     dense.append((cid, cosine(query_vector, array("f", packed).tolist())))
 
-        hits = fuse(query, lexical, dense, chunks, top_k=top_k, mode=mode, native=native)
+        hits = fuse(
+            query,
+            lexical,
+            dense,
+            chunks,
+            top_k=max(top_k, min(16, top_k * 3)) if reranker and reranker.enabled else top_k,
+            mode=mode,
+            native=native,
+        )
+        reranked = False
+        if reranker and reranker.enabled and hits:
+            hits, downgrade = _rerank_hits(reranker, query, hits, top_k)
+            reranked = True
+            if downgrade:
+                warning = (warning + " " if warning else "") + downgrade
+        else:
+            hits = hits[:top_k]
         candidates = dict(lexical=len(lexical), dense=len(dense), unique=len(chunks))
         if native is not None:
             candidates.update(
@@ -202,6 +242,7 @@ def search(
             hits=hits,
             mode=mode,
             backend=backend,
+            reranked=reranked,
             warning=warning,
             timings_ms=dict(retrieval=retrieval, rank=elapsed(t), total=elapsed(start)),
             generation=gen,

@@ -2,7 +2,6 @@
 
 import math
 from collections import Counter
-from datetime import UTC, datetime
 from html import escape
 
 from mercury_agent.application.memory_policy import safe_text
@@ -35,20 +34,15 @@ def pack(items):
     return result
 
 
-def rank(query, cards, semantic, fields, limit):
-    """明确偏好优先。同一主题选更具体的范围，时间、频率只加分，不能单独召回。"""
-    vectors = {}
-    legacy = []
-    for item in semantic:
-        meta = item.get("metadata") or {}
-        if (
-            item.get("run_id") == "ledger-v3"
-            or meta.get("source") == "ledger"
-            or "ledger_id" in meta
-        ):
-            vectors[meta.get("ledger_id")] = item.get("score", 0)
-        elif topic_for(item["memory"]) not in fields:
-            legacy.append(item)
+def match_scores(query, keys, documents, scores):
+    """先用 Mem0 的融合分。仅对没命中的旧记录、未建索引项等用本地关键词补充。"""
+    missing = [doc for key, doc in zip(keys, documents, strict=True) if key not in scores]
+    local = bm25(query, missing)
+    return [scores[key] if key in scores else next(local) for key in keys]
+
+
+def rank(query, cards, scores, legacy, fields, limit):
+    """偏好同名时按具体范围优先。独立事实按版本区分，允许同题。"""
     order = {"user": 0, "project": 1, "agent": 2}
     visible = {}
     for row in sorted(
@@ -66,31 +60,25 @@ def rank(query, cards, semantic, fields, limit):
             and not relevant_note(query, row["content"])
         ):
             continue
-        if row["kind"] == "fact" and row["topic"] in fields:
-            continue
-        group = row["kind"] if row["kind"] in ("procedure", "episode") else "personal"
-        visible.setdefault((group, row["topic"]), row)
+        if row["kind"] == "fact":
+            if row["topic"] in fields or ("preference", row["topic"]) in visible:
+                continue
+            visible["fact", row["id"]] = row
+        else:
+            visible.setdefault((row["kind"], row["topic"]), row)
     rows = list(visible.values())
-    scores = bm25(
-        query, [r["topic"] + " " + r["content"] for r in rows] + [i["memory"] for i in legacy]
+    weights = match_scores(
+        query,
+        [r["id"] if r["kind"] == "fact" else None for r in rows],
+        [r["topic"] + " " + r["content"] for r in rows],
+        scores,
     )
     ranked = []
-    for r in rows:
-        lex = next(scores)
-        sim = vectors.get(r["id"], 0) or 0
-        if not (lex or sim or r["kind"] == "preference"):
-            continue
-        age = max((datetime.now(UTC) - datetime.fromisoformat(r["created"])).days, 0)
-        score = (
-            0.45 * sim
-            + 0.25 * lex
-            + 0.1 / (1 + age / 30)
-            + 0.08 * r["importance"]
-            + 0.07 * r["confidence"]
-            + 0.05 * min(r["hits"] / 10, 1)
-        )
+    for r, score in zip(rows, weights, strict=True):
         if r["kind"] == "preference":
             score += 1
+        if score <= 0:
+            continue
         prefix = {
             "preference": "用户主动保存",
             "fact": "个人事实",
@@ -109,5 +97,6 @@ def rank(query, cards, semantic, fields, limit):
             )
         )
     for item in legacy:
-        ranked.append((0.45 * (item.get("score") or 0.6) + 0.25 * next(scores), item))
+        if topic_for(item["memory"]) not in fields:
+            ranked.append((item.get("score") or 0.6, item))
     return [row for _, row in sorted(ranked, key=lambda pair: pair[0], reverse=True)[:limit]]

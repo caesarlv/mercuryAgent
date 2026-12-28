@@ -70,6 +70,14 @@ class MemoryUnavailableError(ApplicationError):
     status_code = 503
 
 
+class GraphUnavailableError(ApplicationError):
+    """知识图谱已启用但 Neo4j 不可达，或鉴权失败。"""
+
+    code = "graph_unavailable"
+    message = "The knowledge graph service is unavailable."
+    status_code = 503
+
+
 class MemoryNotFoundError(ApplicationError):
     """当前用户范围内不存在指定记忆。"""
 
@@ -126,6 +134,14 @@ class SkillValidationError(ApplicationError):
         super().__init__(code)
         if message is not None:
             self.message = message
+
+
+class ImageStorageError(ApplicationError):
+    """图片服务错误与 Skill 错误分开，避免向客户端泄露上游响应。"""
+
+    code = "image_storage_failed"
+    message = "图片存储服务暂时不可用，请稍后重试。"
+    status_code = 502
 
 
 class UploadValidationError(ApplicationError):

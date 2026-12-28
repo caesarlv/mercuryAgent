@@ -5,7 +5,7 @@ import base64
 import hashlib
 import sqlite3
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -235,7 +235,6 @@ async def api(tmp_path):
             "mail": SimpleNamespace(url=CONFIG.resource, oauth=CONFIG),
             "docs": SimpleNamespace(url="https://mcp.example.com/docs", oauth=None),
         },
-        require_grant=Mock(),
         invalidate=AsyncMock(),
     )
     app.state.connectors = service
@@ -301,12 +300,12 @@ async def test_manual_credentials_require_access_and_no_secrets_in_errors(api):
         assert (await browser.get(CONFIG.redirect_uri)).status_code == 403
 
 
-async def test_oauth_check_grant_again_after_start(api):
+async def test_oauth_rechecks_account_after_start(api):
     browser, service = api
     with as_user("alice"):
         response = await browser.post(_BASE + "/mail/oauth/start")
     state = parse_qs(urlsplit(response.json()["url"]).query)["state"][0]
-    service.require_grant.side_effect = CredentialError(403, "no_grant", "该授权已被管理员移除")
+    del service.settings.connector_access_keys["alice"]
     result = await browser.get(CONFIG.redirect_uri, params={"state": state, "code": "sample"})
     assert result.status_code == 403
     assert not service.vault.has("mail", "alice")

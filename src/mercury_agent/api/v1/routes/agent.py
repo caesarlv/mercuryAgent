@@ -9,9 +9,12 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
-from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
-from mercury_agent.api.dependencies import ApplicationServicesDep, while_connected
+from mercury_agent.api.dependencies import (
+    ApplicationServicesDep,
+    default_agent_name,
+    while_connected,
+)
 from mercury_agent.api.identity import require_actor
 from mercury_agent.api.v1.schemas import (
     AgentApprovalRequest,
@@ -24,6 +27,7 @@ from mercury_agent.api.v1.schemas import (
 )
 from mercury_agent.application import memory_decisions
 from mercury_agent.application.events import AgentEvent
+from mercury_agent.application.services import PreparedAttachments
 from mercury_agent.core.errors import ApplicationError
 from mercury_agent.core.request_context import request_id_context
 from mercury_agent.knowledge.config import Identity, Problem
@@ -40,7 +44,8 @@ async def _start_turn(body, services, message_id, attachments=None):
     return await services.records.get_or_create_for_chat(
         message_id=message_id,
         memory_write=mode in ("write", "read_write"),
-        session_review=mode == "read_write" and (worker is None or bool(worker.idle_seconds)),
+        session_review=mode == "read_write"
+        and (worker is None or getattr(worker, "per_turn", False) or bool(worker.idle_seconds)),
         auto_capture=worker is None or worker.auto_capture,
         user_id=body.user_id,
         conversation_id=body.thread_id,
@@ -88,12 +93,13 @@ def _stream_result(event: AgentEvent, metadata: dict) -> tuple[str, str] | None:
     return None
 
 
-def _prepare_attachments(
+async def _prepare_attachments(
     body: AgentChatRequest, services: ApplicationServicesDep
-) -> list[dict] | None:
+) -> PreparedAttachments | None:
     if not body.attachments:
         return None
-    metadata = services.agent.prepare_attachments(
+    services.agent.require_agent(body.agent_name, user_id=body.user_id)
+    prepared = await services.agent.prepare_attachments(
         user_id=body.user_id, attachments=body.attachments
     )
     logger.info(
@@ -104,7 +110,12 @@ def _prepare_attachments(
             "attachment_count": len(body.attachments),
         },
     )
-    return metadata
+    return prepared
+
+
+def _tenant_default(request: Request, body: AgentChatRequest) -> None:
+    if "agent_name" not in body.model_fields_set and body.kb_id is None:
+        body.agent_name = default_agent_name(request)
 
 
 def _knowledge_options(
@@ -152,6 +163,7 @@ async def chat(
     response: Response,
 ) -> AgentChatResponse:
     """HTTP 层只转换请求和响应；会话 ID 的生成由应用服务负责。"""
+    _tenant_default(request, body)
     logger.info(
         "agent_chat_request",
         extra={
@@ -162,7 +174,7 @@ async def chat(
         },
     )
     options = _knowledge_options(request, body, services)
-    attachment_metadata = _prepare_attachments(body, services)
+    prepared = await _prepare_attachments(body, services)
     if options:
         response.headers["Cache-Control"] = "no-store"
         turn = await while_connected(
@@ -183,7 +195,9 @@ async def chat(
     thread_id = body.thread_id
     message_id = str(uuid4()) if services.records is not None else None
     if services.records is not None:
-        thread_id = await _start_turn(body, services, message_id, attachment_metadata)
+        thread_id = await _start_turn(
+            body, services, message_id, prepared.metadata if prepared else None
+        )
     chat_options = {
         "message": body.message,
         "thread_id": thread_id,
@@ -193,7 +207,7 @@ async def chat(
         chat_options["user_id"] = body.user_id
     if body.attachments:
         chat_options["user_id"] = body.user_id
-        chat_options["attachments"] = body.attachments
+        chat_options["attachments"] = prepared
     with memory_decisions.origin(message_id):
         try:
             turn = await services.agent.chat(**chat_options)
@@ -255,7 +269,6 @@ async def resolve_approval(
             agent_name=body.agent_name,
             interrupt_id=body.interrupt_id,
             decision=body.decision,
-            feishu_action=body.feishu_action,
             reason=body.reason,
             user_id=body.user_id,
         )
@@ -287,13 +300,16 @@ async def resolve_approval(
     summary="按对话 ID 查询 checkpoint 中待处理的审批",
 )
 async def get_pending_approval(
+    request: Request,
     services: ApplicationServicesDep,
     thread_id: str,
-    agent_name: str = DEFAULT_AGENT_NAME,
+    agent_name: str | None = None,
     user_id: str = "local-user",
 ) -> AgentApprovalResponse:
     """供页面刷新后恢复待审批卡片；审批状态仍以 checkpoint 为准。"""
     require_actor(user_id)
+    if agent_name is None:
+        agent_name = default_agent_name(request)
     services.agent.require_agent(agent_name, user_id=user_id)
     if services.records is not None:
         await services.records.get_conversation(thread_id, user_id=user_id)
@@ -324,6 +340,7 @@ async def chat_stream(
     request: Request,
 ) -> StreamingResponse:
     """以 SSE 发送执行事件；run_id 可用于调用 stop 接口。"""
+    _tenant_default(request, body)
     logger.info(
         "agent_chat_stream_request",
         extra={
@@ -336,7 +353,7 @@ async def chat_stream(
     require_actor(body.user_id)
     services.agent.require_agent(body.agent_name, user_id=body.user_id)
     options = _knowledge_options(request, body, services)
-    attachment_metadata = _prepare_attachments(body, services)
+    prepared = await _prepare_attachments(body, services)
     run_id = str(uuid4())
     request_id = request_id_context.get() or str(uuid4())
     thread_id = body.thread_id
@@ -355,7 +372,9 @@ async def chat_stream(
             )
     elif services.records is not None:
         message_id = str(uuid4())
-        thread_id = await _start_turn(body, services, message_id, attachment_metadata)
+        thread_id = await _start_turn(
+            body, services, message_id, prepared.metadata if prepared else None
+        )
 
     async def sse_stream() -> AsyncIterator[str]:
         with memory_decisions.origin(message_id):
@@ -366,7 +385,7 @@ async def chat_stream(
                 request_id=request_id,
                 run_id=run_id,
                 user_id=body.user_id,
-                **({"attachments": body.attachments} if body.attachments else {}),
+                **({"attachments": prepared} if prepared else {}),
                 **options,
             )
             sequence = 0

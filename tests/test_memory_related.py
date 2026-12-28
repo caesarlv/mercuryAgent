@@ -21,7 +21,7 @@ async def state(tmp_path):
 
 def add(db, uid, text="每日清晨喝摩卡", user=U, **kwargs):
     base = {"kind": "fact", "scope": "user", "target": "", "created": "2020-01-01T00:00:00+00:00"}
-    put(db, user, uid=uid, topic=uid, content=text, agent=A, **(base | kwargs))
+    put(db, user, uid=uid, content=text, agent=A, **(base | {"topic": uid} | kwargs))
 
 
 def hit(key, user=U, score=0.92, **kwargs):
@@ -73,20 +73,20 @@ async def test_use_only_ledger_text_and_same_visible_scope(state):
     job, payload = await queued(state)
     result = await session.related_snapshot(state.w, job, payload)
     assert result["known"] == [
-        {"topic": "vector", "content": "每日清晨喝摩卡"},
-        {"topic": "lexical", "content": "喝拿铁不加糖"},
+        {"ref": "k1", "topic": "vector", "content": "每日清晨喝摩卡"},
+        {"ref": "k2", "topic": "lexical", "content": "喝拿铁不加糖"},
     ]
-    assert payload["known_ids"] == {"lexical": "lexical", "vector": "vector"}
+    assert payload["known_ids"] == {"k2": "lexical", "k1": "vector"}
     assert "伪造" not in str(result) + str(payload)
     state.sdk.search.assert_called_once()
     assert state.sdk.search.call_args.kwargs["filters"] == {
         "user_id": U,
-        "source": "ledger",
         "app_id": "test",
     }
+    assert state.sdk.search.call_args.kwargs["explain"]
 
 
-@pytest.mark.parametrize("mode", ["single", "question", "no-facts", "denied", "out-of-scope"])
+@pytest.mark.parametrize("mode", ["single", "no-facts", "denied", "out-of-scope"])
 async def test_skip_remote_when_unnecessary(state, mode):
     with state.db._connection() as db:
         if mode == "out-of-scope":
@@ -97,7 +97,7 @@ async def test_skip_remote_when_unnecessary(state, mode):
         state.w.idle_seconds = 0
     if mode == "denied":
         state.w.can_write = lambda *a, **kw: False
-    job, payload = await queued(state, "明天下雨吗？" if mode == "question" else "我一向点拿铁")
+    job, payload = await queued(state, "我一向点拿铁")
     result = await session.related_snapshot(state.w, job, payload)
     assert not result or not result["known"]
     state.sdk.search.assert_not_called()
@@ -121,7 +121,7 @@ async def test_unavailable_search_still_uses_local_bm25(state, mode):
             result = await session.related_snapshot(state.w, job, payload)
     finally:
         release.set()
-    assert result["known"] == [{"topic": "lexical", "content": "拿铁不加糖"}]
+    assert result["known"] == [{"ref": "k1", "topic": "lexical", "content": "拿铁不加糖"}]
     state.sdk.search.assert_called_once()
 
 
@@ -158,7 +158,7 @@ async def test_context_only_used_locally_for_follow_up(state):
         add(db, "语言计划", "我在学法语")
     job, payload = await queued(state, "这门语言每天练半小时", first["thread"])
     result = await session.related_snapshot(state.w, job, payload)
-    assert result["known"] == [{"topic": "语言计划", "content": "我在学法语"}]
+    assert result["known"] == [{"ref": "k1", "topic": "语言计划", "content": "我在学法语"}]
     assert state.sdk.search.call_args.args[0] == "这门语言每天练半小时"
 
 
@@ -171,3 +171,13 @@ async def test_cap_query_and_known_facts(state):
     assert len(state.sdk.search.call_args.args[0]) == 1000
     assert 0 < len(result["known"]) <= 30
     assert sum(len(r["topic"] + r["content"]) for r in result["known"]) <= 2400
+
+
+async def test_mixed_question_participates_in_matching_previous_facts(state):
+    with state.db._connection() as db:
+        add(db, "办公安排", "用户团队正在试行弹性工时")
+    msg = "我们团队改成弹性工时了，打卡怎么安排呢？"
+    job, payload = await queued(state, msg)
+    result = await session.related_snapshot(state.w, job, payload)
+    assert state.sdk.search.call_args.args[0] == msg
+    assert [k["topic"] for k in result["known"]] == ["办公安排"]

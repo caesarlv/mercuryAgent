@@ -8,7 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from .credentials import OAuthConfig
 
-BUILTINS = frozenset({"weather", "mind_map", "local_filesystem", "volcengine_search"})
+WEB_SEARCH_TOOL = "volcengine_search_web_search"
+BUILTINS = frozenset({"weather", "local_filesystem", "volcengine_search"})
 
 
 class RemoteConfig(BaseModel):
@@ -37,6 +38,8 @@ class RemoteConfig(BaseModel):
 
 
 class ConnectorSettings(BaseModel):
+    mcp_http_base_url: str = "http://127.0.0.1:8765"
+    mcp_http_token: SecretStr | None = Field(default=None, repr=False)
     connector_remotes: dict[str, RemoteConfig] = Field(default_factory=dict)
     connector_access_keys: dict[str, SecretStr] = Field(default_factory=dict)
     connector_admins: tuple[str, ...] = ("local-user",)
@@ -49,12 +52,27 @@ class ConnectorSettings(BaseModel):
     connector_call_timeout: float = Field(default=60, gt=0)
     connector_top_k: int = Field(default=8, ge=1, le=128)
     connector_use_ark: bool = False
-    feishu_cli_path: str = "lark-cli"
+    # 以字符计量模型可见的 JSON，避免启动时下载 tokenizer。
+    tool_schema_chars: int = Field(default=16000, ge=1024, le=200000)
+    tool_inline_chars: int = Field(default=6000, ge=512, le=64000)
+    history_context_chars: int = Field(default=32000, ge=2048, le=512000)
+    tool_context_chars: int = Field(default=18000, ge=2048, le=256000)
+    tool_result_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
+    tool_result_quota_mb: int = Field(default=128, ge=1, le=4096)
 
     @model_validator(mode="after")
     def validate_connectors(self) -> Self:
+        base = self.mcp_http_base_url
+        if not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", base):
+            RemoteConfig(url=base)
+        if urlsplit(base).port == 0:
+            raise ValueError("MCP 端口无效")
+        if self.mcp_http_token and not re.fullmatch(
+            r"[!-~]{32,256}", self.mcp_http_token.get_secret_value()
+        ):
+            raise ValueError("MCP_HTTP_TOKEN 须为独立的服务令牌，至少 32 位")
         for name in self.connector_remotes:
-            if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name) or name in BUILTINS | {"feishu"}:
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", name) or name in BUILTINS:
                 raise ValueError("远程连接器名称不合法或与内置服务重名")
         if any(not user.strip() or len(user) > 128 for user in self.connector_access_keys):
             raise ValueError("请填写用户表中的用户 ID")
@@ -65,7 +83,14 @@ class ConnectorSettings(BaseModel):
             raise ValueError("每个用户需要独立且不少于 16 位的可见 ASCII 密钥")
         if self.connector_vault_key and self.connector_vault_key.get_secret_value() in keys:
             raise ValueError("登录密钥与凭据加密密钥必须独立生成")
-        if self.connector_remotes and (not keys or not self.connector_vault_key):
+        if self.connector_remotes and (
+            (
+                not keys
+                and not getattr(self, "tenants", None)
+                and not getattr(self, "authentication_enabled", False)
+            )
+            or not self.connector_vault_key
+        ):
             raise ValueError("请先配置 CONNECTOR_ACCESS_KEYS 和 CONNECTOR_VAULT_KEY")
         if set(self.connector_sync_servers) - BUILTINS:
             raise ValueError("定时同步只支持内置服务，远程目录请由管理员手动同步")

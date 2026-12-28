@@ -31,11 +31,12 @@ async def list_agents(
     user_id = selected_actor(user_id)
     if services.records:
         await services.records.get_user(user_id)
+    names = list(services.agent.list_agents(user_id))
     return AgentCatalogResponse(
-        agents=list(services.agent.list_agents(user_id)),
+        agents=names,
         can_manage_shared=services.agent.can_manage_shared(user_id),
         memory_available=services.memory is not None,
-        default_agent=DEFAULT_AGENT_NAME,
+        default_agent=DEFAULT_AGENT_NAME if DEFAULT_AGENT_NAME in names else "web-search-agent",
         definitions=[
             AgentDefinitionView.model_validate(definition.model_dump())
             for definition in services.agent.describe_agents(user_id)
@@ -109,13 +110,15 @@ def _validate(body: AgentDefinition, services: ApplicationServicesDep, user_id: 
     selectable = (
         {t.name for t in services.tool_registry.describe()} if services.tool_registry else set()
     )
+    if services.skills:
+        services.skills.require_visible(
+            [
+                *body.skill_names,
+                *(name for child in body.private_agents for name in child.skill_names),
+            ],
+            user_id,
+        )
     child_selectable = selectable - RESEARCH_TOOLS
-    previous_children = {}
-    # 已保存的逐操作授权可以原样保留或移除，但新 Agent 仅能选择 CLI 两个入口。
-    if body.name in services.agent.list_agents(user_id):
-        previous = services.agent.definition(body.name, user_id=user_id)
-        selectable.update(n for n in previous.tool_names if n.startswith("feishu_"))
-        previous_children = {child.name: child for child in previous.private_agents}
     if body.name == "web-search-agent":
         selectable |= RESEARCH_TOOLS
     else:
@@ -131,11 +134,23 @@ def _validate(body: AgentDefinition, services: ApplicationServicesDep, user_id: 
         raise HTTPException(422, "同一父 Agent 内的子 Agent 名称须唯一")
     for child in body.private_agents:
         allowed = child_selectable.copy()
-        if old := previous_children.get(child.name):
-            allowed.update(n for n in old.tool_names if n.startswith("feishu_"))
         invalid = sorted(set(child.tool_names) - allowed)
         if invalid:
             raise HTTPException(422, f"子 Agent「{child.name}」不可选的工具：{', '.join(invalid)}")
+    if body.knowledge_base_ids:
+        if not services.knowledge or not services.records:
+            raise HTTPException(503, "知识库尚未就绪")
+        for kb in body.knowledge_base_ids:
+            db = services.knowledge.db
+            with db.scope(Identity(user_id), kb, manage=not bool(db.tenant)) as conn:
+                require_agent_access(conn, kb, KNOWLEDGE_AGENT)
+                if (
+                    body.retrieval_mode == "dense"
+                    and not conn.execute("SELECT semantic FROM bases WHERE id=?", (kb,)).fetchone()[
+                        0
+                    ]
+                ):
+                    raise HTTPException(422, "所选知识库包含纯关键词库，请改用混合或全文检索")
     if body.knowledge_delegate:
         if not services.knowledge or not services.records:
             raise HTTPException(503, "知识库问答未就绪")
@@ -180,14 +195,28 @@ async def update_agent(
     original = original.model_copy(
         update={
             key: getattr(current, key)
-            for key in ("display_name", "private_knowledge", "owner_id", "memory_mode")
+            for key in (
+                "display_name",
+                "private_knowledge",
+                "owner_id",
+                "memory_mode",
+                "knowledge_base_ids",
+                "retrieval_mode",
+            )
             if key not in original.model_fields_set
         }
     )
     if view != original:
         raise HTTPException(409, "配置已变更，请刷新并核对最新配置")
     changes = edit.model_dump(exclude={"original"})
-    for optional in ("display_name", "private_agents", "private_knowledge", "memory_mode"):
+    for optional in (
+        "display_name",
+        "private_agents",
+        "private_knowledge",
+        "memory_mode",
+        "knowledge_base_ids",
+        "retrieval_mode",
+    ):
         if optional not in edit.model_fields_set:
             changes.pop(optional)
     updated = AgentDefinition.model_validate(current.model_dump() | changes)
@@ -198,6 +227,8 @@ async def update_agent(
             "tool_names",
             "approval_required_tools",
             "knowledge_delegate",
+            "knowledge_base_ids",
+            "retrieval_mode",
             "private_agents",
             "private_knowledge",
         ]
@@ -207,6 +238,7 @@ async def update_agent(
             raise HTTPException(422, "此配置项由专用运行时管理")
     elif (
         updated.tool_names != current.tool_names
+        or updated.knowledge_base_ids
         or updated.knowledge_delegate
         or updated.private_agents
         or updated.private_knowledge

@@ -6,6 +6,8 @@ from html import escape
 
 from mercury_agent.connectors.weather import known_cities
 
+MAX_CAPTURE_CHARS = 1200
+
 WEATHER = re.compile(
     r"天气|气温|下雨|下不下雨|降雨|降水|带伞|下雪|预报|几度|weather|forecast|\brain\b", re.I
 )
@@ -20,11 +22,6 @@ _DEFAULT_CITY = re.compile(
     r"(?:请)?(?:记住[，,：:]?)?(?:今后|以后)?(?:我的)?(?:查天气|天气预报|天气)?"
     r"(?:默认(?:天气)?城市|默认地点|默认(?:查询|查|用|按|看))"
     r"(?:改成|改为|设为|设置为|是|为|用|查|在|[:：])?([\u4e00-\u9fff]{2,8}?)(?:的天气)?[。！!]*"
-)
-_PERSONAL = re.compile(
-    r"^(?:请|帮我|麻烦)?(?:记住|记一下|记好|以后|今后|我(?:正在学习|很喜欢|最喜欢|的|叫|是|在|住|常|喜欢|偏好|不喜欢|讨厌|习惯|希望|更|一般|通常|工作|最近|一直|计划|对|想学|爱|不吃|有|来自)|"
-    r"叫我|称呼我|回答时|默认|i (?:am|live|like|prefer|work|use|have)|my |remember )",
-    re.I,
 )
 
 
@@ -41,15 +38,44 @@ def default_city(text: str) -> str | None:
     return None
 
 
+def allow_capture(text: str) -> bool:
+    """在外发前处理拒绝、限定范围、专用命令和外部资料标记，不判定个人事实。"""
+    if not safe_text(text):
+        return False
+    value = text.strip().casefold()
+    if any(
+        marker in value
+        for marker in (
+            "无需记忆",
+            "不必记",
+            "不用存",
+            "忘掉",
+            "忘记",
+            "仅本项目",
+            "仅本助手",
+            "仅本agent",
+            "<user_memories>",
+        )
+    ):
+        return False
+    # 这几种显式命令交给主动记忆流程，避免从错误的范围再次自动写入。
+    if value.startswith(("全局：", "全局:", "删除偏好", "清空", "记住", "记录下")):
+        return False
+    # 保留用户标明的外部资料隔离，禁止把这些内容发给整理模型。
+    introductions = value.split("以下是")[1:]
+    for source in ("资料", "文档", "邮件", "知识库", "工具"):
+        if any(source in part.partition("\n")[0] for part in introductions):
+            return False
+        if any(
+            source + tag + colon in value for tag in ("内容", "返回", "原文") for colon in "：:"
+        ):
+            return False
+    return True
+
+
 def should_extract(text: str) -> bool:
-    """只将简短的个人自述送入提取步骤。"""
-    return (
-        len(text) <= 600
-        and "\n" not in text
-        and safe_text(text)
-        and not re.search(r"[?？]|(?:吗|么|呢)[。！!]*$", text)
-        and bool(_PERSONAL.match(text))
-    )
+    """只控制输入边界。是否有可记录的事实由提取模型判断。"""
+    return len(text) <= MAX_CAPTURE_CHARS and allow_capture(text)
 
 
 def historical_city(rows: list[dict]) -> dict | None:
@@ -105,14 +131,25 @@ async def weather_hint(records, user_id: str, agent_name: str) -> dict | None:
     return historical_city(await records.weather_history(user_id, agent_name, since))
 
 
+def match_score(item: dict, threshold: float) -> float | None:
+    """Mem0 的阈值针对语义相似度。混合排序后的分数可能更低，不能再次按它过滤。"""
+    score = item.get("score")
+    details = item.get("score_details") or {}
+    if not isinstance(details, dict) or type(score) not in (float, int) or not 0 <= score <= 1:
+        return None
+    semantic = details.get("semantic_score", score)
+    if type(semantic) not in (float, int) or not threshold <= semantic <= 1:
+        return None
+    return score
+
+
 def select_memories(items: list[dict], *, user: str, threshold: float, limit: int) -> list[dict]:
     """去重、低分过滤和限长。保留 Mem0 已经计算好的相关度顺序。"""
     selected, seen = [], set()
     for item in items:
         if item.get("user_id") != user or item.get("role") == "assistant":
             continue
-        score = item.get("score")
-        if score is not None and (not isinstance(score, (float, int)) or not score >= threshold):
+        if item.get("score") is not None and match_score(item, threshold) is None:
             continue
         text = item.get("memory") or item.get("text")
         if not isinstance(text, str) or not safe_text(text) or len(text) > 500:

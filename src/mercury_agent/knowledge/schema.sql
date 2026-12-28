@@ -85,3 +85,67 @@ CREATE TABLE IF NOT EXISTS evaluations (
 CREATE TABLE IF NOT EXISTS vector_cleanup (
     job_id TEXT PRIMARY KEY, kb_id TEXT NOT NULL, queued_at TEXT NOT NULL
 );
+-- 知识图谱构建状态：每个版本一条。group_id 记录本版写入的图组，失败可重试。
+CREATE TABLE IF NOT EXISTS graph_jobs (
+    job_id TEXT PRIMARY KEY REFERENCES versions(job_id) ON DELETE CASCADE,
+    status TEXT NOT NULL, entity_count INTEGER NOT NULL DEFAULT 0,
+    relation_count INTEGER NOT NULL DEFAULT 0, error TEXT, updated_at TEXT NOT NULL,
+    group_id TEXT
+);
+-- 图组：按租户、知识库、相同访问权限与适用范围划分成员，组 ID 由服务端生成。
+CREATE TABLE IF NOT EXISTS graph_groups (
+    group_id TEXT PRIMARY KEY,
+    kb_id TEXT NOT NULL REFERENCES bases(id) ON DELETE CASCADE,
+    group_key TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('building','active','retired')),
+    created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS graph_group_latest ON graph_groups(kb_id,group_key,status);
+-- episode 溯源映射：Graphiti 的 episode 回指具体版本与切片，是检索核验与清理的唯一桥梁。
+CREATE TABLE IF NOT EXISTS graph_episodes (
+    episode_uuid TEXT PRIMARY KEY,
+    group_id TEXT NOT NULL,
+    job_id TEXT NOT NULL REFERENCES versions(job_id) ON DELETE CASCADE,
+    chunk_id TEXT NOT NULL, created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS graph_episode_job ON graph_episodes(job_id);
+CREATE INDEX IF NOT EXISTS graph_episode_group ON graph_episodes(group_id);
+-- Neo4j episode 删除的兜底队列；换组或删文档时先登记，索引线程串行补删。
+CREATE TABLE IF NOT EXISTS graph_cleanup (
+    episode_uuid TEXT PRIMARY KEY, group_id TEXT NOT NULL,
+    kb_id TEXT NOT NULL, queued_at TEXT NOT NULL
+);
+
+-- 文档版本是事实和证据的归属，物理删文档时级联清除历史及复用缓存。
+CREATE TABLE IF NOT EXISTS graph_policy(
+ kb TEXT PRIMARY KEY REFERENCES bases(id) ON DELETE CASCADE,
+ revision INTEGER NOT NULL, body TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS graph_extracts(
+ job TEXT NOT NULL REFERENCES versions(job_id) ON DELETE CASCADE,
+ chunk TEXT NOT NULL, digest TEXT NOT NULL, payload TEXT NOT NULL,
+ reused INTEGER NOT NULL, PRIMARY KEY(job,chunk)
+);
+CREATE INDEX IF NOT EXISTS extracted_by_digest ON graph_extracts(digest);
+-- 生效时冻结已经过本体、别名与审核的事实。新规则和缓存更新不改写历史。
+CREATE TABLE IF NOT EXISTS graph_snapshots(
+ job TEXT NOT NULL REFERENCES versions(job_id) ON DELETE CASCADE,
+ group_id TEXT NOT NULL, started TEXT NOT NULL, ended TEXT, facts TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS current_snapshot ON graph_snapshots(job) WHERE ended IS NULL;
+CREATE INDEX IF NOT EXISTS snapshots_by_group ON graph_snapshots(group_id,ended);
+CREATE TRIGGER IF NOT EXISTS stop_projection AFTER UPDATE OF status ON graph_jobs
+WHEN OLD.status='ready' AND NEW.status!='ready'
+BEGIN
+ UPDATE graph_snapshots SET ended=NEW.updated_at WHERE job=NEW.job_id AND ended IS NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS expire_projection AFTER UPDATE OF status ON graph_groups
+WHEN NEW.status='retired'
+BEGIN
+ UPDATE graph_snapshots SET ended=NEW.updated_at WHERE group_id=NEW.group_id AND ended IS NULL;
+END;
+CREATE TABLE IF NOT EXISTS graph_reviews(
+ doc TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+ fact_key TEXT NOT NULL, editor TEXT NOT NULL, updated TEXT NOT NULL,
+ body TEXT NOT NULL, PRIMARY KEY(doc,fact_key)
+);

@@ -6,7 +6,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from hashlib import sha256
 
-from mercury_agent.application.profile import INSTRUCTIONS, topic_for
+from mercury_agent.application.profile import INSTRUCTIONS, note_key
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS memory_clock(
@@ -30,6 +30,26 @@ CREATE TABLE IF NOT EXISTS memory_sources(
 CREATE INDEX IF NOT EXISTS ix_memory_sources ON memory_sources(message_id);
 CREATE TABLE IF NOT EXISTS memory_job_stats(
  job_id TEXT PRIMARY KEY REFERENCES memory_jobs(id) ON DELETE CASCADE, stats TEXT NOT NULL);
+-- 只存不透明的上下文标识。删会话、撤销原话或删除自动事实后，不能继续使用旧的 SDK 上文。
+CREATE TABLE IF NOT EXISTS memory_native_runs(
+ user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+ agent TEXT NOT NULL, thread TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+ token TEXT NOT NULL, PRIMARY KEY(user_id,agent,thread));
+CREATE TRIGGER IF NOT EXISTS memory_forget_input AFTER DELETE ON memory_inputs BEGIN
+ DELETE FROM memory_native_runs WHERE user_id=old.user_id AND thread=old.thread;
+END;
+CREATE TRIGGER IF NOT EXISTS memory_forget_exclusion AFTER INSERT ON memory_exclusions BEGIN
+ DELETE FROM memory_native_runs WHERE (user_id,thread) IN
+ (SELECT user_id,thread FROM memory_inputs WHERE message_id=new.message_id);
+END;
+CREATE TRIGGER IF NOT EXISTS memory_forget_version AFTER UPDATE OF state ON memory_cards
+ WHEN old.kind='fact' AND old.state='active' AND new.state<>'active' BEGIN
+ DELETE FROM memory_native_runs WHERE user_id=old.user_id AND thread=old.thread;
+END;
+CREATE TRIGGER IF NOT EXISTS memory_forget_card AFTER DELETE ON memory_cards
+ WHEN old.kind='fact' AND old.state='active' BEGIN
+ DELETE FROM memory_native_runs WHERE user_id=old.user_id AND thread=old.thread;
+END;
 """
 
 
@@ -54,11 +74,13 @@ def origin(message_id):
 
 
 def tick(db, user):
-    return db.execute(
+    # 写事务持有该用户的时钟行锁，读取的序号属于本次递增。
+    db.execute(
         """INSERT INTO memory_clock VALUES (?,1) ON CONFLICT(user_id)
-           DO UPDATE SET seq=seq+1 RETURNING seq""",
+           DO UPDATE SET seq=seq+1""",
         (user,),
-    ).fetchone()[0]
+    )
+    return db.execute("SELECT seq FROM memory_clock WHERE user_id=?", (user,)).fetchone()[0]
 
 
 def register(db, user_id, thread_id, message_id):
@@ -66,10 +88,11 @@ def register(db, user_id, thread_id, message_id):
     db.execute(
         """UPDATE conversation_messages AS m
            SET metadata_json=json_set(m.metadata_json,'$.memory_binding',
-               json_array(c.agent_name,t.default_scope,t.project))
-           FROM conversations c JOIN memory_threads t ON t.thread_id=c.id
-           WHERE c.id=? AND c.user_id=? AND m.conversation_id=c.id
-             AND m.user_id=c.user_id AND m.id=? AND m.role='user'""",
+               (SELECT json_array(c.agent_name,t.default_scope,t.project)
+                FROM conversations c JOIN memory_threads t ON t.thread_id=c.id
+                WHERE c.id=m.conversation_id AND c.user_id=m.user_id))
+           WHERE m.conversation_id=? AND m.user_id=? AND m.id=? AND m.role='user'
+             AND EXISTS (SELECT 1 FROM memory_threads WHERE thread_id=m.conversation_id)""",
         (thread_id, user_id, message_id),
     )
     db.execute(
@@ -82,6 +105,7 @@ def clear(db, user_id):
     from mercury_agent.application import memory_index, memory_suggestions
 
     memory_index.reset(db, user_id)
+    db.execute("DELETE FROM memory_native_runs WHERE user_id=?", (user_id,))
     memory_suggestions.clear(db, user_id)
     db.execute("DELETE FROM memory_inputs WHERE user_id=?", (user_id,))
     db.execute("DELETE FROM memory_guards WHERE user_id=?", (user_id,))
@@ -95,7 +119,7 @@ def signature(value):
 
 def signatures(topic, text):
     """只存主题、内容指纹。删除标记不复制记忆正文。"""
-    return {signature(v) for v in (topic, text, topic_for(text)) if v}
+    return {signature(v) for v in (topic, text, note_key(text)) if v}
 
 
 def _clause(text, start, stop):
@@ -122,11 +146,35 @@ def exclude_sources(db, card_id, *, keep=()):
         if not any(m == msg and a < right and b > left for m, a, b, _ in keep):
             removed.append((msg, left, right))
     db.executemany("INSERT OR IGNORE INTO memory_exclusions VALUES (?,?,?,'withdrawn')", removed)
+    # 一句「小林和小周是后端」可支撑两条事实。删除其中一条后，另一条仍生效，
+    # 但展示证据时不能顺带显示已删除的姓名。保留来源位置用于后续核验。
+    db.executemany(
+        """UPDATE memory_cards SET evidence='' WHERE kind='fact' AND state='active'
+           AND id<>? AND id IN (
+               SELECT card_id FROM memory_sources WHERE message_id=? AND stop>? AND start<?)""",
+        [(card_id, *span) for span in removed],
+    )
 
 
 def change_profile(db, user, field, old_value, new_value):
     if field != INSTRUCTIONS:
         change(db, user, "user", "", field, old_value, new_value)
+
+
+def withdraw_fact(db, user, scope, target, topic, content, card_id):
+    """撤下指定条目。阻止旧任务重写已删除内容，不永久封禁同一主题的其他成员。"""
+    seq = tick(db, user)
+    exclude_sources(db, card_id)
+    # 无来源的历史条目只能用主题序号挡住已排队的旧发言，后续同题新发言不受影响。
+    if not db.execute("SELECT 1 FROM memory_sources WHERE card_id=?", (card_id,)).fetchone():
+        db.execute(
+            "INSERT OR REPLACE INTO memory_guards VALUES (?,?,?,?,?,0)",
+            (user, scope, target, signature(topic), seq),
+        )
+    db.execute(
+        "INSERT OR REPLACE INTO memory_guards VALUES (?,?,?,?,?,1)",
+        (user, scope, target, signature(content), seq),
+    )
 
 
 def change(db, user, scope, target, topic, old_value, new_value):
@@ -245,7 +293,7 @@ def hold(db, turn, preview, source_quotes):
         """SELECT i.message_id,m.content FROM memory_inputs i
            JOIN conversation_messages m ON m.id=i.message_id
            WHERE i.user_id=? AND i.thread=? AND i.seq<? AND m.role='user'
-           AND coalesce(json_extract(m.metadata_json,'$.memory_excluded'),0)=0
+           AND coalesce(CAST(json_extract(m.metadata_json,'$.memory_excluded') AS SIGNED),0)=0
            ORDER BY i.seq DESC LIMIT 48""",
         (*owner, record[0]),
     ).fetchall()
@@ -302,7 +350,7 @@ def verified(db, user, thread, sources):
         if not db.execute(
             """SELECT 1 FROM memory_inputs i JOIN conversation_messages m ON i.message_id=m.id
                WHERE i.message_id=? AND i.user_id=? AND i.thread=? AND i.seq=?
-               AND coalesce(json_extract(m.metadata_json,'$.memory_excluded'),0)=0
+               AND coalesce(CAST(json_extract(m.metadata_json,'$.memory_excluded') AS SIGNED),0)=0
                AND NOT EXISTS(SELECT 1 FROM memory_exclusions e
                  WHERE e.message_id=i.message_id AND e.start<? AND e.stop>?)""",
             (message, user, thread, seq, stop, start),

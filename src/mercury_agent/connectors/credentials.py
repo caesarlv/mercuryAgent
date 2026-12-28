@@ -20,6 +20,8 @@ import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
+from mercury_agent.infra.sql_store import MySQLDatabase, connect, is_mysql
+
 _STATE_TTL = 600
 _BEARER = re.compile(r"[A-Za-z0-9._~+/-]+=*")
 
@@ -97,13 +99,14 @@ class OAuthConfig(BaseModel):
 class CredentialVault:
     def __init__(
         self,
-        db_path: Path,
+        db_path: Path | MySQLDatabase,
         encryption_key: str | None,
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
-        self._path = Path(db_path)
-        self._path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = db_path if isinstance(db_path, MySQLDatabase) else Path(db_path)
+        if isinstance(self._path, Path):
+            self._path.parent.mkdir(parents=True, exist_ok=True)
         self._transport = transport
         self._locks: WeakValueDictionary[tuple[str, str], asyncio.Lock] = WeakValueDictionary()
         try:
@@ -111,6 +114,11 @@ class CredentialVault:
         except (ValueError, TypeError):
             raise CredentialError(503, "invalid_vault_key", "凭据加密密钥格式错误。") from None
         with self._db() as db:
+            if is_mysql(db):
+                from .mysql_schema import CREDENTIALS
+
+                db.executescript(CREDENTIALS)
+                return
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS connector_credentials (
                     server TEXT NOT NULL, user_id TEXT NOT NULL,
@@ -137,13 +145,15 @@ class CredentialVault:
 
     @contextmanager
     def _db(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
-        db = sqlite3.connect(self._path, timeout=5)
-        db.row_factory = sqlite3.Row
+        db = connect(self._path, timeout=5)
         try:
-            with db:
-                if write:
-                    db.execute("BEGIN IMMEDIATE")
-                yield db
+            if write:
+                db.execute("BEGIN IMMEDIATE")
+            yield db
+            db.commit()
+        except Exception:
+            db.rollback()
+            raise
         finally:
             db.close()
 
@@ -161,6 +171,27 @@ class CredentialVault:
             raise CredentialError(
                 503, "vault_decrypt_failed", "无法解密凭据，请核对密钥。"
             ) from None
+
+    def owns_state(self, digest: str) -> bool:
+        with self._db() as db:
+            return (
+                db.execute(
+                    "SELECT 1 FROM connector_oauth_states WHERE digest=? "
+                    "AND used=0 AND expires_at>?",
+                    (digest, int(time.time())),
+                ).fetchone()
+                is not None
+            )
+
+    def bindings(self) -> set[tuple[str, str]]:
+        """启动时仅恢复已绑定的 (连接器, 账号) 索引，不读取令牌。"""
+        if not self.enabled:
+            return set()
+        with self._db() as db:
+            return {
+                (row[0], row[1])
+                for row in db.execute("SELECT server,user_id FROM connector_credentials")
+            }
 
     def has(self, server: str, user_id: str) -> bool:
         if not self.enabled:
@@ -248,7 +279,7 @@ class CredentialVault:
         configs: Mapping[str, OAuthConfig],
         *,
         issuer: str | None = None,
-        check_grant: Callable[[str, str], None] | None = None,
+        check_account: Callable[[str, str], None] | None = None,
         audiences: Mapping[str, str] | None = None,
     ) -> tuple[str, str]:
         """先原子消费 state 再换码，网络等待期间不持有数据库写锁。"""
@@ -271,9 +302,12 @@ class CredentialVault:
                 raise _bad_state()
             if config.issuer and config.issuer != issuer:
                 raise _bad_state()
-            db.execute("UPDATE connector_oauth_states SET used=1 WHERE digest=?", (digest,))
-        if check_grant is not None:
-            check_grant(server, user_id)
+            if not db.execute(
+                "UPDATE connector_oauth_states SET used=1 WHERE digest=? AND used=0", (digest,)
+            ).rowcount:
+                raise _bad_state()
+        if check_account is not None:
+            await asyncio.to_thread(check_account, server, user_id)
         tokens = await self._exchange(
             config,
             {
@@ -284,8 +318,8 @@ class CredentialVault:
             },
         )
         # 如果用户在换码期间撤销或重新发起授权，不得让旧回调恢复凭据。
-        if check_grant is not None:
-            check_grant(server, user_id)
+        if check_account is not None:
+            await asyncio.to_thread(check_account, server, user_id)
         with self._db(write=True) as db:
             if not db.execute(
                 "DELETE FROM connector_oauth_states WHERE digest=? AND used=1 AND expires_at>?",

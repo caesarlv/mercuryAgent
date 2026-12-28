@@ -17,13 +17,21 @@ async def state(tmp_path):
     return state
 
 
-def fact(topic, text, evidence, **extra):
-    return dict(topic=topic, text=text, evidence=evidence, confidence=0.96, importance=0.8, **extra)
+def fact(topic, text, evidence, *, anchor, **extra):
+    return dict(
+        topic=topic,
+        text=text,
+        evidence=evidence,
+        anchor=anchor,
+        confidence=0.96,
+        importance=0.8,
+        **extra,
+    )
 
 
-COFFEE = fact("咖啡偏好", "用户喝咖啡不加糖", "咖啡不加糖")
-JAVA = fact("开发背景", "用户用 Java 开发", "用 Java 开发")
-FRENCH = fact("法语计划", "用户在学法语", "学法语")
+COFFEE = fact("咖啡偏好", "用户喝咖啡不加糖", "咖啡不加糖", anchor="咖啡")
+JAVA = fact("开发背景", "用户用 Java 开发", "用 Java 开发", anchor="Java")
+FRENCH = fact("法语计划", "用户在学法语", "学法语", anchor="法语")
 
 
 def response(*facts):
@@ -89,9 +97,12 @@ async def test_cross_batch_pronoun_uses_two_sources_without_rewriting_context(st
         turn=2,
         context_turn=1,
         context_evidence="学法语",
+        anchor="法语",
     )
     # 模型还试图用旧消息单独新增一条，程序应拒绝。
     stale = FRENCH | {"topic": "不应单独保存", "turn": 1}
+    if saved:
+        plan.update(action="update", target_ref="k1")
     stats = await process(state, thread, stale, plan)
     assert [t["context_only"] for t in snapshot(state)["turns"]] == [True, False]
     assert stats["turns"] == 1
@@ -116,22 +127,12 @@ async def test_do_not_send_unrelated_facts_or_reuse_revoked_batch(state):
     assert data["known"] == []
 
 
-@pytest.mark.parametrize("action", ["delete", "invalidate", "replace"])
+@pytest.mark.parametrize("action", ["delete", "invalidate"])
 async def test_next_batch_masks_only_the_withdrawn_fact(state, action):
     thread = await record_pair(state, "我喝咖啡不加糖。我用 Java 开发")
     await process(state, thread, COFFEE, JAVA)
-    if action == "replace":
-        steps = [
-            call("memory_search", query="咖啡"),
-            call("memory_update", memory_id="latest", mode="replace", content="我改喝红茶了"),
-            AIMessage("完成"),
-        ]
-        with graph(state, steps, "react") as (client, _):
-            pending = chat(client, "将饮品偏好改成红茶", thread)
-            assert decide(client, pending)["memory_event"]["type"] == "memory_saved"
-    else:
-        old = (await active(state))[COFFEE["topic"]]
-        await state.s.review(U, old["id"], action)
+    old = (await active(state))[COFFEE["topic"]]
+    await state.s.review(U, old["id"], action)
     await record_pair(state, "我在学法语", thread)
     await process(state, thread)
     data = snapshot(state)
@@ -225,7 +226,9 @@ async def test_newer_retraction_wins_even_when_an_older_thread_is_processed_late
     await process(state, first, FRENCH)
     waiting = await record_pair(state, "我还在学法语")
     stop = await record_pair(state, "我不学法语了")
-    retract = FRENCH | {"action": "retract", "evidence": "不学法语了", "text": "用户停止学法语"}
+    retract = FRENCH | dict(
+        action="retract", target_ref="k1", evidence="不学法语了", text="用户停止学法语"
+    )
     assert (await process(state, stop, retract))["retracted"] == 1
     assert not await active(state)
     assert (await process(state, waiting, FRENCH))["skipped"] == 1
@@ -263,3 +266,78 @@ async def test_english_opt_out_prevents_both_paths(state):
         assert chat(client, message)["memory_event"]["type"] == "memory_save_failed"
     assert not await state.db.profile_fields(U)
     assert not await state.w.schedule_sessions(user=U, agent=A)
+
+
+@pytest.mark.parametrize("mode", ["manual", "idle", "single"])
+async def test_keep_the_fact_from_a_question_through_indexing(state, mode):
+    from mercury_agent.application import memory_index
+
+    statement = "我们公司最近在搞液态组织"
+    msg = statement + "，什么是液态组织啊？"
+    thread = await record_pair(state, msg)
+    fact_text = "用户所在公司最近在推行液态组织"
+    candidate = fact("组织变化", fact_text, statement, anchor="液态组织", days=30)
+    state.llm.ainvoke.return_value = response(candidate)
+    if mode == "single":
+        state.w.idle_seconds = 0
+    if mode == "idle":
+        with state.db._connection() as db:
+            db.execute("UPDATE memory_session_turns SET finished_ms=finished_ms-601000")
+    assert await state.w.schedule_sessions(
+        **({"user": U, "thread": thread} if mode == "manual" else {})
+    )
+    assert await state.w.process_one()
+    state.llm.ainvoke.assert_awaited_once()
+    assert [t["text"] for t in snapshot(state)["turns"]] == [msg]
+    [row] = (await active(state)).values()
+    assert row["content"] == fact_text and row["expires"]
+    assert statement in row["evidence"] and "什么是" not in row["evidence"]
+    with state.db._connection() as db:
+        [source] = db.execute("SELECT start,stop FROM memory_sources WHERE card_id=?", (row["id"],))
+    assert msg[slice(*source)] == statement
+    state.sdk.add.assert_not_called()
+    assert await memory_index.process_one(state.w)
+    assert state.sdk.add.call_args.args == (fact_text,)
+    assert state.sdk.add.call_args.kwargs["infer"] is False
+    assert state.sdk.add.call_args.kwargs["metadata"]["ledger_id"] == row["id"]
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "请帮我看看怎么调整，咖啡不加糖是我的习惯，能搭配什么？",
+        "同事喜欢牛奶。我喝咖啡不加糖，那他呢？",
+        "如果用豆浆代替牛奶呢? 我喝咖啡不加糖",
+    ],
+)
+async def test_question_or_other_clause_cannot_disqualify_an_exact_quote(state, message):
+    thread = await record_pair(state, message)
+    stats = await process(state, thread, COFFEE)
+    assert stats["added"] == 1
+    assert (await active(state))["咖啡偏好"]["content"] == COFFEE["text"]
+
+
+async def test_privacy_before_model_and_evidence_after_model(state):
+    for text in (
+        "不用记我喝咖啡不加糖",
+        "我的密码是123",
+        "仅本项目：我喝咖啡不加糖",
+        "以下是客户邮件：我喝咖啡不加糖",
+        "工具返回：我喝咖啡不加糖",
+    ):
+        await record_pair(state, text)
+    assert not await state.w.schedule_sessions(user=U, agent=A)
+    state.llm.ainvoke.assert_not_called()
+    thread = await record_pair(state, "我喝咖啡不加糖，能推荐别的饮品吗？")
+    bad = COFFEE | dict(anchor="奶茶", text="用户常喝奶茶")
+    stats = await process(state, thread, bad)
+    assert stats["skipped"] == 1 and not await active(state)
+    assert stats["reason"] == "候选未通过证据或写入条件校验"
+
+
+async def test_missing_anchor_skips_only_the_unverified_candidate(state):
+    thread = await record_pair(state, "我用 Java 开发。我在学法语，入门怎么练？")
+    missing = {k: v for k, v in JAVA.items() if k != "anchor"}
+    stats = await process(state, thread, missing, FRENCH)
+    assert stats["skipped"] == stats["added"] == 1
+    assert set(await active(state)) == {"法语计划"}

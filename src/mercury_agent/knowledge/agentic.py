@@ -14,6 +14,7 @@ from . import evidence, self_query
 from .config import Identity, Problem
 from .context import expand
 from .database import require_agent_access
+from .graph_search import graph_evidence
 from .ranking import bm25_text
 from .scope import Plan, QueryScope, plan
 from .search import elapsed
@@ -237,6 +238,33 @@ class AgenticRun:
             self.event(
                 "retrieve", "检索当前生效资料", start, count=len(hits), backend=result["backend"]
             )
+        graph_hits: list[dict] = []
+        if self.service.graph is not None:
+            start = perf_counter()
+            try:
+                for q in queries:
+                    graph_hits.extend(
+                        await asyncio.to_thread(
+                            graph_evidence,
+                            self.service.graph,
+                            self.service.db,
+                            self.actor,
+                            self.kb,
+                            q,
+                            getattr(self.service, "graph_max_hops", 2),
+                            allowed_docs=self.selected.allowed,
+                            excluded_chunks=self.selected.excluded_chunks,
+                        )
+                    )
+            except Problem:
+                raise
+            except Exception as exc:
+                _log.warning("知识问答图谱检索失败 (%s)", type(exc).__name__)
+            if graph_hits:
+                revision, _ = await asyncio.to_thread(self._snapshot)
+                self._check(revision)
+                batch.append(graph_hits)
+                self.event("retrieve", "补充图谱关联证据", start, count=len(graph_hits))
         start = perf_counter()
         hits = _pack(batch)
         extra = []

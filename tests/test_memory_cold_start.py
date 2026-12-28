@@ -29,20 +29,17 @@ def factory(tmp_path, monkeypatch):
         memory_milvus_uri="http://example.invalid:19530",
         ark_api_key="test",
     )
-    sdk, startup = Mock(), Mock()
+    sdk = Mock()
     monkeypatch.setenv("MEM0_DIR", str(tmp_path))
     monkeypatch.setenv("MEM0_TELEMETRY", "false")
     monkeypatch.setitem(sys.modules, "mem0", SimpleNamespace(Memory=sdk))
     monkeypatch.setitem(sys.modules, "volcenginesdkarkruntime", SimpleNamespace(Ark=Mock()))
-    monkeypatch.setattr(memory, "is_local_milvus", lambda _: True)
-    monkeypatch.setattr(memory, "start_local_milvus", startup)
-    return settings, sdk.from_config, startup
+    return settings, sdk.from_config
 
 
 def test_normal_start_and_config_errors(factory):
-    settings, build, startup = factory
+    settings, build = factory
     assert memory.create_mem0_client(settings) is build.return_value
-    startup.assert_called_once()
     with pytest.raises(ValueError, match="ARK_API_KEY"):
         memory.create_mem0_client(settings.model_copy(update={"ark_api_key": None}))
     with pytest.raises(ValueError):
@@ -62,12 +59,11 @@ def test_normal_start_and_config_errors(factory):
 
 
 def test_defer_transport_failure(factory):
-    settings, build, startup = factory
+    settings, build = factory
     build.side_effect = MilvusException(code=Status.CONNECT_FAILED)
     client = memory.create_mem0_client(settings)
     try:
         assert client.connecting
-        startup.assert_called_once()
     finally:
         client.close()
 

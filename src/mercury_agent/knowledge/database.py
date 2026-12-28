@@ -1,4 +1,4 @@
-"""本地数据层。按知识库授权，读写都在确定访问范围之后进行。"""
+"""关系数据层。按知识库授权，读写都在确定访问范围之后进行。"""
 
 import sqlite3
 from collections.abc import Iterator
@@ -8,6 +8,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
+from mercury_agent.infra.sql_store import MySQLDatabase, connect
 
 from . import fulltext
 from .config import Identity, Problem
@@ -62,17 +63,34 @@ def require_analysis_access(conn: sqlite3.Connection, kb_id: str) -> None:
 
 
 def audit(conn: sqlite3.Connection, actor: Identity, kb_id: str, action: str, target: str):
+    # 从事务内已授权的库取租户，避免连接级自定义函数及租户会话变量。
     conn.execute(
-        "INSERT INTO audit(tenant_id,actor,kb_id,action,target,created_at) VALUES (?,?,?,?,?,?)",
-        (actor.tenant_id, actor.user_id, kb_id, action, target, now()),
+        """INSERT INTO audit(tenant_id,actor,kb_id,action,target,created_at)
+           SELECT tenant_id,?,id,?,?,? FROM bases WHERE id=?""",
+        (actor.user_id, action, target, now(), kb_id),
     )
 
 
 class Database:
-    def __init__(self, path: Path):
-        self.path = path.expanduser().resolve()
+    def __init__(self, path: Path | MySQLDatabase):
+        self.mysql = path if isinstance(path, MySQLDatabase) else None
+        self.path = self.mysql if self.mysql else path.expanduser().resolve()
+        self.tenant = ""
+
+    @property
+    def lock_path(self) -> Path:
+        if self.mysql:
+            return self.mysql.data_dir / f"{self.mysql.name}.knowledge.lock"
+        return self.path.with_suffix(self.path.suffix + ".lock")
 
     def initialize(self):
+        if self.mysql:
+            # DDL 在 MySQL 中隐式提交。只在启动时建表，不在发布、删库事务里执行。
+            schema = Path(__file__).with_name("schema_mysql.sql").read_text(encoding="utf-8")
+            with self.connect() as conn:
+                conn.executescript(schema)
+            return
+
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(Path(__file__).with_name("schema.sql").read_text(encoding="utf-8"))
@@ -82,10 +100,10 @@ class Database:
 
     @contextmanager
     def connect(self, write: bool = False) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.path, timeout=15)
-        conn.row_factory = sqlite3.Row
+        conn = connect(self.path)
         try:
-            conn.execute("PRAGMA foreign_keys=ON")
+            if not self.mysql:
+                conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield conn
             conn.commit()
@@ -102,7 +120,7 @@ class Database:
             row = conn.execute(
                 """SELECT b.owner, m.access FROM bases b LEFT JOIN members m
                    ON m.kb_id=b.id AND m.user_id=? WHERE b.id=? AND b.tenant_id=?""",
-                (actor.user_id, kb_id, actor.tenant_id),
+                (actor.user_id, kb_id, (self.tenant or actor.tenant_id)),
             ).fetchone()
             if row is None:
                 raise missing()
@@ -123,9 +141,9 @@ class Database:
                           COALESCE(l.enabled,0) private_enabled,
                           (l.kb_id IS NULL AND COALESCE(a.enabled,1)) agent_enabled,
                           COUNT(d.id) document_count, COALESCE(SUM(v.chunk_count),0) chunk_count,
-                          COUNT(v.job_id) FILTER (WHERE v.vector_state='ready' AND v.native_ready
-                              AND (:model IS NULL OR v.embedding_model=:model))
-                              AS hybrid_document_count
+                          COUNT(CASE WHEN v.vector_state='ready' AND v.native_ready
+                             AND (:model IS NULL OR v.embedding_model=:model) THEN 1 END)
+                             AS hybrid_document_count
                    FROM bases b LEFT JOIN members m ON m.kb_id=b.id AND m.user_id=:user
                    LEFT JOIN agent_access a ON a.kb_id=b.id AND a.agent_name=:agent
                    LEFT JOIN agent_libraries l ON l.kb_id=b.id
@@ -133,10 +151,11 @@ class Database:
                    LEFT JOIN versions v ON v.document_id=d.id AND v.version=d.active_version
                    WHERE b.tenant_id=:tenant AND
                        (:admin OR b.owner=:user OR m.access IS NOT NULL)
-                   GROUP BY b.id ORDER BY b.created_at DESC""",
+                   GROUP BY b.id,m.access,l.agent_name,l.enabled,l.kb_id,a.enabled
+                   ORDER BY b.created_at DESC""",
                 {
                     "user": actor.user_id,
-                    "tenant": actor.tenant_id,
+                    "tenant": (self.tenant or actor.tenant_id),
                     "admin": actor.role == "admin",
                     "agent": KNOWLEDGE_AGENT,
                     "model": fingerprint,
@@ -145,6 +164,7 @@ class Database:
         result = []
         for row in rows:
             item = dict(row)
+            item["chunk_count"] = int(item["chunk_count"])
             item["semantic"] = bool(item["semantic"])
             item["agent_enabled"] = item["agent_enabled"] == 1
             item["private_enabled"] = bool(item["private_enabled"])
@@ -185,13 +205,16 @@ class Database:
                     (kb_id, agent_name, int(enabled)),
                 )
                 conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb_id,))
+                # 权限视图变化影响组划分：整库图组停用，全部有效文档重建到新组。
+                from . import graph_groups
+
+                graph_groups.retire_groups(conn, kb_id, whole_kb=True)
                 audit(
                     conn, actor, kb_id, "agent_enabled" if enabled else "agent_disabled", agent_name
                 )
         return {"agent_enabled": enabled}
 
-    @staticmethod
-    def _insert_base(conn, actor, name, description="", semantic=True) -> str:
+    def _insert_base(self, conn, actor, name, description="", semantic=True) -> str:
         if actor.role == "viewer":
             raise forbidden()
         kb_id = uid()
@@ -201,7 +224,7 @@ class Database:
                VALUES (?,?,?,?,?,?,?,?)""",
             (
                 kb_id,
-                actor.tenant_id,
+                (self.tenant or actor.tenant_id),
                 actor.user_id,
                 name,
                 description,
@@ -242,7 +265,13 @@ class Database:
                    LEFT JOIN members m ON m.kb_id=b.id AND m.user_id=?
                    WHERE l.agent_name=? AND b.tenant_id=? AND
                          (b.owner=? OR m.access IS NOT NULL OR ?)""",
-                (actor.user_id, agent_name, actor.tenant_id, actor.user_id, actor.role == "admin"),
+                (
+                    actor.user_id,
+                    agent_name,
+                    (self.tenant or actor.tenant_id),
+                    actor.user_id,
+                    actor.role == "admin",
+                ),
             ).fetchone()
             if not row:
                 raise missing()
@@ -262,7 +291,7 @@ class Database:
                 (agent_name,),
             ).fetchone()
             if library:
-                if library["tenant_id"] != actor.tenant_id or (
+                if library["tenant_id"] != (self.tenant or actor.tenant_id) or (
                     actor.user_id != library["owner"] and actor.role != "admin"
                 ):
                     raise missing()
@@ -284,7 +313,8 @@ class Database:
             elif enabled:
                 name = f"{display_name or agent_name} 专属知识库"
                 if conn.execute(
-                    "SELECT 1 FROM bases WHERE tenant_id=? AND name=?", (actor.tenant_id, name)
+                    "SELECT 1 FROM bases WHERE tenant_id=? AND name=?",
+                    ((self.tenant or actor.tenant_id), name),
                 ).fetchone():
                     name += f"（{uid()[:8]}）"
                 kb_id = self._insert_base(conn, actor, name, semantic=True)
@@ -313,6 +343,14 @@ class Database:
                 WHERE d.kb_id=? AND v.vector_state!='off'""",
                 (now(), kb),
             )
-            conn.execute(f"DROP TABLE {fulltext.table(kb)}")
-            conn.execute("DELETE FROM bases WHERE id=?", (kb,))
+            # 知识图谱 episode 全量排队补删；仅图谱开关开启时索引线程才会实际消费。
+            conn.execute(
+                """INSERT OR IGNORE INTO graph_cleanup
+                SELECT e.episode_uuid,e.group_id,?,? FROM graph_episodes e
+                JOIN graph_groups g ON g.group_id=e.group_id WHERE g.kb_id=?""",
+                (kb, now(), kb),
+            )
+            if not self.mysql:
+                conn.execute(f"DROP TABLE {fulltext.table(kb)}")
             audit(conn, actor, kb, "base_deleted", kb)
+            conn.execute("DELETE FROM bases WHERE id=?", (kb,))

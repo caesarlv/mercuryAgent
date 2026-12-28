@@ -23,7 +23,9 @@ MESSAGE = "我喝咖啡一律不加糖"
 async def setup(path):
     path.mkdir()
     state = await fixtures.make_state(path)
-    state.llm.ainvoke.return_value = fixtures.answer(topic=TOPIC, text=FACT, evidence="不加糖")
+    state.llm.ainvoke.return_value = fixtures.answer(
+        topic=TOPIC, text=FACT, evidence="不加糖", anchor="不加糖"
+    )
     return state
 
 

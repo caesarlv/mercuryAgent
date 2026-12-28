@@ -41,7 +41,6 @@ def test_bilingual_catalog_disambiguates_tools_on_the_same_server():
     for query, expected in {
         "明天带伞吗": "weather_get_forecast",
         "查一下空气质量": "weather_get_air_quality",
-        "做个思维导图": "mind_map_generate_mindmap",
         "联网搜索新闻": "volcengine_search_web_search",
         "新建文件夹": "local_filesystem_create_directory",
     }.items():
@@ -99,7 +98,7 @@ async def test_authorization_before_ranking_and_concurrent_calls():
         return user == "alice" or name != "qq_send"
 
     guard = ToolSelectorMiddleware(TOOLS, top_k=1, allowed=allowed)
-    framework = [{"name": "count_words"}, {"type": "web_search"}]
+    framework = [{"name": "count_words"}, {"type": "web_search"}, {"name": "search_tools"}]
     send = {"type": "function", "function": {"name": "qq_send"}}
     search = {"name": "qq_search"}
     request = ModelRequest(
@@ -109,6 +108,12 @@ async def test_authorization_before_ranking_and_concurrent_calls():
             HumanMessage("我要查询天气预报"),
             HumanMessage(content=[{"type": "text", "text": "发送邮件"}]),
             ToolMessage(content="查询天气预报", tool_call_id="untrusted"),
+            ToolMessage(
+                "已发现",
+                name="search_tools",
+                tool_call_id="find",
+                artifact={"selected": ["qq_send", "qq_search"]},
+            ),
         ],
     )
 
@@ -117,40 +122,45 @@ async def test_authorization_before_ranking_and_concurrent_calls():
             return await guard.awrap_model_call(request, _visible)
 
     alice, bob = await asyncio.gather(visible_for("alice"), visible_for("bob"))
-    assert alice == [*framework, send]
-    assert bob == [*framework, search]
-    assert len(request.tools) == 5
+    assert alice == [{"name": "search_tools"}, send]
+    assert bob == [{"name": "search_tools"}, search]
+    assert len(request.tools) == 6
     assert len(seen) == len(set(seen)) == 6
     assert not any(name == "calendar_list" for _, name in seen)
 
 
-async def test_small_authorized_set_preserved_even_for_follow_up():
+async def test_single_non_direct_tool_still_needs_discovery():
     guard = ToolSelectorMiddleware(TOOLS, top_k=1, allowed=lambda user, name: name == "qq_search")
     request = ModelRequest(
-        model=None, tools=[{"name": name} for name in TOOLS], messages=[HumanMessage("那昨天呢")]
+        model=None,
+        tools=[{"name": name} for name in [*TOOLS, "search_tools"]],
+        messages=[HumanMessage("那昨天呢")],
     )
-    assert await guard.awrap_model_call(request, _visible) == [{"name": "qq_search"}]
-    hits = preview_tools("那昨天呢", {"qq_search": TOOLS["qq_search"]}, 1)
-    assert hits[0]["name"] == "qq_search"
-    assert hits[0]["score"] == hits[0]["bm25"] == hits[0]["cosine"] == 0.0
+    assert await guard.awrap_model_call(request, _visible) == [{"name": "search_tools"}]
+    assert preview_tools("那昨天呢", {"qq_search": TOOLS["qq_search"]}, 1) == []
     assert preview_tools("那昨天呢", TOOLS, 1) == []
 
 
-async def test_short_follow_up_borrows_only_prior_user_question():
+async def test_follow_up_resets_discoveries_even_when_the_topic_matches():
     guard = ToolSelectorMiddleware(TOOLS, top_k=1, allowed=lambda *_: True)
     request = ModelRequest(
         model=None,
-        tools=[{"name": name} for name in TOOLS],
+        tools=[{"name": name} for name in [*TOOLS, "search_tools"]],
         messages=[
             HumanMessage("北京的天气预报"),
             AIMessage("发送邮件"),
-            ToolMessage(content="日程", tool_call_id="test"),
+            ToolMessage(
+                "日程",
+                tool_call_id="test",
+                name="search_tools",
+                artifact={"selected": ["weather_forecast"]},
+            ),
             HumanMessage("那上海呢？"),
         ],
     )
-    assert await guard.awrap_model_call(request, _visible) == [{"name": "weather_forecast"}]
+    assert await guard.awrap_model_call(request, _visible) == [{"name": "search_tools"}]
     request = request.override(messages=[*request.messages, HumanMessage("换成我的日程呢")])
-    assert await guard.awrap_model_call(request, _visible) == [{"name": "calendar_list"}]
+    assert await guard.awrap_model_call(request, _visible) == [{"name": "search_tools"}]
 
 
 class ScriptModel(BaseChatModel):
@@ -162,7 +172,14 @@ class ScriptModel(BaseChatModel):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        if isinstance(messages[-1], ToolMessage):
+        if isinstance(messages[-1], HumanMessage):
+            answer = AIMessage(
+                "",
+                tool_calls=[
+                    {"name": "search_tools", "args": {"query": "qq_send"}, "id": "discover"}
+                ],
+            )
+        elif messages[-1].name != "search_tools":
             answer = AIMessage("已处理")
         else:
             answer = AIMessage(
@@ -199,7 +216,9 @@ async def test_approval_checks_fresh_authority(revoke):
         if revoke:
             grants.clear()
         resumed = await agent.ainvoke(Command(resume={pending.id: {"type": "approve"}}), config)
-    result = next(m for m in resumed["messages"] if isinstance(m, ToolMessage))
+    result = next(
+        m for m in resumed["messages"] if isinstance(m, ToolMessage) and m.name == "qq_send"
+    )
     assert result.status == ("error" if revoke else "success")
     assert executed == ([] if revoke else ["sent"])
 
@@ -221,29 +240,32 @@ def test_weather_names_only_normalize_entire_city_names():
 
     for name in ("北京", "北京市", "中国北京市", "北京，中国"):
         args = {"city_name": name, "days": 2}
-        assert weather_arguments("get_forecast", args, read_only=True) == {
+        assert weather_arguments("get_forecast", args) == {
             "city_name": "Beijing",
             "days": 2,
         }
         assert args["city_name"] == name
-    assert weather_arguments("search_location", {"query": "上海市"}, read_only=True) == {
-        "query": "Shanghai"
-    }
+    assert weather_arguments("search_location", {"query": "上海市"}) == {"query": "Shanghai"}
     for name in ("北京市海淀区", "南京东路", "London", "香港岛"):
-        assert (
-            weather_arguments("get_forecast", {"city_name": name}, read_only=False)["city_name"]
-            == name
+        assert weather_arguments("get_forecast", {"city_name": name})["city_name"] == name
+
+
+@pytest.mark.parametrize("limit", [1, 2, 8])
+async def test_bound_search_survives_unrelated_wording_without_expanding_agent(limit):
+    search = "volcengine_search_web_search"
+    question = "glm5.4 在编码方面相较于glm5.3 有啥提升吗"
+    catalog = {**{f"docs_{i}": "资料查询" for i in range(10)}, search: "联网搜索"}
+    guard = ToolSelectorMiddleware(catalog, top_k=limit, allowed=lambda *_: True)
+    for bound in [True, False]:
+        available = {n: text for n, text in catalog.items() if bound or n != search}
+        request = ModelRequest(
+            model=None, tools=[{"name": n} for n in available], messages=[HumanMessage(question)]
         )
-
-
-def test_feishu_entrances_stay_together_only_when_both_authorized():
-    available = {
-        "feishu_cli_help": "飞书指南",
-        "middle": "飞书指南",
-        "feishu_cli_execute": "飞书查询",
-    }
-    names = [hit["name"] for hit in rank_tools("飞书指南", available, 2)]
-    assert set(names) == {"feishu_cli_execute", "feishu_cli_help"}
-    assert len(rank_tools("飞书指南", available, 1)) == 1
-    del available["feishu_cli_execute"]
-    assert {h["name"] for h in rank_tools("飞书指南", available, 2)} == set(available)
+        visible = await guard.awrap_model_call(request, _visible)
+        assert visible == ([{"name": search}] if bound else [])
+        assert [h["name"] for h in preview_tools(question, available, limit)] == [
+            t["name"] for t in visible
+        ]
+    crowded = preview_tools("资料查询", catalog, limit)
+    assert len(crowded) == min(3, limit) + 1
+    assert [hit["name"] for hit in crowded if hit.get("direct")] == [search]

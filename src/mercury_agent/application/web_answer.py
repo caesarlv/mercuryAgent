@@ -1,6 +1,7 @@
 """普通联网问答只引用本轮搜索得到的正文。站点、链接、日期由服务器填写。"""
 
 import re
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -31,7 +32,9 @@ def _link(source: Source) -> str:
 
 def rank(source: Source) -> tuple[bool, bool]:
     host = urlsplit(source.url).hostname or ""
-    return (not source.text, not host.endswith((".gov.cn", ".gov", ".edu.cn")))
+    official = host.endswith((".gov.cn", ".gov", ".edu.cn"))
+    weather = ("." + host).endswith((".weather.com.cn", ".cma.cn", ".nmc.cn"))
+    return (not source.text, not (official or weather))
 
 
 def excerpts(source: Source, offset: int, end: int) -> dict[int, str]:
@@ -112,6 +115,38 @@ def render(run: SearchRun, raw: str) -> str:
     return result
 
 
+def forecast_from_table(run: SearchRun, target: tuple[str, str] | None) -> str:
+    """模型未能给出有效引文时，只提取本轮已读的官方逐日预报表。"""
+    if not target:
+        return ""
+    city, day = target
+    when = run.today + timedelta(days=("今天", "明天", "后天").index(day))
+    # 中国天气网表格按最高温、最低温排列。日期和相对日必须同时匹配。
+    row = re.compile(
+        rf"(?<!\d)0?{when.day}日[（(]{day}[）)]\s*"
+        r"([晴阴多云小中大暴雨雪雾霾雷阵转冰冻夹风沙尘扬浮强伴有到]+)\s*"
+        r"(-?\d{1,2})℃?\s*/\s*(-?\d{1,2})℃"
+    )
+    for source in run.sources.values():
+        if source.published != run.today or not source.passages:
+            continue
+        if urlsplit(source.url).hostname not in {"www.weather.com.cn", "m.weather.com.cn"}:
+            continue
+        if not source.title.lstrip("【").startswith((city + "天气", city + "市天气")):
+            continue
+        for passage in source.passages.values():
+            match = row.search(passage)
+            if not match or passage not in source.text:
+                continue
+            sky, high, low = match.groups()
+            if -90 <= int(low) <= int(high) <= 60:
+                return (
+                    f"{city}{day}（{when.month}月{when.day}日）{sky}，气温 {low}～{high}℃。"
+                    f"\n\n来源：{_link(source)}"
+                )
+    return ""
+
+
 def incomplete(run: SearchRun) -> str:
     sources = sorted(run.sources.values(), key=rank)
     if not sources:
@@ -119,7 +154,7 @@ def incomplete(run: SearchRun) -> str:
             return "检索词可能含有隐私信息，未发送。请只提供公开名称或关键词。"
         if "来源受限" in run.issues:
             return "检索到了网页，但链接未通过检查，未能核实答案。"
-        if "检索超时" in run.issues or "模型调用超时" in run.issues:
+        if run.issues & {"检索超时", "模型调用超时", "工具调用超时", "查询超时"}:
             return "本次联网查询超时，未能核实答案，请稍后重试。"
         if not run.successes:
             return "本次联网检索未能完成，请稍后重试。"

@@ -72,11 +72,9 @@ async def _insert_result_with_retry(local_data: LocalDataService, record: dict) 
 
 async def _run_evaluation(cases: list[GoldenCase], base_url: str) -> int:
     settings = Settings()
-    database_path = Path(settings.sqlite_db_path).expanduser()
-    if not database_path.is_absolute():
-        database_path = Path.cwd() / database_path
+    from mercury_agent.infra.sql_store import database_for
 
-    local_data = LocalDataService(database_path)
+    local_data = LocalDataService(database_for(settings))
     await local_data.initialize()
     # 对话接口按 users.id 匹配 user_id；eval-user 用固定 id 幂等创建，
     # 与 local-user 隔离，避免评估对话污染真实用户的长期记忆。
@@ -138,9 +136,11 @@ async def _render_report(local_data: LocalDataService, run_id: str) -> Path:
     path = report.save_report(content, PROJECT_ROOT / "data" / "eval_reports", run_id)
 
     print(f"run {run_id[:8]} 完成：{metrics['ok_count']}/{metrics['total_cases']} ok")
-    print(f"事实正确率 {metrics['fact_rate']:.3f} | 拒答正确率 {metrics['refusal_rate']:.3f} "
-          f"| 平均 token/问 {metrics['avg_tokens']:.0f} | p95 延迟 {metrics['p95_latency_ms']}ms "
-          f"| 工具成功率 {metrics['tool_success_rate']:.3f}")
+    print(
+        f"事实正确率 {metrics['fact_rate']:.3f} | 拒答正确率 {metrics['refusal_rate']:.3f} "
+        f"| 平均 token/问 {metrics['avg_tokens']:.0f} | p95 延迟 {metrics['p95_latency_ms']}ms "
+        f"| 工具成功率 {metrics['tool_success_rate']:.3f}"
+    )
     if metrics["judge_error_count"]:
         print(f"注意：{metrics['judge_error_count']} 条 judge 调用失败，已单独统计")
     print(f"报告：{path}")

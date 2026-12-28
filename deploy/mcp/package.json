@@ -1,0 +1,10 @@
+{
+  "name": "mercury-mcp",
+  "private": true,
+  "type": "module",
+  "engines": {"node": ">=22.7.0"},
+  "dependencies": {
+    "@dangahagan/weather-mcp": "1.100.10",
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}

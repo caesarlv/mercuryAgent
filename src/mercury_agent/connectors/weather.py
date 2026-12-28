@@ -1,12 +1,8 @@
-"""天气 MCP 的中文地名适配和只读查询范围。"""
+"""天气 MCP 的中文地名适配。"""
 
 import re
 
-from langchain_core.tools import ToolException
-
-from .pool import ConnectorError
-
-# 新增动作须经确认才能加入只读清单，不能访问服务所在主机的收藏地点。
+# 只规范化查询工具的地名，不改动收藏名称。
 WEATHER_QUERIES = frozenset(
     {
         "get_weather_summary",
@@ -80,19 +76,8 @@ def known_cities(text: str) -> list[str]:
     return [city for city in _CITY_NAMES if city in text]
 
 
-def weather_arguments(upstream: str, args: dict, *, read_only: bool) -> dict:
+def weather_arguments(upstream: str, args: dict) -> dict:
     """原始参数通过 JSON schema 后再处理，不修改模型消息和已审批的参数。"""
-    if read_only:
-        if "location_name" in args:
-            raise ConnectorError("saved_location_forbidden")
-        if upstream not in {
-            "check_service_status",
-            "search_location",
-            "get_space_weather",
-        } and not (
-            (args.get("city_name") or "").strip() or {"latitude", "longitude"} <= args.keys()
-        ):
-            raise ToolException("天气只读查询需要城市名或经纬度，请向用户确认地点。")
     if upstream not in WEATHER_QUERIES:
         return args
     key = "query" if upstream == "search_location" else "city_name"
@@ -102,3 +87,48 @@ def weather_arguments(upstream: str, args: dict, *, read_only: bool) -> dict:
         if city in _CITY_NAMES:
             return {**args, key: _CITY_NAMES[city]}
     return args
+
+
+# 只识别缺地点的简短天气问句。不要因词表里没有某个区县就拒绝该地的查询。
+_NO_LOCATION = re.compile(
+    r"(?:请问|请|麻烦)?(?:帮我|给我)?(?:查一下|查查|查下|看看|看下|查询|查)?"
+    r"(?:当地|这里|这边|本地|我这边|我这里)?"
+    r"(?P<day>今天|明天|后天|今晚|明早|明晚|周末|这周末|下周|最近|现在)?的?"
+    r"(?:天气(?:预报)?|气温|温度|会不会下雨|下不下雨|会下雨|下雨|要不要带伞|需要带伞|会下雪)"
+    r"(?:怎么样|咋样|如何|好不好|好|多少度|几度|是多少|多少|情况)?[吗呢啊呀嘛]?[。？?！!]*"
+)
+
+
+def weather_clarification(questions: list[str]) -> str | None:
+    """仅使用同一会话近期的明确天气地点，不从无关历史推断用户位置。"""
+    current = re.sub(r"\s+", "", questions[-1])
+    match = _NO_LOCATION.fullmatch(current)
+    if not match:
+        return None
+    for index in range(len(questions) - 2, -1, -1):
+        previous = questions[index]
+        if _NO_LOCATION.fullmatch(previous.strip()):
+            continue
+        location_reply = index > 0 and _NO_LOCATION.fullmatch(questions[index - 1].strip())
+        if (location_reply or re.search("天气|气温|下雨|带伞|下雪", previous)) and len(
+            known_cities(previous)
+        ) == 1:
+            return None
+        break
+    return "你想查哪个城市或区县的天气？直接回复地名就行。"
+
+
+def forecast_target(questions: list[str]) -> tuple[str, str] | None:
+    """只给明确的单城市、单日天气问题启用预报表核对。"""
+    current = re.sub(r"\s+", "", questions[-1]).rstrip("。？?！!啊呀")
+    cities = known_cities(current)
+    if len(cities) != 1:
+        return None
+    city = cities[0]
+    query = current.replace(city + "市", city).replace(city, "", 1)
+    if not query and len(questions) > 1:
+        query = re.sub(r"\s+", "", questions[-2])
+    match = _NO_LOCATION.fullmatch(query)
+    if match and match["day"] in {"今天", "明天", "后天"}:
+        return city, match["day"]
+    return None

@@ -17,7 +17,7 @@ class ToolMetadata:
     """可供开发者检查的工具目录信息，不包含工具执行对象。"""
 
     name: str
-    source_type: Literal["python", "mcp", "cli"]
+    source_type: Literal["python", "mcp"]
     source_name: str
     upstream_name: str | None
     description: str
@@ -58,22 +58,13 @@ class ToolRegistry:
         expected_name = f"{server_name}_{upstream_name}"
         if tool.name != expected_name:
             raise ToolRegistryError(
-                f"MCP 工具公开名不符合命名约定：收到 {tool.name!r}，"
-                f"按来源应为 {expected_name!r}。"
+                f"MCP 工具公开名不符合命名约定：收到 {tool.name!r}，按来源应为 {expected_name!r}。"
             )
         self._register(
             tool,
             source_type="mcp",
             source_name=server_name,
             upstream_name=upstream_name,
-        )
-
-    def register_cli(self, tool: BaseTool, *, server_name: str, upstream_name: str) -> None:
-        """登记固定的本地 CLI 动作，公开名称与工具目录保持一致。"""
-        if tool.name != f"{server_name}_{upstream_name}":
-            raise ToolRegistryError(f"CLI 工具名与来源不符：{tool.name!r}")
-        self._register(
-            tool, source_type="cli", source_name=server_name, upstream_name=upstream_name
         )
 
     def register_discovered_mcp(
@@ -114,15 +105,12 @@ class ToolRegistry:
         selected_names: set[str] = set()
         for name in names:
             if name in selected_names:
-                raise ToolRegistryError(
-                    f"Agent {agent_name!r} 重复声明工具 {name!r}。"
-                )
+                raise ToolRegistryError(f"Agent {agent_name!r} 重复声明工具 {name!r}。")
             registered = self._tools.get(name)
             if registered is None:
                 available = ", ".join(sorted(self._tools)) or "（没有已注册工具）"
                 raise ToolRegistryError(
-                    f"Agent {agent_name!r} 引用了未注册的工具 {name!r}；"
-                    f"已注册工具：{available}。"
+                    f"Agent {agent_name!r} 引用了未注册的工具 {name!r}；已注册工具：{available}。"
                 )
             resolved.append(registered.implementation)
             selected_names.add(name)
@@ -136,7 +124,7 @@ class ToolRegistry:
         self,
         tool: BaseTool,
         *,
-        source_type: Literal["python", "mcp", "cli"],
+        source_type: Literal["python", "mcp"],
         source_name: str,
         upstream_name: str | None,
     ) -> None:

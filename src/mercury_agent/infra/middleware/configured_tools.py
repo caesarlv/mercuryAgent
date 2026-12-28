@@ -7,7 +7,7 @@ from langchain_core.messages import ToolMessage
 class ConfiguredTools(AgentMiddleware):
     def __init__(self, tools, skills):
         self.paths = {f"{path.rstrip('/')}/SKILL.md" for path in skills}
-        self.allowed = {tool.name for tool in tools}
+        self.allowed = {tool.name for tool in tools} | {"search_tools", "read_result"}
         if self.paths:
             self.allowed.add("read_file")
 

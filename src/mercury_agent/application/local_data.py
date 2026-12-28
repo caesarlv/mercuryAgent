@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -14,7 +15,11 @@ from typing import Any
 from uuid import uuid4
 
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
+from mercury_agent.application import accounts, image_catalog
 from mercury_agent.core.errors import ResourceConflictError, ResourceNotFoundError
+from mercury_agent.infra.sql_store import MySQLDatabase, connect, is_mysql
+
+logger = logging.getLogger(__name__)
 
 
 def _now() -> str:
@@ -97,20 +102,27 @@ def _migrate_checkpoint_owners(db: sqlite3.Connection) -> None:
 
 
 class LocalDataService:
-    """通过独立业务表管理用户、会话和消息；与 LangGraph checkpoint 共用文件。"""
+    """通过独立业务表管理用户、会话、消息和记忆。"""
 
-    def __init__(self, database_path: Path) -> None:
+    def __init__(self, database_path: Path | MySQLDatabase) -> None:
         self._database_path = database_path
+        self.accounts = accounts.AccountStore(self._connection)
         # 有后台消费者时才登记新消息。启动时不扫描历史对话。
         self.track_memory_sessions = False
+        self.memory_per_turn = False
+        self.memory_graph_enabled = False
+        self.memory_wake: Callable[[], None] | None = None
+
+    def images(self, bucket: str) -> image_catalog.ImageCatalog:
+        return image_catalog.ImageCatalog(self._connection, bucket)
 
     async def initialize(self) -> None:
         await asyncio.to_thread(self._initialize)
 
     def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self._database_path, timeout=15)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
+        connection = connect(self._database_path, timeout=15)
+        if not is_mysql(connection):
+            connection.execute("PRAGMA foreign_keys = ON")
         return connection
 
     @contextmanager
@@ -126,139 +138,161 @@ class LocalDataService:
             connection.close()
 
     def _initialize(self) -> None:
-        from mercury_agent.application.memory_store import SCHEMA
-
         with self._connection() as connection:
-            connection.executescript(
-                """
-                BEGIN IMMEDIATE;
-                CREATE TABLE IF NOT EXISTS mercury_migrations (
-                    name TEXT PRIMARY KEY,
-                    applied_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS users (
-                    id TEXT PRIMARY KEY,
-                    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
-                    display_name TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS user_profile (
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    field TEXT NOT NULL,
-                    value TEXT NOT NULL,
-                    source TEXT NOT NULL,
-                    updated_at TEXT NOT NULL,
-                    PRIMARY KEY(user_id, field)
-                );
-                CREATE TABLE IF NOT EXISTS profile_on_demand (
-                    user_id TEXT NOT NULL, field TEXT NOT NULL,
-                    PRIMARY KEY (user_id,field),
-                    FOREIGN KEY (user_id,field) REFERENCES user_profile(user_id,field)
-                        ON DELETE CASCADE
-                );
-                CREATE TABLE IF NOT EXISTS memory_translations (
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    memory_id TEXT NOT NULL,
-                    original_digest TEXT NOT NULL,
-                    translated TEXT NOT NULL,
-                    PRIMARY KEY(user_id,memory_id)
-                );
-                CREATE TABLE IF NOT EXISTS memory_preferences (
-                    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-                    weather_city TEXT NOT NULL DEFAULT '',
-                    recent_enabled INTEGER NOT NULL DEFAULT 1,
-                    recent_since TEXT NOT NULL DEFAULT '',
-                    source TEXT NOT NULL DEFAULT 'manual',
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS conversations (
-                    id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    title TEXT NOT NULL,
-                    agent_name TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_conversations_user_updated
-                    ON conversations(user_id, updated_at DESC);
-                CREATE TABLE IF NOT EXISTS conversation_messages (
-                    id TEXT PRIMARY KEY,
-                    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-                    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                    role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
-                    content TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT 'completed',
-                    metadata_json TEXT NOT NULL DEFAULT '{}',
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_messages_conversation_created
-                    ON conversation_messages(conversation_id, created_at);
-                CREATE TABLE IF NOT EXISTS managed_skills (
-                    name TEXT PRIMARY KEY,
-                    version TEXT NOT NULL,
-                    description TEXT NOT NULL,
-                    object_key TEXT NOT NULL UNIQUE,
-                    created_at TEXT NOT NULL,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS agent_skill_bindings (
-                    agent_name TEXT NOT NULL,
-                    skill_name TEXT NOT NULL,
-                    created_at TEXT NOT NULL,
-                    PRIMARY KEY (agent_name, skill_name)
-                );
-                CREATE TABLE IF NOT EXISTS agent_skill_binding_sets (
-                    agent_name TEXT PRIMARY KEY,
-                    updated_at TEXT NOT NULL
-                );
-                CREATE TABLE IF NOT EXISTS eval_runs (
-                    run_id TEXT PRIMARY KEY,
-                    started_at TEXT NOT NULL,
-                    finished_at TEXT,
-                    total_cases INTEGER NOT NULL DEFAULT 0,
-                    config_json TEXT NOT NULL DEFAULT '{}'
-                );
-                CREATE TABLE IF NOT EXISTS eval_results (
-                    id TEXT PRIMARY KEY,
-                    run_id TEXT NOT NULL,
-                    case_id TEXT NOT NULL,
-                    question TEXT NOT NULL,
-                    answer TEXT NOT NULL,
-                    trap INTEGER NOT NULL DEFAULT 0,
-                    tool_calls_json TEXT NOT NULL DEFAULT '[]',
-                    token_usage_json TEXT NOT NULL DEFAULT '{}',
-                    scores_json TEXT NOT NULL DEFAULT '{}',
-                    latency_ms INTEGER NOT NULL DEFAULT 0,
-                    status TEXT NOT NULL,
-                    created_at TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS ix_eval_results_run
-                    ON eval_results(run_id, created_at);
-                """
-                + SCHEMA
+            if is_mysql(connection):
+                from mercury_agent.application.mysql_schema import initialize
+
+                initialize(connection, self.memory_graph_enabled)
+            else:
+                self._initialize_sqlite(connection)
+            for statement in accounts.SCHEMA:
+                connection.execute(statement)
+            connection.execute(
+                """CREATE TABLE IF NOT EXISTS web_sessions (
+                    digest CHAR(64) PRIMARY KEY, user_id VARCHAR(128) NOT NULL,
+                    key_binding CHAR(64) NOT NULL, expires_at BIGINT NOT NULL,
+                    FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
+                )"""
             )
-            # 在补建默认用户之前核对历史归属。标记、图和写入记录随初始化一起提交或回滚。
-            _migrate_checkpoint_owners(connection)
-            binding_foreign_keys = connection.execute(
-                "PRAGMA foreign_key_list(agent_skill_bindings)"
-            ).fetchall()
-            if binding_foreign_keys:
-                # Skill 既可来自 TOS，也可来自本地 TOML；绑定表不应把来源限制为托管表。
-                connection.execute("DROP TABLE agent_skill_bindings")
-                connection.execute(
-                    """CREATE TABLE agent_skill_bindings (
-                        agent_name TEXT NOT NULL,
-                        skill_name TEXT NOT NULL,
-                        created_at TEXT NOT NULL,
-                        PRIMARY KEY (agent_name, skill_name)
-                    )"""
-                )
             now = _now()
             connection.execute(
                 """INSERT OR IGNORE INTO users (id, username, display_name, created_at, updated_at)
                    VALUES (?, ?, ?, ?, ?)""",
                 ("local-user", "local-user", "本地学习用户", now, now),
+            )
+
+    def _initialize_sqlite(self, connection: sqlite3.Connection) -> None:
+        from mercury_agent.application import memory_graph_queue
+        from mercury_agent.application.memory_store import SCHEMA
+
+        connection.executescript(
+            """
+            BEGIN IMMEDIATE;
+            CREATE TABLE IF NOT EXISTS mercury_migrations (
+                name TEXT PRIMARY KEY,
+                applied_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS user_profile (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                field TEXT NOT NULL,
+                value TEXT NOT NULL,
+                source TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                PRIMARY KEY(user_id, field)
+            );
+            CREATE TABLE IF NOT EXISTS profile_on_demand (
+                user_id TEXT NOT NULL, field TEXT NOT NULL,
+                PRIMARY KEY (user_id,field),
+                FOREIGN KEY (user_id,field) REFERENCES user_profile(user_id,field)
+                    ON DELETE CASCADE
+            );
+            CREATE TABLE IF NOT EXISTS memory_translations (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                memory_id TEXT NOT NULL,
+                original_digest TEXT NOT NULL,
+                translated TEXT NOT NULL,
+                PRIMARY KEY(user_id,memory_id)
+            );
+            CREATE TABLE IF NOT EXISTS memory_preferences (
+                user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+                weather_city TEXT NOT NULL DEFAULT '',
+                recent_enabled INTEGER NOT NULL DEFAULT 1,
+                recent_since TEXT NOT NULL DEFAULT '',
+                source TEXT NOT NULL DEFAULT 'manual',
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS conversations (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                agent_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_conversations_user_updated
+                ON conversations(user_id, updated_at DESC);
+            CREATE TABLE IF NOT EXISTS conversation_messages (
+                id TEXT PRIMARY KEY,
+                conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                role TEXT NOT NULL CHECK(role IN ('user', 'assistant')),
+                content TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'completed',
+                metadata_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_messages_conversation_created
+                ON conversation_messages(conversation_id, created_at);
+            CREATE TABLE IF NOT EXISTS managed_skills (
+                name TEXT PRIMARY KEY,
+                version TEXT NOT NULL,
+                description TEXT NOT NULL,
+                object_key TEXT NOT NULL UNIQUE,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS agent_skill_bindings (
+                agent_name TEXT NOT NULL,
+                skill_name TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                PRIMARY KEY (agent_name, skill_name)
+            );
+            CREATE TABLE IF NOT EXISTS agent_skill_binding_sets (
+                agent_name TEXT PRIMARY KEY,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS eval_runs (
+                run_id TEXT PRIMARY KEY,
+                started_at TEXT NOT NULL,
+                finished_at TEXT,
+                total_cases INTEGER NOT NULL DEFAULT 0,
+                config_json TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE TABLE IF NOT EXISTS eval_results (
+                id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                case_id TEXT NOT NULL,
+                question TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                trap INTEGER NOT NULL DEFAULT 0,
+                tool_calls_json TEXT NOT NULL DEFAULT '[]',
+                token_usage_json TEXT NOT NULL DEFAULT '{}',
+                scores_json TEXT NOT NULL DEFAULT '{}',
+                latency_ms INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_eval_results_run
+                ON eval_results(run_id, created_at);
+            """
+            + image_catalog.SCHEMA
+            + SCHEMA
+            + (memory_graph_queue.SCHEMA if self.memory_graph_enabled else "")
+        )
+        if self.memory_graph_enabled:
+            memory_graph_queue.set_enabled(connection, True)
+        # 在补建默认用户之前核对历史归属。标记、图和写入记录随初始化一起提交或回滚。
+        _migrate_checkpoint_owners(connection)
+        binding_foreign_keys = connection.execute(
+            "PRAGMA foreign_key_list(agent_skill_bindings)"
+        ).fetchall()
+        if binding_foreign_keys:
+            # Skill 既可来自 TOS，也可来自本地 TOML；绑定表不应把来源限制为托管表。
+            connection.execute("DROP TABLE agent_skill_bindings")
+            connection.execute(
+                """CREATE TABLE agent_skill_bindings (
+                    agent_name TEXT NOT NULL,
+                    skill_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    PRIMARY KEY (agent_name, skill_name)
+                )"""
             )
 
     async def upsert_managed_skill(
@@ -386,6 +420,66 @@ class LocalDataService:
                    VALUES (?, ?, ?, ?, ?)""",
                 (user_id, user_id, display_name, now, now),
             )
+
+    def registered_ids(self) -> set[str]:
+        with self._connection() as db:
+            return {
+                row[0]
+                for row in db.execute(
+                    f"""SELECT a.user_id {accounts.ACCOUNT_SOURCE}
+                        WHERE {accounts.ACTIVE} AND a.provisioned=0"""
+                )
+            }
+
+    def is_registered(self, user_id: str) -> bool:
+        with self._connection() as db:
+            return (
+                db.execute(
+                    f"""SELECT 1 {accounts.ACCOUNT_SOURCE}
+                        WHERE a.user_id=? AND {accounts.ACTIVE} AND a.provisioned=0""",
+                    (user_id,),
+                ).fetchone()
+                is not None
+            )
+
+    def issue_web_session(self, user, digest, binding, now, expires_at, *, replace=None):
+        with self._connection() as db:
+            created = db.execute(
+                f"""INSERT INTO web_sessions(digest,user_id,key_binding,expires_at)
+                    SELECT ?,a.user_id,?,? {accounts.ACCOUNT_SOURCE}
+                    WHERE a.user_id=? AND {accounts.ACTIVE}""",
+                (digest, binding, expires_at, user),
+            )
+            if not created.rowcount:
+                return False
+            db.execute("DELETE FROM web_sessions WHERE expires_at<=? OR digest=?", (now, replace))
+        return True
+
+    def web_session(self, digest, now):
+        with self._connection() as db:
+            return db.execute(
+                f"""SELECT s.user_id, s.key_binding, s.expires_at, a.password_hash,
+                           {accounts.MEMBER_FIELDS}
+                    {accounts.ACCOUNT_SOURCE} JOIN users u ON u.id=a.user_id
+                    JOIN web_sessions s ON s.user_id=a.user_id
+                    WHERE {accounts.ACTIVE} AND s.digest=? AND s.expires_at>?""",
+                (digest, now),
+            ).fetchone()
+
+    def revoke_web_session(self, digest):
+        with self._connection() as db:
+            db.execute("DELETE FROM web_sessions WHERE digest=?", (digest,))
+
+    def provision(self, users):
+        """由部署清单提供稳定 ID，成员下线只撤销令牌，保留原数据。"""
+        stamp = _now()
+        with self._connection() as db:
+            for user in users:
+                db.execute(
+                    """INSERT INTO users VALUES (?,?,?,?,?)
+                                ON CONFLICT(id) DO NOTHING""",
+                    (user, user, user, stamp, stamp),
+                )
 
     async def create_user(self, *, username: str, display_name: str) -> dict[str, Any]:
         return await asyncio.to_thread(self._create_user, username, display_name)
@@ -562,6 +656,8 @@ class LocalDataService:
                     now,
                 ),
             )
+            if attachments:
+                image_catalog.link_images(connection, message_id, user_id, attachments)
             # 发言顺序在请求入口确定，审批或生成回复的耗时不会改变顺序。
             memory_decisions.register(connection, user_id, conversation_id, message_id)
 
@@ -578,12 +674,17 @@ class LocalDataService:
                 ).fetchone()
                 if not owner:
                     raise ResourceNotFoundError("conversation_not_found")
+                scalar = (
+                    "json_unquote(json_extract(metadata_json, '{}'))"
+                    if is_mysql(conn)
+                    else ("json_extract(metadata_json, '{}')")
+                )
                 rows = conn.execute(
-                    """SELECT id, role, content, json_extract(metadata_json,'$.kb_id') AS kb,
-                       json_extract(metadata_json,'$.status') AS state,
-                       json_extract(metadata_json,'$.pending_scope') AS pending
-                       FROM conversation_messages WHERE conversation_id=? AND user_id=?
-                       ORDER BY rowid DESC LIMIT 4""",
+                    f"""SELECT id,role,content,{scalar.format("$.kb_id")} AS kb,
+                        {scalar.format("$.status")} AS state,
+                        json_extract(metadata_json,'$.pending_scope') AS pending
+                        FROM conversation_messages WHERE conversation_id=? AND user_id=?
+                        ORDER BY rowid DESC LIMIT 4""",
                     (thread_id, user_id),
                 ).fetchall()
             if not rows and owner[0] == KNOWLEDGE_AGENT:
@@ -678,11 +779,13 @@ class LocalDataService:
 
     @staticmethod
     def _pending_reply(db, user_id, conversation_id, interrupt_id):
+        value = "json_extract(metadata_json,'$.approval.interrupt_id')"
+        if is_mysql(db):
+            value = f"json_unquote({value}) COLLATE utf8mb4_0900_bin"
         return db.execute(
-            """SELECT * FROM conversation_messages
+            f"""SELECT * FROM conversation_messages
                WHERE conversation_id=? AND user_id=? AND role='assistant'
-                 AND status='waiting_approval'
-                 AND json_extract(metadata_json,'$.approval.interrupt_id')=?""",
+                 AND status='waiting_approval' AND {value}=?""",
             (conversation_id, user_id, interrupt_id),
         ).fetchone()
 
@@ -719,7 +822,7 @@ class LocalDataService:
         resume_interrupt_id: str | None = None,
         can_write=None,
     ) -> dict[str, Any]:
-        return await asyncio.to_thread(
+        result, queued = await asyncio.to_thread(
             self._save_assistant_message,
             user_id,
             conversation_id,
@@ -730,6 +833,14 @@ class LocalDataService:
             resume_interrupt_id,
             can_write,
         )
+        # 写事务已提交，这里已回到 FastAPI 所在事件循环，可以安全通知消费者。
+        if queued and self.memory_wake:
+            try:
+                self.memory_wake()
+            except Exception as exc:
+                # 唤醒只用于降低延迟。任务已持久化，轮询仍能消费，聊天回复无需重试。
+                logger.warning("memory_wake_failed error=%s", type(exc).__name__)
+        return result
 
     def _save_assistant_message(
         self,
@@ -741,7 +852,7 @@ class LocalDataService:
         user_message_id: str | None,
         resume_interrupt_id: str | None,
         can_write,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], bool]:
         from mercury_agent.application import memory_decisions
 
         now = _now()
@@ -766,10 +877,10 @@ class LocalDataService:
                 )
                 if not pending:
                     # 审批期间原回复已删除，或旧记录没有配对依据，不补写孤立回复。
-                    return {}
+                    return {}, False
                 saved = json.loads(pending["metadata_json"])
                 if saved.get("user_message_id", "") != user_message_id:
-                    return {}
+                    return {}, False
                 saved.pop("approval", None)
                 if saved.get("activity"):
                     metadata["activity"] = saved["activity"] + metadata.get("activity", [])
@@ -779,19 +890,20 @@ class LocalDataService:
                 origin = memory_decisions.current.get()
                 if origin and origin.resumed_existing:
                     # 即使原回复已删除，也不能把旧中断配给图未处理的新发言。
+                    flag = "CAST('true' AS JSON)" if is_mysql(connection) else "json('true')"
                     connection.execute(
-                        """UPDATE conversation_messages
+                        f"""UPDATE conversation_messages
                            SET metadata_json=json_set(
-                               metadata_json,'$.memory_excluded',json('true'))
+                               metadata_json,'$.memory_excluded',{flag})
                            WHERE id=? AND conversation_id=? AND user_id=? AND role='user'""",
                         (user_message_id, conversation_id, user_id),
                     )
-                    return {}
+                    return {}, False
                 existing = self._pending_reply(
                     connection, user_id, conversation_id, approval["interrupt_id"]
                 )
                 if existing:
-                    return self._message_dict(existing)
+                    return self._message_dict(existing), False
             memory_decisions.allow_remainder(connection, user_message_id, metadata)
             serialized_metadata = json.dumps(metadata, ensure_ascii=False)
             if pending is None:
@@ -823,15 +935,18 @@ class LocalDataService:
                 "UPDATE conversations SET updated_at = ? WHERE id = ?",
                 (now, conversation_id),
             )
+            queued_job = None
             if (
                 self.track_memory_sessions
-                and status == "completed"
+                # 回复失败的轮次也登记：用户发言是有效输入，不能因回复失败丢掉记忆提取。
+                # 失败轮必须有显式配对；完成轮维持旧行为，允许由登记逻辑补找上一条发言。
+                and (status == "completed" or user_message_id)
                 and content.strip()
                 and user_message_id != ""
             ):
                 from mercury_agent.application.memory_session import track_turn
 
-                track_turn(
+                queued_job = track_turn(
                     connection,
                     user_id,
                     conversation_id,
@@ -840,11 +955,12 @@ class LocalDataService:
                     now,
                     message_id=user_message_id,
                     can_write=can_write,
+                    per_turn=self.memory_per_turn,
                 )
             row = connection.execute(
                 "SELECT * FROM conversation_messages WHERE id = ?", (message_id,)
             ).fetchone()
-        return self._message_dict(row)
+        return self._message_dict(row), queued_job is not None
 
     async def profile_fields(self, user_id: str) -> dict:
         def read():
@@ -1023,10 +1139,10 @@ class LocalDataService:
                VALUES (?,coalesce(?,''),coalesce(?,1),?,?,?)
                ON CONFLICT(user_id) DO UPDATE SET
                weather_city=coalesce(?,weather_city),
+               recent_since=CASE WHEN recent_enabled=0 AND ?=1 THEN excluded.updated_at
+                                 WHEN recent_since>excluded.recent_since THEN recent_since
+                                 ELSE excluded.recent_since END,
                recent_enabled=coalesce(?,recent_enabled),
-               recent_since=CASE WHEN recent_enabled=0 AND ?=1
-                                 THEN excluded.updated_at
-                                 ELSE max(recent_since,excluded.recent_since) END,
                source=CASE WHEN ? IS NULL THEN source ELSE excluded.source END,
                updated_at=excluded.updated_at""",
             (
@@ -1078,7 +1194,8 @@ class LocalDataService:
                        FROM conversation_messages m JOIN conversations c ON c.id=m.conversation_id
                        WHERE c.user_id=? AND c.agent_name=? AND m.user_id=? AND m.role='user'
                        AND m.created_at>? AND length(m.content)<=80 AND m.status='completed'
-                       AND coalesce(json_extract(m.metadata_json,'$.memory_excluded'),0)=0
+                       AND coalesce(CAST(json_extract(m.metadata_json,'$.memory_excluded')
+                                         AS SIGNED),0)=0
                        AND (SELECT r.role || ':' || r.status FROM conversation_messages r
                             WHERE r.conversation_id=m.conversation_id AND r.user_id=m.user_id
                             AND r.rowid>m.rowid

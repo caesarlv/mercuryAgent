@@ -50,6 +50,7 @@ async def signal(
                 text=text,
                 action="suggest",
                 evidence=text,
+                anchor=text[:2],
                 confidence=0.9,
                 importance=0.5,
             ),
@@ -155,11 +156,17 @@ async def test_worker_suggests_without_writing_personal_facts_or_index(store):
     store.records.track_memory_sessions = True
     message = "请对照 Java 讲解 Python"
     fact = SessionFact(
-        topic=TOPIC, text=TEXT, action="suggest", evidence=message, confidence=0.9, importance=0.6
+        topic=TOPIC,
+        text=TEXT,
+        action="suggest",
+        evidence=message,
+        anchor="Java",
+        confidence=0.9,
+        importance=0.6,
     )
     response = SimpleNamespace(content=json.dumps({"facts": [fact.model_dump()]}))
     model = Mock(ainvoke=AsyncMock(return_value=response))
-    worker = MemoryWorker(SimpleNamespace(store=store), model, 3600)
+    worker = MemoryWorker(SimpleNamespace(store=store), model, 3600, per_turn=False)
     for _ in range(3):
         thread = await store.records.get_or_create_for_chat(
             user_id=USER, agent_name=AGENT, conversation_id=None, message=message

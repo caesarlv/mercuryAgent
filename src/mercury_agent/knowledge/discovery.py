@@ -121,10 +121,7 @@ async def _propose(model, known: list[str], sources: list[dict]) -> list[_Propos
         HumanMessage(content=json.dumps(data, ensure_ascii=False)),
     ]
     if isinstance(model, BaseChatModel):
-        extra = {}
-        if getattr(model, "model_name", None) == "deepseek-v4-pro":
-            extra["extra_body"] = {"thinking": {"type": "disabled"}}
-        model = model.bind(max_tokens=2600, **extra)
+        model = model.bind(max_tokens=2600)
     async with asyncio.timeout(30):
         reply = await model.ainvoke(messages)
     raw = reply.content

@@ -9,7 +9,7 @@
 #   1. 检查并安装 uv（Python 包管理器，会自动下载托管的 Python 3.12，无需手动装 Python）
 #   2. 按 uv.lock 锁定版本精确安装依赖
 #   3. 首次运行时生成 .env 并提醒填写密钥
-#   4. 单进程启动服务（SQLite / Milvus Lite 是嵌入式文件库，多 worker 会写坏数据）
+#   4. 单进程启动服务（后台记忆和图索引任务由单个消费者调度）
 set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,7 +30,11 @@ UV_DEFAULT_INDEX="https://pypi.tuna.tsinghua.edu.cn/simple" uv sync --python 3.1
 
 # ---------- 3) 配置 ----------
 if [ ! -f .env ]; then
-    cp .env.example .env
+    if [ -f .env.example ]; then
+        cp .env.example .env
+    else
+        (umask 077; printf '%s\n' 'APP_ENV=dev' 'DATABASE_BACKEND=sqlite' 'OPENAI_API_KEY=your-api-key' > .env)
+    fi
     echo "==> 已生成 .env，请填写以下配置后重新运行本脚本："
     echo "      OPENAI_API_KEY / OPENAI_BASE_URL / OPENAI_MODEL   对话模型（必填）"
     echo "      ARK_API_KEY                                        记忆功能向量检索（可选）"
@@ -45,6 +49,12 @@ if grep -q '^OPENAI_API_KEY=your-api-key' .env; then
 fi
 
 # ---------- 4) 启动 ----------
+# 本地 MCP 由 launchd 独立托管，重复启动应用不重新安装依赖。
+if [[ "$(uname)" == Darwin ]] && ! grep -Eq '^APP_ENV=.*prod' .env &&
+   ! grep -Eq '^MCP_HTTP_BASE_URL=.*https://' .env &&
+   ! launchctl print "gui/$(id -u)/me.mercurylake.mcp" >/dev/null 2>&1; then
+    bash deploy/install-mcp.sh
+fi
 echo "==> 启动服务：文档页面 http://127.0.0.1:8000/docs"
 echo "    停止服务：Ctrl + C"
 exec uv run fastapi run --host 127.0.0.1 --port 8000 src/mercury_agent/main.py

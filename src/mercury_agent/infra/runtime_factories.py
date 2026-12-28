@@ -16,9 +16,12 @@ from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.application.research import AGENT_NAME, SearchRun
+from mercury_agent.connectors.selection import ToolSelectorMiddleware
 from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.infra.middleware.configured_tools import ConfiguredTools
+from mercury_agent.infra.middleware.dsml_guard import DsmlLeakGuard
 from mercury_agent.infra.middleware.memory_prompt import memory_prompt_middleware
+from mercury_agent.infra.middleware.recursion_guard import RecursionGuardMiddleware
 from mercury_agent.infra.middleware.research_guard import ResearchGuard
 from mercury_agent.infra.middleware.skill_files import SkillFiles
 from mercury_agent.infra.middleware.token_usage import TokenUsageMiddleware
@@ -31,7 +34,10 @@ from mercury_agent.tools.memory import MEMORY_TOOLS, MemoryTools
 class CompiledGraphRuntime:
     """把 LangGraph 编译图适配到项目的 AgentRuntime 接口。"""
 
-    def __init__(self, graph: Any, *, has_skills: bool = False) -> None:
+    def __init__(self, graph: Any, *, has_skills: bool = False, middleware=()) -> None:
+        self.tool_selector = next(
+            (layer for layer in middleware if isinstance(layer, ToolSelectorMiddleware)), None
+        )
         self._graph = graph
         self._has_skills = has_skills
 
@@ -75,13 +81,15 @@ class AgentRunContext(TypedDict, total=False):
     """单次运行上下文；不写入 LangGraph checkpoint。"""
 
     user_id: str
-    feishu_review_id: str | None
     delegations: list[str]
+    graph_scopes: list[tuple[str, str]]
     research: SearchRun
     memory_context: str
     memory_turn: Any
     token_usage: dict[str, int]
     vision_model: Any
+    vision_message_id: str
+    vision_content: list[dict[str, Any]]
 
 
 def _approval_middleware(tool_names: Sequence[str]) -> HumanInTheLoopMiddleware:
@@ -98,6 +106,8 @@ class _ConnectorFactory:
         self.memory_enabled = memory_enabled
 
     def base_middleware(self, definition, tools):
+        if any(t.name in {"search_tools", "read_result"} for t in tools):
+            raise AgentDefinitionLoadError("工具发现与结果分页名称为系统保留。")
         if any(t.name in MEMORY_TOOLS for t in tools):
             raise AgentDefinitionLoadError("记忆工具名称为系统保留，不能用普通工具覆盖。")
         enabled = self.memory_enabled and definition.name not in {AGENT_NAME, KNOWLEDGE_AGENT}
@@ -106,15 +116,28 @@ class _ConnectorFactory:
         layers = [
             VisionModelMiddleware(),
             memory_prompt_middleware(definition.system_prompt, mode),
+            DsmlLeakGuard(),
             TokenUsageMiddleware(),
+            RecursionGuardMiddleware(),
         ]
         if memory.tools:
             layers.append(memory)
         return layers, memory.tools
 
-    def connector_middleware(self, tools, approval_required_tools):
-        # 先筛选当前用户能看到的入口，再做单次审批，最后才允许对话中追加飞书权限。
-        layers = self.connectors.middleware(tools) if self.connectors else []
+    def connector_middleware(self, tools, approval_required_tools, definition, memory_tools):
+        support = {t.name for t in memory_tools}
+        if definition.skill_names:
+            support.add("read_file")
+        layers = (
+            self.connectors.middleware(
+                [*tools, *memory_tools],
+                definition.name,
+                support,
+                framework=definition.runtime_type == "deepagents" and not definition.managed,
+            )
+            if self.connectors
+            else []
+        )
         if approval_required_tools:
             layers.insert(1, _approval_middleware(approval_required_tools))
         return layers
@@ -144,7 +167,9 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
             middleware.insert(1, ConfiguredTools([*tools, *memory_tools], skill_sources))
         if definition.name == AGENT_NAME:
             middleware.insert(1, ResearchGuard())
-        middleware.extend(self.connector_middleware(tools, approval_required_tools))
+        middleware.extend(
+            self.connector_middleware(tools, approval_required_tools, definition, memory_tools)
+        )
 
         graph = create_deep_agent(
             model=model,
@@ -164,7 +189,7 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
             checkpointer=checkpointer,
             name=definition.name,
         )
-        runtime = CompiledGraphRuntime(graph, has_skills=bool(skill_sources))
+        runtime = CompiledGraphRuntime(graph, has_skills=bool(skill_sources), middleware=middleware)
         if definition.name == AGENT_NAME:
             return ResearchRuntime(runtime)
         return runtime
@@ -191,7 +216,9 @@ class ReActRuntimeFactory(_ConnectorFactory):
             )
 
         middleware, memory_tools = self.base_middleware(definition, tools)
-        middleware.extend(self.connector_middleware(tools, approval_required_tools))
+        middleware.extend(
+            self.connector_middleware(tools, approval_required_tools, definition, memory_tools)
+        )
 
         graph = create_agent(
             model=model,
@@ -202,7 +229,7 @@ class ReActRuntimeFactory(_ConnectorFactory):
             checkpointer=checkpointer,
             name=definition.name,
         )
-        return CompiledGraphRuntime(graph)
+        return CompiledGraphRuntime(graph, middleware=middleware)
 
 
 class RuntimeFactoryRegistry:

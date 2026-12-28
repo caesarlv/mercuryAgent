@@ -33,7 +33,12 @@ BASE = "/api/v1/memories"
 
 def answer(city="北京", **changes):
     fact = dict(
-        topic="常住城市", text="用户常住" + city, evidence=city, confidence=0.98, importance=0.8
+        topic="常住城市",
+        text="用户常住" + city,
+        evidence=city,
+        anchor=city,
+        confidence=0.98,
+        importance=0.8,
     )
     return SimpleNamespace(content=json.dumps({"facts": [fact | changes]}, ensure_ascii=False))
 
@@ -53,7 +58,8 @@ async def make_state(tmp_path):
     sdk.add.return_value = {"results": [{"id": "mock-id", "event": "ADD"}]}
     m = MemoryService(sdk, user_id=U, app_id="test", records=db)
     model = Mock(ainvoke=AsyncMock(return_value=answer()))
-    worker = MemoryWorker(m, model, 3600)
+    # 此夹具覆盖原批次协议，逐轮原生模式见 test_memory_native.py。
+    worker = MemoryWorker(m, model, 3600, per_turn=False)
     m.worker = worker
     rt = Mock(
         chat=AsyncMock(return_value=AgentResult(answer="RAG 答案 500 元")),
@@ -85,9 +91,7 @@ async def test_background_queue_and_scheduled_cleanup(state):
     state.w.interval = 0.05
     await state.w.start()
     try:
-        state.rt.chat.return_value = AgentResult(answer="你现在住在哪个城市？")
-        t = (await send(state, "继续")).thread_id
-        await send(state, "北京", t)
+        await send(state, "我住在北京")
         async with asyncio.timeout(4):
             while True:
                 data = await state.s.dashboard(U, A)
@@ -116,17 +120,20 @@ async def test_question_and_reference(state):
     t = (await send(state, "继续")).thread_id
     await send(state, "北京", t)
     state.llm.ainvoke.assert_not_called()
+    state.llm.ainvoke.return_value = SimpleNamespace(content='{"facts":[]}')
     assert await state.w.process_one()
-    prompts = state.llm.ainvoke.await_args.args[0]
-    assert json.loads(prompts[1][1])["context"] == {"question": "常住城市"}
-    assert "你现在住在哪个城市" not in prompts[1][1]
-    assert "常住北京" in (await state.m.recall("常住城市", agent_name=A)).context
+    assert await state.w.process_one()
+    prompt = state.llm.ainvoke.await_args.args[0][1][1]
+    # 裸 SDK 只有当前输入，没有上轮助手回复或从其猜出的提问类型。
+    assert [r["text"] for r in json.loads(prompt)["turns"]] == ["北京"]
+    assert "你现在住在哪个城市" not in prompt and "常住城市" not in prompt
+    assert not (await state.s.dashboard(U, A))["cards"]
     state.rt.chat.return_value = AgentResult(answer="RAG 答案 500 元")
     t = (await send(state, "查报销标准")).thread_id
     turn = await send(state, "记住这个", t)
     assert turn.memory_event["type"] != "memory_saved"
     assert not await state.db.profile_fields(U)
-    assert "500" not in str(await state.db.profile_fields(U))
+    assert all("500" not in field["value"] for field in (await state.db.profile_fields(U)).values())
 
 
 async def test_async_versions_filter_evidence_and_user(state):
@@ -137,8 +144,11 @@ async def test_async_versions_filter_evidence_and_user(state):
     assert not state.sdk.add.called
     assert await memory_index.process_one(state.w)
     assert state.sdk.add.call_args.kwargs["infer"] is False
-    state.llm.ainvoke.return_value = answer("上海")
-    await send(state, "我现在住上海")
+    # 更正必须引用这一批已提供的版本，裸 SDK 单条写入不提供旧事实。
+    state.db.track_memory_sessions = True
+    state.llm.ainvoke.return_value = answer("上海", action="update", target_ref="k1")
+    t = await record_pair(state, "我现在常住上海")
+    assert await state.w.schedule_sessions(user=U, agent=A, thread=t)
     await state.w.process_one()
     assert await memory_index.process_one(state.w)
     newest, old = (await state.s.dashboard(U, A))["cards"]
@@ -153,7 +163,10 @@ async def test_async_versions_filter_evidence_and_user(state):
     await state.w.process_one()
     assert state.sdk.add.call_count == 2
     assert not await state.w.enqueue(U, A, "t", "我的密码是123", [])
-    assert not await state.w.enqueue(U, A, "t", "北京", [])
+    assert await state.w.enqueue(U, A, "t", "北京", [])
+    state.llm.ainvoke.return_value = SimpleNamespace(content='{"facts":[]}')
+    assert await state.w.process_one()
+    assert (await state.s.dashboard(U, A))["jobs"][0]["count"] == 0
 
 
 async def test_pinned_project_and_private_scope(state):
@@ -196,25 +209,49 @@ async def test_pinned_project_and_private_scope(state):
     assert not (await state.m.for_user(state.other).recall("写周报", agent_name=B)).items
 
 
-async def test_dream_and_approval(state):
-    trace = [("feishu_cli_help", True), ("feishu_cli_execute", True)]
-    for i in range(2):
+async def test_tool_success_is_not_evidence_of_task_completion(state):
+    trace = [("catalog_lookup", True), ("catalog_read", True)]
+    for i in range(3):
         await state.w.enqueue(U, A, str(i), "查询文档", trace)
         await state.w.enqueue(U, A, str(i), "查询文档", [("failed_tool", False)])
-    assert (await state.s.dream(U))["proposed"] == 1
+    assert not (await state.s.dream(U))["proposed"]
+    rows = (await state.s.dashboard(U, A))["cards"]
+    assert len(rows) == 6 and all(r["kind"] == "episode" for r in rows)
+    assert {r["evidence"] for r in rows} == {"success", "failed"}
+
+
+async def pending_procedure(state):
+    """模拟旧版待审数据，清理策略变化不能影响原建议的审核和可见范围。"""
+    return await state.s.run(
+        put,
+        U,
+        agent=A,
+        scope="agent",
+        target=A,
+        kind="procedure",
+        topic="catalog_lookup → catalog_read",
+        content="资料目录查询 catalog_lookup → catalog_read",
+        state="pending",
+        source="dream",
+        write=True,
+    )
+
+
+async def test_dream_and_approval(state):
+    uid = await pending_procedure(state)
     assert not (await state.s.dream(U))["proposed"]
     pending = (await state.s.dashboard(U, A))["cards"][0]
-    assert pending["state"] == "pending"
-    assert not (await state.m.recall("feishu_cli_help", agent_name=A)).context
+    assert pending["state"] == "pending" and pending["id"] == uid
+    assert not (await state.m.recall("catalog_lookup", agent_name=A)).context
     with pytest.raises(MemoryNotFoundError):
         await state.s.review(state.other, pending["id"], "approve")
     await state.s.review(U, pending["id"], "approve")
-    assert "已确认的经验" in (await state.m.recall("feishu_cli_help", agent_name=A)).context
+    assert "已确认的经验" in (await state.m.recall("catalog_lookup", agent_name=A)).context
     with pytest.raises(ResourceConflictError):
         await state.s.review(U, pending["id"], "approve")
-    assert not (await state.m.recall("feishu_cli_help", agent_name=B)).context
+    assert not (await state.m.recall("catalog_lookup", agent_name=B)).context
     await state.s.review(U, pending["id"], "invalidate")
-    assert not (await state.m.recall("feishu_cli_help", agent_name=A)).context
+    assert not (await state.m.recall("catalog_lookup", agent_name=A)).context
 
 
 async def test_bm25_expiry_merge_and_degraded_recall(state):
@@ -294,9 +331,11 @@ async def test_stream_and_hitl(state):
     ]
     assert [e.type for e in events][-2:] == ["memory_queued", "turn_finished"]
     state.llm.ainvoke.assert_not_called()
-    assert "500" not in str(await state.s.dashboard(U, A))
+    # 时间戳和随机 ID 也可能含 500，检查完整的工具输出片段。
+    assert "500 元" not in str(await state.s.dashboard(U, A))
     assert await state.w.process_one()
     assert "助手答复" not in str(state.llm.ainvoke.await_args)
+    assert "500 元" not in str(state.llm.ainvoke.await_args)
     state.rt.pending_approvals.return_value = [{"interrupt_id": "a", "request": {"name": "demo"}}]
     state.rt.last_user_message = AsyncMock(return_value="我常住上海")
     state.rt.resume_approval = AsyncMock(
@@ -423,18 +462,21 @@ async def test_same_topic_explicit_precedence_and_weather_not_residence(state):
     state.rt.chat.return_value = AgentResult(answer="你现在住在哪个城市？")
     t = (await send(state, "天气预报")).thread_id
     await send(state, "北京", t)
-    assert not await state.w.process_one()
-    assert not (await state.s.dashboard(U, A))["jobs"]
+    state.llm.ainvoke.return_value = SimpleNamespace(content='{"facts":[]}')
+    assert await state.w.process_one()
+    assert await state.w.process_one()
+    assert all(j["count"] == 0 for j in (await state.s.dashboard(U, A))["jobs"])
+    assert not [c for c in (await state.s.dashboard(U, A))["cards"] if c["kind"] == "fact"]
 
 
 async def test_rejected_experience_not_resuggested(state):
+    uid = await pending_procedure(state)
+    await state.s.review(U, uid, "reject")
     for i in range(2):
-        await state.w.enqueue(U, A, str(i), "查天气", [("weather_forecast", True)])
-    await state.s.dream(U)
-    pending = (await state.s.dashboard(U, A))["cards"][0]
-    await state.s.review(U, pending["id"], "reject")
+        trace = [("catalog_lookup", True), ("catalog_read", True)]
+        await state.w.enqueue(U, A, str(i), "查询文档", trace)
     assert not (await state.s.dream(U))["proposed"]
-    assert "已确认的经验" not in (await state.m.recall("查天气", agent_name=A)).context
+    assert "已确认的经验" not in (await state.m.recall("catalog_lookup", agent_name=A)).context
 
 
 def review_answer(**changes):
@@ -446,6 +488,7 @@ def review_answer(**changes):
                 action="upsert",
                 context_turn=1,
                 context_evidence="学法语",
+                anchor="法语",
                 turn=2,
                 evidence="每天练半小时",
             )
@@ -559,7 +602,7 @@ async def test_session_autoschedule_idle_and_restart(state):
                 await asyncio.sleep(0.02)
     finally:
         await state.w.stop()
-    restarted = MemoryWorker(state.m, state.llm, 3600)
+    restarted = MemoryWorker(state.m, state.llm, 3600, per_turn=False)
     assert not await restarted.schedule_sessions(user=U, agent=A, thread=t)
     assert state.llm.ainvoke.await_count == 1 and state.sdk.add.call_count == 1
     assert "半小时" in (await state.m.recall("法语", agent_name=A)).context
@@ -641,7 +684,9 @@ async def test_session_changes_previous_fact(state, retract):
     last = "我放弃这个计划了" if retract else "这个计划改成每天练半小时"
     await language_session(state, last=last)
     state.llm.ainvoke.return_value = (
-        review_answer(action="retract", evidence="放弃这个计划") if retract else review_answer()
+        review_answer(action="retract", target_ref="k1", evidence="放弃这个计划")
+        if retract
+        else review_answer(action="update", target_ref="k1")
     )
     await state.w.schedule_sessions(user=U, agent=A)
     await state.w.process_one()
@@ -685,7 +730,7 @@ async def test_cleanup_boundaries_and_sequences(state):
     assert report["merged"] == 1 and report["proposed"] == 0
     assert any(c["hits"] == 6 for c in (await state.s.dashboard(U, A))["cards"])
     await state.w.enqueue(U, A, "two", "查资料", [("a", True), ("b", True)])
-    assert (await state.s.dream(U))["proposed"] == 1
+    assert (await state.s.dream(U))["proposed"] == 0
 
 
 def chat_result(client, text, thread=None, *, stream=False):
@@ -745,10 +790,15 @@ async def test_session_ignores_only_questions_and_tasks(state):
     state.db.track_memory_sessions = True
     t = await record_pair(state, "明天下雨吗？")
     await record_pair(state, "请把预报排个表", t)
+    state.llm.ainvoke.return_value = SimpleNamespace(content='{"facts":[]}')
     await state.w.schedule_sessions(user=U, agent=A)
     assert await state.w.process_one()
-    state.llm.ainvoke.assert_not_called()
-    assert (await state.s.dashboard(U, A))["jobs"][0]["status"] == "done"
+    state.llm.ainvoke.assert_awaited_once()
+    data = await state.s.dashboard(U, A)
+    assert data["jobs"][0]["status"] == "done"
+    assert data["jobs"][0]["stats"]["reason"] == "模型未提取到可保存的事实"
+    assert not data["cards"]
+    state.sdk.add.assert_not_called()
 
 
 @pytest.mark.parametrize("action", ["delete", "invalidate"])
@@ -805,6 +855,7 @@ async def test_delete_while_session_waits_and_job_gc(state):
     state.llm.ainvoke.return_value = review_answer(
         topic="英语课程",
         context_evidence="学英语",
+        anchor="英语",
         evidence="每天练听力",
         text="用户每天练英语听力半小时",
     )

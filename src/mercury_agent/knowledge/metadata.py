@@ -7,7 +7,7 @@ from typing import Annotated, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from . import field_schema
+from . import field_schema, graph_groups
 from .config import Identity, Problem
 from .database import Database, audit, missing
 
@@ -104,6 +104,7 @@ def update(
     *,
     schema_revision: int | None = None,
     version_id: str | None = None,
+    graph_enabled: bool = False,
 ) -> dict:
     # BEGIN IMMEDIATE 在读取 revision 前拿写锁。并发编辑、清空和删除都在此处串行。
     with db.scope(actor, kb, write=True) as conn:
@@ -143,5 +144,8 @@ def update(
             ),
         )
         conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb,))
+        graph_groups.retire_groups(conn, kb, (doc_id,))
+        if graph_enabled:
+            graph_groups.queue_current(conn, kb, doc_id)
         audit(conn, actor, kb, "metadata_updated", doc_id)
         return item

@@ -53,9 +53,7 @@ class SkillRegistry:
 
         definition_files = sorted(definitions_dir.glob("*.toml"))
         if not definition_files:
-            raise SkillDefinitionLoadError(
-                f"Skill 定义目录中没有 TOML 文件: {definitions_dir}"
-            )
+            raise SkillDefinitionLoadError(f"Skill 定义目录中没有 TOML 文件: {definitions_dir}")
 
         registry = cls(skills_root=skills_root)
         for definition_file in definition_files:
@@ -73,9 +71,7 @@ class SkillRegistry:
         selected_names: set[str] = set()
         for name in names:
             if name in selected_names:
-                raise SkillDefinitionLoadError(
-                    f"Agent {agent_name!r} 重复声明 Skill {name!r}。"
-                )
+                raise SkillDefinitionLoadError(f"Agent {agent_name!r} 重复声明 Skill {name!r}。")
             registered = self._skills.get(name)
             if registered is None:
                 available = ", ".join(sorted(self._skills)) or "（没有已登记的 Skill）"
@@ -162,9 +158,7 @@ class SkillRegistry:
         except SkillDefinitionLoadError:
             raise
         except (OSError, tomllib.TOMLDecodeError, ValidationError) as exc:
-            raise SkillDefinitionLoadError(
-                f"Skill 定义无效: {definition_file}: {exc}"
-            ) from exc
+            raise SkillDefinitionLoadError(f"Skill 定义无效: {definition_file}: {exc}") from exc
 
         if definition.name in self._skills:
             raise SkillDefinitionLoadError(
@@ -199,9 +193,7 @@ class SkillRegistry:
         definition_file: Path,
     ) -> tuple[Path, str]:
         relative_path = PurePosixPath(source)
-        if relative_path.is_absolute() or any(
-            part in {".", ".."} for part in relative_path.parts
-        ):
+        if relative_path.is_absolute() or any(part in {".", ".."} for part in relative_path.parts):
             raise SkillDefinitionLoadError(
                 f"Skill {name!r} 的 source 必须是 skills/ 下的相对目录，"
                 f"不能包含绝对路径或 '..': {source!r} ({definition_file})。"
@@ -220,14 +212,11 @@ class SkillRegistry:
 
         skill_file = source_path / "SKILL.md"
         if not skill_file.is_file():
-            raise SkillDefinitionLoadError(
-                f"Skill {name!r} 的来源没有 SKILL.md: {skill_file}。"
-            )
+            raise SkillDefinitionLoadError(f"Skill {name!r} 的来源没有 SKILL.md: {skill_file}。")
         resolved_skill_file = skill_file.resolve()
         if not resolved_skill_file.is_relative_to(self._skills_root):
             raise SkillDefinitionLoadError(
-                f"Skill {name!r} 的 SKILL.md 符号链接越出了 skills/ 目录: "
-                f"{resolved_skill_file}。"
+                f"Skill {name!r} 的 SKILL.md 符号链接越出了 skills/ 目录: {resolved_skill_file}。"
             )
         return resolved_skill_file, relative_path.as_posix()
 

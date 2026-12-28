@@ -1,5 +1,6 @@
 """可选的本地 API 身份。令牌只在 HTTP 边界比较，图中只传用户 ID。"""
 
+import asyncio
 from collections.abc import AsyncIterator
 from secrets import compare_digest
 from typing import Annotated
@@ -53,12 +54,12 @@ async def identify_actor(
     settings = getattr(request.app.state, "connector_settings", None)
     keys = settings.connector_access_keys if settings else {}
     connectors = path.startswith("/api/v1/connectors")
-    personal = path.startswith(("/api/v1/agent/", "/api/v1/memories"))
+    personal = path.startswith(("/api/v1/agent/", "/api/v1/memories", "/api/v1/files"))
     if (connectors or personal) and request.headers.get("sec-fetch-site") == "cross-site":
         raise CredentialError(403, "cross_site", "请从当前工作台访问 Agent 和连接器。")
-    if not keys:
+    if not getattr(settings, "authentication_enabled", bool(keys)):
         # 保持本地多用户演示体验，不能据此导入任何远程私人凭据。
-        # 连接器管理员可以为别人授权。actor_id 是操作者，user_id 是授权对象。
+        # actor_id 是操作者，user_id 是管理员查看调用记录时指定的账号。
         # 旧版预览请求只传了 body.user_id，与对话接口保持一致。
         if connectors and (
             path != "/api/v1/connectors/preview" or "actor_id" in request.query_params
@@ -82,12 +83,40 @@ async def identify_actor(
         ),
         None,
     )
+    web_identity = request.scope.get("mercury_identity")
+    if web_identity and "authorization" not in request.headers:
+        workspace, member = web_identity
+        if workspace == settings.workspace_id:
+            actor = member
     if not actor:
-        raise CredentialError(401, "unauthorized", "请提供本地账户的 Bearer 密钥。")
+        raise CredentialError(401, "unauthorized", "请先登录。")
     services = getattr(request.app.state, "services", None)
-    if services and services.records:
-        await services.records.get_user(actor)
-    with as_user(actor):
+    if web_identity:
+        role = request.scope["mercury_role"]
+    else:
+        if services and services.records:
+            await services.records.get_user(actor)
+        accounts = getattr(request.app.state, "account_store", None)
+        if accounts is not None:
+            record = await asyncio.to_thread(accounts.by_id, actor)
+            if not record or not record["enabled"]:
+                raise CredentialError(401, "unauthorized", "请先登录。")
+            role = record["role"]
+        else:
+            # Embedders that mount just the API router provide their own bearer identities.
+            role = "admin" if actor in settings.connector_admins else "user"
+    request.state.role = role
+    admin = role in {"admin", "super_admin"}
+    with as_user(actor, admin=admin):
+        if getattr(settings, "workspace_id", ""):
+            if path.startswith("/api/v1/users") and request.method in {"POST", "DELETE"}:
+                raise CredentialError(
+                    403,
+                    "provisioned_members",
+                    "请使用注册页面创建账号，账号删除由数据库管理员处理。",
+                )
+            if request.headers.get("sec-fetch-site") == "cross-site":
+                raise CredentialError(403, "cross_site", "请从当前工作台访问。")
         group = path.removeprefix("/api/v1/").split("/", 1)[0]
         if connectors:
             selected_actor(request.query_params.get("actor_id"))
@@ -96,7 +125,7 @@ async def identify_actor(
         if group in {"knowledge", "conversations", "messages"}:
             if group == "knowledge" or request.method in {"GET", "DELETE"}:
                 require_actor(request.query_params.get("user_id", "local-user"))
-        if actor not in settings.connector_admins:
+        if not admin:
             if group == "users" and "user_id" in request.path_params:
                 require_actor(request.path_params["user_id"])
             if (

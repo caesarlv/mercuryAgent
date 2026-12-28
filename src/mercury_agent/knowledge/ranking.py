@@ -69,7 +69,7 @@ def _fts_atom(word: str) -> str:
 
 
 def terms(text: str) -> list[str]:
-    """用空格拼接返回值写入 FTS5 的 unicode61 列，保留词频供 BM25 使用。"""
+    """对齐关键词索引与 Milvus 的词元，保留词频供 BM25 使用。"""
     return [_fts_atom(t) for t in _words(_normalize(text))]
 
 
@@ -243,7 +243,7 @@ def fuse(
             rrf = fused[cid][1]
             rank_signal = min(1.0, (RRF_K + 1) * rrf / 2)
         elif native is not None:
-            # 尚无向量的版本只能用 FTS5 补召回，不为其伪造 Milvus 分数。
+            # 尚无向量的版本只能用关键词索引补召回，不为其伪造 Milvus 分数。
             rrf = None
             rank_signal = (RRF_K + 1) / (RRF_K + lr)
         else:

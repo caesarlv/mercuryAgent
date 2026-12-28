@@ -3,8 +3,9 @@
 import asyncio
 import base64
 import logging
-from collections.abc import AsyncIterator, Mapping
-from dataclasses import dataclass
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from dataclasses import dataclass, field
+from functools import partial
 from threading import RLock
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -22,33 +23,35 @@ from mercury_agent.application.local_data import LocalDataService, checkpoint_ke
 from mercury_agent.application.memory import MemoryService
 from mercury_agent.application.memory_actions import MemoryTurn
 from mercury_agent.application.research import AGENT_NAME
-from mercury_agent.connectors.context import as_user, current_user
-from mercury_agent.connectors.credentials import CredentialError
+from mercury_agent.connectors.context import as_user, current_user, is_admin
 from mercury_agent.core.errors import (
     AgentEditConflict,
     AgentNotFoundError,
     ApplicationError,
     ApprovalNotFoundError,
     ConfigurationError,
+    UploadAccessDeniedError,
+    UploadValidationError,
     UpstreamModelError,
     VisionModelNotConfiguredError,
 )
 from mercury_agent.infra import uploads
+from mercury_agent.infra.middleware.dsml_guard import DeltaLeakFilter, leak_notice, leaked_tools
 from mercury_agent.knowledge.agent import KnowledgeAgent
 from mercury_agent.knowledge.config import Identity, Problem
 from mercury_agent.knowledge.scope import QueryScope
 from mercury_agent.runtime.contracts import AgentRuntime
 from mercury_agent.skill_definitions.registry import SkillRegistry
-from mercury_agent.tools.delegation import KNOWLEDGE_TOOLS, check_delegation
+from mercury_agent.tools.delegation import KNOWLEDGE_TOOLS, agent_library_tool, check_delegation
 from mercury_agent.tools.memory import MUTATIONS
 from mercury_agent.tools.registry import ToolRegistry
 
 logger = logging.getLogger(__name__)
 _STREAM_END = object()
+_MAX_TURN_IMAGE_BYTES = 20 * 1024 * 1024
 
 if TYPE_CHECKING:
     from mercury_agent.application.skills import SkillManagementService
-    from mercury_agent.connectors.feishu import FeishuBinding
     from mercury_agent.knowledge.service import KnowledgeService
 
 
@@ -112,6 +115,44 @@ class ApplicationServices:
     skills: "SkillManagementService | None" = None
     skill_registry: SkillRegistry | None = None
     knowledge: "KnowledgeService | None" = None
+    images: uploads.ImageStore = field(default_factory=uploads.ImageStore)
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedAttachments:
+    """仅在请求内传递。业务消息只取 metadata，图状态只保留 file_id。"""
+
+    user_id: str
+    metadata: list[dict[str, Any]]
+    images: list[dict[str, Any]] = field(repr=False)
+    model: Any = field(repr=False)
+
+    def blocks(self, message: str) -> list[dict[str, Any]]:
+        return [{"type": "text", "text": message}, *self.images]
+
+    def runtime_options(self, message: str) -> dict[str, Any]:
+        return {
+            "content": self.blocks(message),
+            "vision_model": self.model,
+            "file_ids": [item["file_id"] for item in self.metadata],
+        }
+
+
+def _turn_message(
+    message: str,
+    context: dict[str, Any],
+    content: list[dict[str, Any]] | None,
+    vision_model: Any,
+    file_ids: list[str] | None,
+) -> HumanMessage:
+    """正文和引用进入图。图片只传入 Runtime context，避免每次 checkpoint 都复制。"""
+    if content is None:
+        return HumanMessage(content=message)
+    human = HumanMessage(
+        id=str(uuid4()), content=message, additional_kwargs={"mercury_image_ids": file_ids or []}
+    )
+    context.update(vision_model=vision_model, vision_content=content, vision_message_id=human.id)
+    return human
 
 
 def delegation_evidence(context: dict) -> str:
@@ -154,6 +195,7 @@ class AgentRuntimeService:
 
     def __init__(self, runtime: AgentRuntime) -> None:
         self._runtime = runtime
+        self.tool_selector = getattr(runtime, "tool_selector", None)
 
     async def chat(
         self,
@@ -164,6 +206,7 @@ class AgentRuntimeService:
         delegation: dict | None = None,
         content: list[dict[str, Any]] | None = None,
         vision_model: Any = None,
+        file_ids: list[str] | None = None,
     ) -> AgentResult:
         """执行一轮图调用，并返回最终回答。"""
         config = {"configurable": {"thread_id": thread_id}}
@@ -178,11 +221,10 @@ class AgentRuntimeService:
             "memory_context": memory_context,
             "token_usage": token_usage,
         }
-        if vision_model is not None:
-            context["vision_model"] = vision_model
+        human = _turn_message(message, context, content, vision_model, file_ids)
         try:
             result = await self._runtime.ainvoke(
-                {"messages": [HumanMessage(content=content if content is not None else message)]},
+                {"messages": [human]},
                 config=config,
                 context=context,
             )
@@ -192,9 +234,10 @@ class AgentRuntimeService:
                     "reply_failed_after_memory", extra={"error_type": type(exc).__name__}
                 )
                 return AgentResult(answer=receipt, token_usage=token_usage.copy())
-            logger.exception(
+            logger.error(
                 "agent_runtime_invocation_failed",
-                extra={"thread_id": thread_id},
+                extra={"thread_id": thread_id, "error_type": type(exc).__name__},
+                exc_info=content is None,
             )
             raise UpstreamModelError from exc
 
@@ -232,6 +275,7 @@ class AgentRuntimeService:
         delegation: dict | None = None,
         content: list[dict[str, Any]] | None = None,
         vision_model: Any = None,
+        file_ids: list[str] | None = None,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         """把 LangGraph 生命周期事件整理成应用层稳定的事件名和数据。"""
         config = {"configurable": {"thread_id": thread_id}}
@@ -241,8 +285,7 @@ class AgentRuntimeService:
             "memory_context": memory_context,
             "token_usage": token_usage,
         }
-        if vision_model is not None:
-            context["vision_model"] = vision_model
+        human = _turn_message(message, context, content, vision_model, file_ids)
         try:
             existing_approvals = await self.pending_approvals(config)
             if existing_approvals:
@@ -253,8 +296,10 @@ class AgentRuntimeService:
             activity = Activity()
             child_runs: set[str] = set()
             streamed_models: set[str] = set()
+            leak_filter = DeltaLeakFilter()
+            notice_sent = False
             async for event in self._runtime.astream_events(
-                {"messages": [HumanMessage(content=content if content is not None else message)]},
+                {"messages": [human]},
                 config=config,
                 version="v2",
                 context=context,
@@ -273,14 +318,30 @@ class AgentRuntimeService:
                     delta = self._message_text(getattr(chunk, "content", ""))
                     if delta:
                         streamed_models.add(event.get("run_id", ""))
-                        yield "assistant_message", {"delta": delta}
-                elif (
-                    event_name == "on_chat_model_end" and event.get("run_id") not in streamed_models
-                ):
-                    # 部分模型只给最终消息。工具调用及子图消息不作为父级回答展示。
-                    output = event_data.get("output")
-                    if isinstance(output, AIMessage) and not output.tool_calls and output.text:
-                        yield "assistant_message", {"delta": output.text}
+                        visible = leak_filter.observe(delta)
+                        if visible:
+                            yield "assistant_message", {"delta": visible}
+                elif event_name == "on_chat_model_end":
+                    if event.get("run_id") not in streamed_models:
+                        # 部分模型只给最终消息。工具调用及子图消息不作为父级回答展示。
+                        output = event_data.get("output")
+                        if isinstance(output, AIMessage) and not output.tool_calls and output.text:
+                            visible = leak_filter.observe(output.text)
+                            if visible:
+                                yield "assistant_message", {"delta": visible}
+                    tail = leak_filter.flush()
+                    if tail:
+                        yield "assistant_message", {"delta": tail}
+                    if leak_filter.leaked and not notice_sent:
+                        notice_sent = True
+                        tools = leaked_tools(leak_filter.leak_text)
+                        logger.warning(
+                            "模型把工具调用语法写进正文，已拦下泄漏输出（thread_id=%s，工具：%s）",
+                            thread_id,
+                            "、".join(dict.fromkeys(tools)) or "未知",
+                        )
+                        yield "assistant_message", {"delta": "\n\n" + leak_notice(tools)}
+                    leak_filter.reset()
                 elif event_name in {"on_tool_start", "on_tool_end", "on_tool_error"}:
                     yield activity.event(event)
             approvals = await self.pending_approvals(config)
@@ -298,9 +359,10 @@ class AgentRuntimeService:
                 return
             if isinstance(exc, UpstreamModelError):
                 raise
-            logger.exception(
+            logger.error(
                 "agent_runtime_stream_failed",
-                extra={"thread_id": thread_id},
+                extra={"thread_id": thread_id, "error_type": type(exc).__name__},
+                exc_info=content is None,
             )
             raise UpstreamModelError from exc
 
@@ -321,17 +383,14 @@ class AgentRuntimeService:
             )
         return approvals
 
-    async def last_user_message(self, thread_id: str) -> str:
+    async def _last_user_input(self, thread_id: str) -> HumanMessage | None:
         snapshot = await self._runtime.aget_state({"configurable": {"thread_id": thread_id}})
         messages = (getattr(snapshot, "values", None) or {}).get("messages", [])
-        return next(
-            (
-                self._message_text(m.content)
-                for m in reversed(messages)
-                if isinstance(m, HumanMessage)
-            ),
-            "",
-        )
+        return next((m for m in reversed(messages) if isinstance(m, HumanMessage)), None)
+
+    async def last_user_message(self, thread_id: str) -> str:
+        human = await self._last_user_input(thread_id)
+        return self._message_text(human.content) if human else ""
 
     async def resume_approval(
         self,
@@ -340,24 +399,34 @@ class AgentRuntimeService:
         interrupt_id: str,
         decision: Mapping[str, Any],
         memory_context: str = "",
-        feishu_review_id: str | None = None,
         delegation: dict | None = None,
+        attachment_loader: Callable[..., Awaitable[PreparedAttachments]] | None = None,
     ) -> AgentApprovalResult:
         """把审批决定交给 LangGraph，并从原 checkpoint 继续执行。"""
         config = {"configurable": {"thread_id": thread_id}}
         token_usage = _empty_token_usage()
+        context = {
+            **(delegation or {}),
+            "memory_context": memory_context,
+            "token_usage": token_usage,
+        }
+        # 审批可能跨进程重启，恢复前用当前账号重新校验附件，不信任前端传来的路径。
+        if attachment_loader:
+            human = await self._last_user_input(thread_id)
+            if human and (ids := human.additional_kwargs.get("mercury_image_ids")):
+                prepared = await attachment_loader(attachments=ids)
+                context.update(
+                    vision_model=prepared.model,
+                    vision_message_id=human.id,
+                    vision_content=prepared.blocks(human.text),
+                )
         try:
             result = await self._runtime.ainvoke(
                 Command(resume={interrupt_id: dict(decision)}),
                 config=config,
                 # HITL 恢复会再次调用模型；动态图提示中间件需要可读取的上下文。
                 # 原始检索记忆不会写入 checkpoint，恢复前按当前权限重新检索。
-                context={
-                    **(delegation or {}),
-                    "memory_context": memory_context,
-                    "token_usage": token_usage,
-                    "feishu_review_id": feishu_review_id,
-                },
+                context=context,
             )
             approvals = await self.pending_approvals(config)
         except asyncio.CancelledError:
@@ -373,7 +442,11 @@ class AgentRuntimeService:
                     answer=receipt,
                     token_usage=token_usage.copy(),
                 )
-            logger.exception("agent_approval_resume_failed", extra={"thread_id": thread_id})
+            logger.error(
+                "agent_approval_resume_failed",
+                extra={"thread_id": thread_id, "error_type": type(exc).__name__},
+                exc_info="vision_content" not in context,
+            )
             raise UpstreamModelError from exc
 
         messages = result.get("messages", [])
@@ -446,25 +519,22 @@ class AgentRuntimeService:
 
 
 def _attachment_metadata(metadata: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        key: metadata[key] for key in ("file_id", "filename", "content_type", "size")
-    }
+    return {key: metadata[key] for key in ("file_id", "filename", "content_type", "size")}
 
 
-def _attachments_metadata(user_id: str, file_ids: list[str]) -> list[dict[str, Any]]:
-    result = []
-    for file_id in file_ids:
-        _, metadata = uploads.get(user_id, file_id)
-        result.append(_attachment_metadata(metadata))
-    return result
-
-
-def _multimodal_content(
-    message: str, user_id: str, file_ids: list[str]
+async def _attachments_metadata(
+    store: uploads.ImageStore, user_id: str, file_ids: list[str]
 ) -> list[dict[str, Any]]:
-    blocks: list[dict[str, Any]] = [{"type": "text", "text": message}]
+    # 先核对整批图片的归属，再下载原图。最后一张越权时，前面的图也不会被下载。
+    return [_attachment_metadata(await store.metadata(user_id, file_id)) for file_id in file_ids]
+
+
+async def _multimodal_content(
+    store: uploads.ImageStore, user_id: str, file_ids: list[str]
+) -> list[dict[str, Any]]:
+    blocks = []
     for file_id in file_ids:
-        data, metadata = uploads.get(user_id, file_id)
+        data, metadata = await store.get(user_id, file_id)
         content_type = str(metadata["content_type"])
         blocks.append(
             {
@@ -478,11 +548,11 @@ def _multimodal_content(
             extra={
                 "user_id": user_id,
                 "file_id": file_id,
-                "original_filename": metadata["filename"],
                 "content_type": content_type,
                 "size": len(data),
             },
         )
+        del data  # 下一张下载时无需保留上一张的原始字节。
     return blocks
 
 
@@ -503,24 +573,27 @@ class AgentService:
         runtime_builder: Any = None,
         definition_writer: Any = None,
         admin_users: tuple[str, ...] = ("local-user",),
-        feishu: "FeishuBinding | None" = None,
         vision_model_factory: Any = None,
+        image_store: uploads.ImageStore | None = None,
+        knowledge_child: KnowledgeAgent | None = None,
     ) -> None:
         self._agents = dict(agents)
+        # 知识库独立提供问答及委托能力，无需作为共享模板出现在公开列表。
+        self._knowledge_child = knowledge_child or self._agents.get(KNOWLEDGE_AGENT)
         self._memory = memory
         self._definitions = dict(definitions or {})
         self._definition_lock = RLock()
         self._active_runs: dict[str, asyncio.Task[None]] = {}
         self._run_users: dict[str, str] = {}
         self._approval_locks: dict[str, asyncio.Lock] = {}
-        self._feishu = feishu
         self._runtime_builder = runtime_builder
         self._definition_writer = definition_writer
         self._admin_users = frozenset(admin_users)
         self._vision_model_factory = vision_model_factory
         self._vision_model = None
+        self._image_store = image_store or uploads.ImageStore()
         # 兼容没有 owner_id 的旧定义。来源是建库时记录的所有者，不按首位访问者推断。
-        child = self._agents.get(KNOWLEDGE_AGENT)
+        child = self._knowledge_child
         owners = (
             child.service.db.agent_library_owners() if isinstance(child, KnowledgeAgent) else {}
         )
@@ -544,8 +617,14 @@ class AgentService:
             raise Problem(403, "identity_mismatch", "用户 ID 与登录身份不一致。")
         return actor or user_id or "local-user"
 
+    def draft_library_tool(self):
+        """复用真实工具的说明和参数，不创建知识库或加载文档。"""
+        if isinstance(self._knowledge_child, KnowledgeAgent):
+            return agent_library_tool("preview", self._knowledge_child)
+        return None
+
     def can_manage_shared(self, user_id: str | None = None) -> bool:
-        return self._actor(user_id) in self._admin_users
+        return is_admin(self._actor(user_id), self._admin_users)
 
     def _visible(self, name: str, actor: str) -> bool:
         definition = self._definitions.get(name)
@@ -608,6 +687,8 @@ class AgentService:
             return (
                 d.memory_mode,
                 d.private_knowledge,
+                tuple(d.knowledge_base_ids),
+                d.retrieval_mode,
                 d.knowledge_delegate.kb_id if d.knowledge_delegate else None,
                 tuple(child.model_dump_json() for child in d.private_agents),
                 frozenset(d.tool_names),
@@ -643,23 +724,41 @@ class AgentService:
         )
 
     def _delegation_context(self, definition: AgentDefinition | None, user_id: str) -> dict:
-        if not definition or not (definition.knowledge_delegate or definition.private_knowledge):
+        if not definition or not (
+            getattr(definition, "knowledge_base_ids", ())
+            or definition.knowledge_delegate
+            or definition.private_knowledge
+        ):
             return {}
-        child = self._agents.get(KNOWLEDGE_AGENT)
+        child = self._knowledge_child
         if not isinstance(child, KnowledgeAgent):
             raise Problem(503, "child_unavailable", "知识库问答未就绪")
-        if definition.knowledge_delegate:
+        # 只把服务端核过的绑定传给图谱工具，防止模型指定任意库或跨库连边。
+        # ID 只能取自已发布声明。每轮验证用户访问权和知识库的模型访问开关。
+        graph_scopes = []
+        for kb in getattr(definition, "knowledge_base_ids", ()):
+            check_delegation(child, kb, user_id)
+            graph_scopes.append((kb, KNOWLEDGE_AGENT))
+        if definition.knowledge_delegate and definition.knowledge_delegate.kb_id not in getattr(
+            definition, "knowledge_base_ids", ()
+        ):
             check_delegation(child, definition.knowledge_delegate.kb_id, user_id)
+            graph_scopes.append((definition.knowledge_delegate.kb_id, KNOWLEDGE_AGENT))
         if definition.private_knowledge:
             actor = Identity(user_id, agent_name=definition.name)
-            child.service.db.agent_library(actor, definition.name)
-        return {"user_id": user_id, "delegations": []}
+            kb = child.service.db.agent_library(actor, definition.name)
+            graph_scopes.append((kb, definition.name))
+        return {"user_id": user_id, "delegations": [], "graph_scopes": graph_scopes}
 
     def check_bound_knowledge(self, agent_name: str, user_id: str, *, cross_site: bool) -> None:
         """在创建会话和发送 HTTP 流响应前检查绑定的资料。"""
         self.require_agent(agent_name, user_id=user_id)
         definition = self._definitions.get(agent_name)
-        if definition and (definition.private_knowledge or definition.knowledge_delegate):
+        if definition and (
+            getattr(definition, "knowledge_base_ids", ())
+            or definition.private_knowledge
+            or definition.knowledge_delegate
+        ):
             if cross_site:
                 raise Problem(403, "forbidden", "请从本机工作台访问知识库。")
             self._delegation_context(definition, user_id)
@@ -679,24 +778,58 @@ class AgentService:
             and self.memory_mode(agent) in allowed_modes
         )
 
-    def require_agent(self, agent_name: str, *, user_id: str | None = None) -> None:
+    def require_agent(
+        self, agent_name: str, *, user_id: str | None = None
+    ) -> AgentRuntimeService | KnowledgeAgent:
         """在开始 HTTP 流响应前校验 Agent，保留标准的 404 JSON 错误。"""
         actor = self._actor(user_id)
-        if agent_name not in self._agents or not self._visible(agent_name, actor):
+        agent = self._agents.get(agent_name)
+        if agent is None and agent_name == KNOWLEDGE_AGENT:
+            agent = self._knowledge_child
+        if agent is None or not self._visible(agent_name, actor):
             raise AgentUnavailable
+        return agent
 
-    def prepare_attachments(self, *, user_id: str, attachments: list[str]) -> list[dict[str, Any]]:
-        """在写消息或开始 SSE 前校验附件及本轮视觉模型配置。"""
-        metadata = _attachments_metadata(user_id, attachments)
-        if attachments:
-            self._vision_model_for(user_id)
-        return metadata
+    async def prepare_attachments(
+        self, *, user_id: str, attachments: list[str]
+    ) -> PreparedAttachments:
+        """写消息、发送 SSE 响应头之前完成鉴权和读图。同一张图每轮只下载一次。"""
+        user_id = self._actor(user_id)
+        file_ids = list(dict.fromkeys(attachments))
+        metadata = await _attachments_metadata(self._image_store, user_id, file_ids)
+        # Base64 约增加三分之一体积。整轮上限在下载前检查，避免同时加载多张大图。
+        if sum(item["size"] for item in metadata) > _MAX_TURN_IMAGE_BYTES:
+            raise UploadValidationError("attachments_too_large", "单轮图片总大小不能超过 20 MiB。")
+        model = self._vision_model_for(user_id)
+        images = await _multimodal_content(self._image_store, user_id, file_ids)
+        return PreparedAttachments(user_id, metadata, images, model)
+
+    async def _vision_options(
+        self,
+        message: str,
+        user_id: str,
+        attachments: list[str] | PreparedAttachments | None,
+    ) -> dict[str, Any]:
+        if not attachments:
+            return {}
+        if isinstance(attachments, list):
+            attachments = await self.prepare_attachments(user_id=user_id, attachments=attachments)
+        if attachments.user_id != user_id:
+            raise UploadAccessDeniedError
+        return attachments.runtime_options(message)
 
     def _vision_model_for(self, user_id: str) -> Any:
         if self._vision_model is None:
             if self._vision_model_factory is None:
                 raise VisionModelNotConfiguredError
             self._vision_model = self._vision_model_factory()
+        # DeepAgents 遇到明确不支持图片的模型，会把图片替换成文字提示。
+        # 在发起对话前说明配置问题，避免用户误以为模型已经看过原图。
+        profile = getattr(self._vision_model, "profile", None)
+        if isinstance(profile, Mapping) and profile.get("image_inputs") is False:
+            raise UploadValidationError(
+                "vision_model_unsupported", "当前视觉模型不支持图片，请检查 OPENAI_VISION_MODEL。"
+            )
         model_name = getattr(self._vision_model, "model_name", None)
         logger.info(
             "vision_model_selected",
@@ -754,6 +887,18 @@ class AgentService:
                     replacements[definition.name] = AgentRuntimeService(runtime)
             self._agents.update(replacements)
 
+    def other_skill_consumers(self, skill_name: str, agent_name: str) -> bool:
+        """检查全部声明，防止上传技能时隐式变更另一个 Agent 的行为。"""
+        with self._definition_lock:
+            return any(
+                d.name != agent_name
+                and (
+                    skill_name in d.skill_names
+                    or any(skill_name in child.skill_names for child in d.private_agents)
+                )
+                for d in self._definitions.values()
+            )
+
     def refresh_agent_skill(self, skill_name: str) -> None:
         """替换了 Skill 内容时重建使用它的运行时，无需改写 Agent 声明。"""
         with self._definition_lock:
@@ -776,7 +921,17 @@ class AgentService:
                 return self.memory_mode(name)
             return "off"
 
-        turn = MemoryTurn(self._memory.store, user, name, thread, message, mode, review)
+        turn = MemoryTurn(
+            self._memory.store,
+            user,
+            name,
+            thread,
+            message,
+            mode,
+            review,
+            matches=self._memory.for_user(user).matches,
+            graph_search=getattr(getattr(self._memory, "graph", None), "search", None),
+        )
         context["memory_turn"] = turn
         return turn
 
@@ -789,12 +944,11 @@ class AgentService:
         kb_id: str | None = None,
         strategy: str = "agentic",
         scope: QueryScope | None = None,
-        attachments: list[str] | None = None,
+        attachments: list[str] | PreparedAttachments | None = None,
     ) -> AgentTurn:
         """按名称分派请求；HTTP 层不直接查找或调用具体 Agent graph。"""
         user_id = self._actor(user_id)
-        self.require_agent(agent_name, user_id=user_id)
-        agent = self._agents[agent_name]
+        agent = self.require_agent(agent_name, user_id=user_id)
 
         if isinstance(agent, KnowledgeAgent):
             if attachments:
@@ -812,8 +966,7 @@ class AgentService:
             )
         # 客户端持有稳定的对话 ID；checkpoint ID 加上 Agent 名称，避免不同
         # Agent 误读同一 thread_id 下的图状态。
-        content = _multimodal_content(message, user_id, attachments) if attachments else None
-        vision_model = self._vision_model_for(user_id) if attachments else None
+        vision_options = await self._vision_options(message, user_id, attachments)
         conversation_id = thread_id or str(uuid4())
         checkpoint_thread_id = self._checkpoint(agent_name, conversation_id, user_id)
         memory_context = ""
@@ -831,11 +984,7 @@ class AgentService:
                 message=message,
                 thread_id=checkpoint_thread_id,
                 memory_context=memory_context,
-                **(
-                    {"content": content, "vision_model": vision_model}
-                    if content is not None
-                    else {}
-                ),
+                **vision_options,
                 **({"delegation": delegation} if delegation else {}),
             )
         if result.approval is not None:
@@ -872,14 +1021,12 @@ class AgentService:
         agent_name: str,
         interrupt_id: str,
         decision: str,
-        feishu_action: str | None = None,
         reason: str | None = None,
         user_id: str | None = None,
     ) -> AgentApprovalResult:
         """批准或拒绝当前会话中待执行的受控工具调用。"""
         user_id = self._actor(user_id)
-        self.require_agent(agent_name, user_id=user_id)
-        agent = self._agents[agent_name]
+        agent = self.require_agent(agent_name, user_id=user_id)
         if isinstance(agent, KnowledgeAgent):
             raise ApprovalNotFoundError
         checkpoint_thread_id = self._checkpoint(agent_name, thread_id, user_id)
@@ -899,18 +1046,6 @@ class AgentService:
             if approval is None:
                 raise ApprovalNotFoundError
             request = approval["request"]
-            review_id = None
-            if request.get("type") == "feishu_authorization":
-                if decision == "approve":
-                    # 普通工具的“批准”不能扩大本站范围。要求明确确认原卡片上的操作。
-                    if not self._feishu or user_id not in self._admin_users:
-                        raise CredentialError(403, "connector_forbidden", "无权管理此飞书连接。")
-                    if not feishu_action or feishu_action != request["name"]:
-                        raise CredentialError(409, "grant_mismatch", "请确认当前卡片的飞书操作。")
-                    await self._feishu.confirm_action(
-                        user_id, feishu_action, was_selected=request["selected"]
-                    )
-                review_id = request["tool_call_id"]
             response: dict[str, Any] = {"type": decision}
             if decision == "reject" and reason:
                 response["message"] = reason
@@ -941,8 +1076,8 @@ class AgentService:
                     thread_id=checkpoint_thread_id,
                     interrupt_id=interrupt_id,
                     decision=response,
-                    **({"feishu_review_id": review_id} if review_id else {}),
                     delegation=delegation,
+                    attachment_loader=partial(self.prepare_attachments, user_id=user_id),
                 )
         if (
             result.status == "completed"
@@ -975,8 +1110,7 @@ class AgentService:
         self, *, thread_id: str, agent_name: str, user_id: str = "local-user"
     ) -> AgentApprovalResult:
         """按客户端会话 ID 查询 checkpoint 中仍待处理的第一项审批。"""
-        self.require_agent(agent_name, user_id=user_id)
-        agent = self._agents[agent_name]
+        agent = self.require_agent(agent_name, user_id=user_id)
         if isinstance(agent, KnowledgeAgent):
             raise ApprovalNotFoundError
         self._delegation_context(self._definitions.get(agent_name), user_id)
@@ -1004,16 +1138,15 @@ class AgentService:
         kb_id: str | None = None,
         strategy: str = "agentic",
         scope: QueryScope | None = None,
-        attachments: list[str] | None = None,
+        attachments: list[str] | PreparedAttachments | None = None,
     ) -> AsyncIterator[AgentEvent]:
         """用队列隔离执行任务与 SSE 消费者，并支持独立取消运行任务。"""
-        self.require_agent(agent_name, user_id=user_id)
+        agent = self.require_agent(agent_name, user_id=user_id)
         if run_id in self._active_runs:
             raise ValueError(f"运行 ID 已在执行: {run_id}")
-        if attachments and isinstance(self._agents[agent_name], KnowledgeAgent):
+        if attachments and isinstance(agent, KnowledgeAgent):
             raise Problem(422, "attachments_not_supported", "知识库问答暂不支持附件。")
-        content = _multimodal_content(message, user_id, attachments) if attachments else None
-        vision_model = self._vision_model_for(user_id) if attachments else None
+        vision_options = await self._vision_options(message, user_id, attachments)
 
         conversation_id = thread_id or str(uuid4())
         checkpoint_thread_id = self._checkpoint(agent_name, conversation_id, user_id)
@@ -1023,7 +1156,7 @@ class AgentService:
                 self._produce_events(
                     queue=queue,
                     definition=self._definitions.get(agent_name),
-                    agent=self._agents[agent_name],
+                    agent=agent,
                     kb_id=kb_id,
                     strategy=strategy,
                     scope=scope,
@@ -1036,8 +1169,7 @@ class AgentService:
                     thread_id=conversation_id,
                     memory_mode=self.memory_mode(agent_name),
                     user_id=user_id,
-                    content=content,
-                    vision_model=vision_model,
+                    vision_options=vision_options,
                 ),
                 name=f"agent-run-{run_id}",
             )
@@ -1087,8 +1219,7 @@ class AgentService:
         thread_id: str,
         memory_mode: str,
         user_id: str,
-        content: list[dict[str, Any]] | None,
-        vision_model: Any,
+        vision_options: dict[str, Any],
     ) -> None:
         def publish(event_type: str, data: dict[str, Any]) -> None:
             event = AgentEvent(
@@ -1149,11 +1280,7 @@ class AgentService:
                 message=message,
                 thread_id=checkpoint_thread_id,
                 memory_context=memory_context,
-                **(
-                    {"content": content, "vision_model": vision_model}
-                    if content is not None
-                    else {}
-                ),
+                **vision_options,
                 **({"delegation": delegation} if delegation else {}),
             ):
                 if event_type == "assistant_message":

@@ -4,47 +4,49 @@
 <title>记忆与偏好 · Mercury</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f6f8fc;color:#192c45;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+body{margin:0;background:#faf9f5;color:#1f1e1d;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
 main{max-width:860px;margin:auto;padding:36px 20px 80px}
 main h1,main h2,main p{margin:0}main h1{font-size:26px;letter-spacing:1px}main h2{font-size:18px}
-main p,main small{color:#5c6e86}main small{font-size:13px;display:block}
-main section{background:white;border:1px solid #dfe5ef;border-radius:16px;padding:23px;margin-top:20px}
-main button,main input,main select,main a{color:inherit;font:inherit;border-radius:9px;padding:8px 13px;border:1px solid #d6deeb;background:white;max-width:100%;min-width:0}
+main p,main small{color:#6e6e6a}main small{font-size:13px;display:block}
+main section{background:#fffdf8;border:1px solid #f5efe7;border-radius:16px;padding:23px;margin-top:20px}
+main button,main input,main select,main a{color:inherit;font:inherit;border-radius:9px;padding:8px 13px;border:1px solid #f5efe7;background:#fffdf8;max-width:100%;min-width:0}
 main a,main button{cursor:pointer;text-decoration:none;font-size:14px;font-weight:550}
-main button:hover,main a:hover{background:#eef4ff}main button:disabled{opacity:.48;cursor:default}
-main button.primary{color:white;background:#245bde;border-color:#245bde}
-main button.danger,#notice{color:#ae3546}
+main button:hover,main a:hover{background:#f5efe7}main button:disabled{opacity:.48;cursor:default}
+main button.primary{color:white;background:#cc6b4a;border-color:#cc6b4a}
+main button.danger,#notice{color:#b33634}
 main .line,main form,main article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 main form{margin-top:14px}main .spread{justify-content:space-between}
 main .grow{flex:1;min-width:130px;overflow-wrap:anywhere;white-space:pre-line}
-main textarea{resize:vertical;display:block;width:100%;border:1px solid #d6deeb;border-radius:10px;padding:12px;color:inherit;background:#fcfdff;font:inherit}
-main input:focus,main textarea:focus,main select:focus{outline:3px solid #2866ea26;border-color:#6493f4}
-#entryForm{display:grid;gap:10px;background:#f5f8ff;padding:16px;border-radius:14px}
+main textarea{resize:vertical;display:block;width:100%;border:1px solid #f5efe7;border-radius:10px;padding:12px;color:inherit;background:#f5efe7;font:inherit}
+main input:focus,main textarea:focus,main select:focus{outline:3px solid #cc6b4a26;border-color:#cc6b4a}
+#entryForm{display:grid;gap:10px;background:#f5efe7;padding:16px;border-radius:14px}
 #entryForm[hidden]{display:none}
 #personalForm{display:grid;gap:10px}
 #items article:first-child{border:0}
 #items small{margin-top:6px}
 main section h2+small,main section h2+p{margin-top:4px}
 main details.weather>summary{display:flex;align-items:center;gap:10px;cursor:pointer}
-main details.weather>summary:after{content:"展开";color:#295cbf;font-size:13px;margin-left:auto}
+main details.weather>summary:after{content:"展开";color:#cc6b4a;font-size:13px;margin-left:auto}
 main details.weather[open]>summary:after{content:"收起"}
 main details.weather>summary::-webkit-details-marker{display:none}
-#notice[data-ok]{color:#16683c}
-#items details{font-size:13px;color:#536783;margin:6px 0}
+#notice[data-ok]{color:#0f9d6c}
+main[inert] #notice{color:#cc6b4a}
+#items details{font-size:13px;color:#cc6b4a;margin:6px 0}
 #items summary,#sessionPanel summary{cursor:pointer}
-#sessionPanel{margin-top:14px;border-radius:12px;background:#f5f8ff;padding:12px 14px}
-#sessionPanel summary{font-size:14px;color:#2354a5;margin-top:6px}
-#indexSync:not(:empty){margin-top:6px;color:#2354a5}
-#indexSync[data-failed]{color:#ae3546}
-#jobs>div{border-top:1px solid #dfe5ef;padding:8px 0;overflow-wrap:anywhere}
+#sessionPanel{margin-top:14px;border-radius:12px;background:#f5efe7;padding:12px 14px}
+#sessionPanel summary{font-size:14px;color:#cc6b4a;margin-top:6px}
+#indexSync:not(:empty){margin-top:6px;color:#cc6b4a}
+#indexSync[data-failed],#sessionPanel #queueStatus[data-failed],#jobs .failure{color:#cc6b4a}
+#jobs>div{border-top:1px solid #f5efe7;padding:8px 0;overflow-wrap:anywhere}
 #jobs>div:last-child{padding-bottom:0}
-main article{padding:16px 0;border-top:1px solid #e9edf4}
-main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-align:middle}
-#preview{background:#f1f6ff;border-radius:10px;padding:13px;margin:12px 0;color:#234b89;overflow-wrap:anywhere}
-#cityState{color:#234b89;font-weight:550}
+#jobs button{margin-top:6px;padding:5px 10px;color:#cc6b4a}
+main article{padding:16px 0;border-top:1px solid #f5efe7}
+main input[type=checkbox]{accent-color:#cc6b4a;width:17px;height:17px;vertical-align:middle}
+#preview{background:#f5efe7;border-radius:10px;padding:13px;margin:12px 0;color:#cc6b4a;overflow-wrap:anywhere}
+#cityState{color:#cc6b4a;font-weight:550}
 #agent{max-width:min(100%,320px)}
-.previewHeading{border-top:1px solid #e9edf4;margin-top:20px;padding-top:18px}
-#items{margin-top:18px}#notice{position:sticky;top:70px;background:#f6f8fc;z-index:1}#notice:not(:empty){padding:10px}
+.previewHeading{border-top:1px solid #f5efe7;margin-top:20px;padding-top:18px}
+#items{margin-top:18px}#notice{position:sticky;top:70px;background:#f5efe7;z-index:1}#notice:not(:empty){padding:10px}
 @media(max-width:560px){main{padding:20px 12px}main section{padding:16px}main article .grow,#sessionPanel .grow{flex-basis:100%}}
 </style></head>
 <body>
@@ -76,11 +78,11 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
  <div id="sessionPanel" hidden>
   <div class="line spread">
    <div class="grow"><strong id="sessionInfo"></strong><small id="sessionHelp"></small></div>
-   <button id="reviewSessions" disabled>立即整理新对话</button>
+   <button id="reviewSessions" hidden disabled>立即整理新对话</button>
   </div>
   <button id="reviewSuggestions" type="button" hidden></button>
   <small id="indexSync" role="status"></small>
-  <details id="jobDetails"><summary id="queueStatus">后台整理任务</summary><div id="jobs"></div></details>
+  <details id="jobDetails"><summary id="queueStatus" aria-live="polite">后台整理任务</summary><div id="jobs"></div></details>
  </div>
  <form id="searchForm"><input type="search" id="query" class="grow" maxlength="500" placeholder="搜索个人记忆" aria-label="搜索记忆"><button>搜索</button></form>
  <div id="items" aria-live="polite"></div>
@@ -113,7 +115,7 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
  <div class="line spread" style="margin-top:20px">
   <input id="ledgerQuery" type="search" class="grow" placeholder="筛选主题或内容" aria-label="筛选范围记忆">
   <select id="stateFilter" aria-label="筛选记忆状态"><option value="current">工具记录与待确认建议</option><option value="pending">待确认建议</option><option value="history">历史版本</option><option value="all">全部状态</option></select>
-  <div class="line"><button id="reloadLedger">刷新</button><button id="dream">清理与归纳</button></div>
+  <div class="line"><button id="reloadLedger">刷新</button><button id="dream">清理记忆</button></div>
  </div>
  <small id="lastDream"></small>
  <div id="cards" aria-live="polite"></div>
@@ -126,16 +128,22 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
 (()=>{
  const el=id=>document.getElementById(id),user=workspaceAccount.id;
  let page=1,query="",version=0,previewVersion=0,prefs={},busy=false;
- async function api(path,method="GET",body){
+ function checkAccount(){
    if(!workspaceAccount.locked&&(localStorage.getItem("mercury.userId")||"local-user")!==user)throw Error("身份已切换，请刷新。");
+ }
+ async function api(path,method="GET",body){
+   checkAccount();
    const url=new URL("/api/v1/"+path,location.origin);url.searchParams.set("user_id",user);
    const response=await fetch(url,{method,cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
    const data=await response.json();
+   checkAccount();
    if(response.status===404&&path.startsWith("memories/ledger?")&&data.error?.code==="memory_not_found"){
      throw Error("当前服务还未加载记忆范围接口。请重启服务后刷新。已保存的个人指令不受影响。");
    }
    if(!response.ok){
      const detail=typeof data.detail==="string"?data.detail:"";
+     if(response.status===404&&path.startsWith("memories/jobs/"))throw Error(detail||"找不到这条整理任务，请刷新后核对。");
+     if(response.status===409&&path.startsWith("memories/jobs/"))throw Error(detail||"任务状态已变化，请核对最新进度。");
      if(response.status===503)throw Error("记忆服务暂不可用，请检查服务配置和 Milvus 状态。");
      if(response.status===409)throw Error(detail||"条目已变更或同名偏好已存在，请刷新后核对。");
      if(response.status===422)throw Error(detail||"请检查内容长度，避免敏感信息或不支持的字符。");
@@ -145,10 +153,10 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
  }
  const error=e=>{el("notice").removeAttribute("data-ok");el("notice").textContent=e.message};
  function node(tag,text){const element=document.createElement(tag);element.textContent=text;return element}
- async function change(action,msg){
+ async function change(action,msg,progress="正在保存…"){
    if(busy)return;
-   busy=true;el("notice").textContent="正在保存…";document.querySelector("main").inert=true;
-   try{const outcome=await action();el("notice").setAttribute("data-ok","");el("notice").textContent=typeof outcome==="string"?outcome:msg}
+   busy=true;el("notice").removeAttribute("data-ok");el("notice").textContent=progress;document.querySelector("main").inert=true;
+   try{const outcome=await action();el("notice").textContent=typeof outcome==="string"?outcome:msg;el("notice").toggleAttribute("data-ok",!!el("notice").textContent)}
    catch(e){error(e)}
    finally{document.querySelector("main").inert=false;busy=false}
  }
@@ -304,36 +312,80 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
  const stateLabels={active:"生效中",pending:"待确认",invalid:"已停用",expired:"已过期",superseded:"旧版本",merged:"已合并",rejected:"已拒绝"};
  const kindLabels={preference:"主动保存",fact:"自动提取",episode:"任务经历",procedure:"工具经验"};
  const jobLabels={queued:"排队中",running:"整理中",done:"完成",failed:"失败"};
+ const stageLabels={prepare:"准备任务",snapshot:"读取对话和相关记忆",extract:"模型提取",freeze:"保存候选",commit:"提交记忆"};
  const changeLabels={added:"新增",updated:"更新",merged:"合并",retracted:"撤回",suggested:"待确认建议"};
+ // 提交只代表排队成功。后续状态由后台任务列表及其轮询结果统一展示。
+ function submitReview(job){
+   const agent=el("scopeAgent").value;
+   if(job&&(!ledgerData?.jobs.includes(job)||(job.agent&&job.agent!==agent)))return;
+   const path=job?"memories/jobs/"+encodeURIComponent(job.id)+"/retry":"memories/sessions/review";
+   return change(async()=>{
+     try{
+       const result=await api(path,"POST",{agent_name:agent});
+       if(agent===el("scopeAgent").value&&result.queued)el("jobDetails").open=true;
+     }finally{
+       if(agent===el("scopeAgent").value)await loadLedger();
+     }
+   },"","正在提交整理任务…");
+ }
  function jobRow(job){
    const row=node("div",""),stats=job.stats||{};
-   const header=[date(job.created),jobLabels[job.status]||job.status];
+   const retrying=job.status==="queued"&&job.attempts>0;
+   const header=[date(job.created),retrying?"等待自动重试":jobLabels[job.status]||job.status];
    if(job.status!=="done" && job.attempts)header.push("已尝试 "+job.attempts+" 次");
+   const failed=job.status==="failed";
+   if(failed){
+     if(stats.batch_size)header.push("共 "+stats.batch_size+" 轮");
+     if(stageLabels[stats.stage])header.push(stageLabels[stats.stage]);
+     if(Number.isFinite(stats.elapsed_ms))header.push("上次耗时 "+(stats.elapsed_ms/1000).toFixed(1)+" 秒");
+   }
    row.append(node("small",header.filter(Boolean).join(" · ")));
+   if(failed){
+     const fallback=job.error==="TimeoutError"?"整理超时，未写入新记忆。":"这次整理未能完成。";
+     const reason=node("small",stats.reason||fallback);
+     reason.className="failure";row.append(reason);
+     if(job.error){
+       const details=node("details","");
+       details.append(node("summary","技术详情"),node("small",job.error));
+       row.append(details);
+     }
+     if(job.retryable){
+       const retry=node("button","重试这条任务");
+       retry.type="button";retry.onclick=()=>submitReview(job);
+       row.append(retry);
+     }
+     return row;
+   }
+   if(job.status!=="done")return row;
    const counts=[];
    if(stats.turns!=null)counts.push("处理 "+stats.turns+" 轮");
    for(const [key,label] of Object.entries(changeLabels)){
      if(stats[key]!=null)counts.push(label+" "+stats[key]+" 条");
    }
    // 旧任务只有总数，未知的分项不能显示为零。
-   if(job.status==="done" && job.count!=null && !Object.keys(changeLabels).some(k=>stats[k]!=null))
+   if(job.count!=null && !Object.keys(changeLabels).some(k=>stats[k]!=null))
      counts.push("变更 "+job.count+" 条");
    if(stats.skipped!=null)counts.push("跳过 "+stats.skipped+" 条");
    if(counts.length)row.append(node("small",counts.join(" · ")));
-   if(stats.reason || job.error)row.append(node("small",[stats.reason,job.error].filter(Boolean).join(" · ")));
+   if(stats.reason)row.append(node("small",stats.reason));
    return row;
  }
  function showSessions(data){
-   const enabled=data.mode==="read_write" && data.auto_capture_enabled!==false && data.session_enabled;
-   const waiting=enabled && data.waiting_sessions>0;
+   const writable=data.mode==="read_write" || data.mode==="write";
+   const automatic=writable && data.auto_capture_enabled!==false;
+   const batch=automatic && data.mode==="read_write" && data.session_enabled && !data.per_turn;
+   const waiting=batch && data.waiting_sessions>0;
    const running=data.jobs.some(j=>["queued","running"].includes(j.status));
    let title="当前助手未开启记忆写入",help="";
-   if(enabled){
+   if(automatic && data.per_turn){
+     title=running?"正在整理对话":"每轮自动整理";
+     help="每轮回复完成后，符合条件的发言立即排队交给 Mem0 提取记忆。通过权限和来源校验后才会显示。";
+   }else if(batch){
      const idle=data.session_idle_seconds??600,limit=data.session_max_turns??24;
      const duration=idle%60===0?idle/60+" 分钟":idle+" 秒";
-     title=waiting?data.waiting_sessions+" 个会话可整理":running?"正在整理新对话":"暂无待整理的新对话";
+     title=waiting?data.waiting_sessions+" 个会话可整理":running?"正在整理对话":"暂无待整理的新对话";
      help="同一会话空闲 "+duration+" 或积累 "+limit+" 轮时，后台会合并整理新对话。只有 1 轮也可以整理。";
-   }else if(data.mode==="read_write" || data.mode==="write"){
+   }else if(writable){
      if(data.auto_capture_enabled===false){
        title="已关闭自动整理";
        help="你仍可在对话中要求助手记住内容。";
@@ -342,9 +394,14 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
        help="每次只整理这一轮里你说的内容。";
      }else title="当前助手未开启会话整理";
    }
+   if(automatic&&!waiting&&!running&&data.jobs[0]?.status==="failed"){
+     title="上次整理失败";
+     help=data.jobs[0].retryable?"展开「后台整理任务」可查看原因并重试原任务。":"请在「后台整理任务」中查看原因。";
+   }
    el("sessionPanel").hidden=false;
    el("sessionInfo").textContent=title;
    el("sessionHelp").textContent=help;
+   el("reviewSessions").hidden=!batch;
    el("reviewSessions").disabled=!waiting;
    const {pending,failed}=data.index_sync||{},sync=[];
    if(pending)sync.push(pending+" 条同步中");
@@ -357,6 +414,7 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
    const failures=data.jobs.filter(j=>j.status==="failed").length;
    const status=["后台整理任务",running?"处理中":data.jobs.length?"最近 "+data.jobs.length+" 条":"暂无任务"];
    if(failures)status.push(failures+" 条失败");
+   el("queueStatus").toggleAttribute("data-failed",failures>0);
    el("queueStatus").textContent=status.join(" · ");
    el("jobs").replaceChildren(...data.jobs.map(jobRow));
    // 空闲期降低检查频率。整理完成后即使只剩索引同步，也继续刷新状态。
@@ -416,6 +474,8 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
    const completed=data.jobs.some(j=>j.status==="done"&&(j.count || Object.keys(changeLabels).some(k=>j.stats?.[k]>0))&&
      !ledgerData?.jobs.some(old=>old.id===j.id&&old.status==="done"));
    if(completed&&ledgerData&&el("entryForm").hidden&&!el("items").querySelector("input"))list().catch(error);
+   if(data.jobs.some(j=>j.status==="failed"&&ledgerData?.jobs.some(old=>old.id===j.id&&old.status!=="failed")))
+     el("jobDetails").open=true;
    ledgerData=data;
    showSessions(data);
    el("bindings").inert=false;el("cardForm").inert=false;
@@ -425,7 +485,7 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
    }
    el("scopeHelp").textContent="当前 Agent "+({read:"只读",write:"只写",read_write:"可读写",off:"记忆已关闭"})[data.mode]+" · "+(data.project?"项目 "+data.project:"未绑定项目")+" · 最近 120 条操作记录";
    const d=data.dream;
-   el("lastDream").textContent=d?"账号上次清理 "+date(d.finished)+" · 合并 "+d.merged+" · 过期 "+d.expired+" · 新经验待确认 "+d.proposed+" · 移除旧任务 "+(d.purged||0):"同一工具顺序成功两次后，整理时会生成待确认经验。";
+   el("lastDream").textContent=d?"账号上次清理 "+date(d.finished)+" · 合并 "+d.merged+" · 过期 "+d.expired+" · 移除旧任务 "+(d.purged||0):"清理会检查过期和重复记忆，保留原始对话。";
    drawCards();
    el("changes").replaceChildren(...data.changes.map(c=>node("small",[date(c.created),({ADD:"添加",UPDATE:"更新",DELETE:"删除"})[c.action],entryTitle(c.field)||"个人记忆",c.source==="chat"?"聊天":"管理页",c.thread].filter(Boolean).join(" · "))));
  }
@@ -449,14 +509,8 @@ main input[type=checkbox]{accent-color:#245bde;width:17px;height:17px;vertical-a
    await api("memories/cards","POST",{agent_name:el("scopeAgent").value,scope:el("cardScope").value,topic:el("cardTopic").value.trim(),text:el("cardBody").value.trim(),days:Number(el("cardDays").value)||null});
    el("cardForm").reset();el("stateFilter").value="current";await Promise.all([list(),loadLedger()])
  },"已保存。")};
- el("reviewSessions").onclick=()=>change(async()=>{
-   let result;
-   try{result=await api("memories/sessions/review","POST",{agent_name:el("scopeAgent").value})}
-   finally{await loadLedger()}
-   if(result.queued)el("jobDetails").open=true;
-   return result.queued?"已提交 "+result.queued+" 个整理任务，可在「后台整理任务」查看进度。":"暂无待整理的新对话。";
- });
- el("dream").onclick=()=>change(async()=>{await api("memories/dream","POST");await Promise.all([list(),loadLedger()])},"已检查过期、重复记录和工具经验。");
+ el("reviewSessions").onclick=()=>submitReview();
+ el("dream").onclick=()=>change(async()=>{await api("memories/dream","POST");await Promise.all([list(),loadLedger()])},"已检查过期记忆、重复记录和旧任务。");
  async function init(){
    const catalog=await api("agents");
    if(!catalog.memory_available){document.querySelectorAll("main section").forEach(s=>s.hidden=true);throw Error("服务未启用长期记忆，请检查 MEMORY_ENABLED。")}

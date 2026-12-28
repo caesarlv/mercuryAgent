@@ -9,7 +9,10 @@ from pathlib import Path
 from threading import Lock
 from typing import Any
 
-from . import documents
+from mercury_agent.core.request_context import request_id_context
+from mercury_agent.infra.sql_store import MySQLDatabase
+
+from . import documents, graph_groups, graph_log
 from .config import Identity, Problem
 from .database import Database, audit, now, require_agent_access, uid
 from .evaluation import summarize
@@ -38,12 +41,23 @@ _DEMO = {
 
 
 class KnowledgeService:
-    def __init__(self, path: Path, vectors: KnowledgeVectors, model: Any):
+    def __init__(
+        self,
+        path: Path | MySQLDatabase,
+        vectors: KnowledgeVectors,
+        model: Any,
+        graph=None,
+        reranker=None,
+        graph_max_hops: int = 2,
+    ):
         self.db = Database(path)
         self.vectors = vectors
         self.model = model
+        self.graph = graph
+        self.reranker = reranker
+        self.graph_max_hops = graph_max_hops
         self.instructions = ""
-        self.indexer = Indexer(self.db, vectors)
+        self.indexer = Indexer(self.db, vectors, graph=graph)
         self._lock = None
         self._turn_lock = Lock()
         self._running: set[tuple[str, str]] = set()
@@ -65,9 +79,9 @@ class KnowledgeService:
                 self._running.remove(key)
 
     def start(self) -> None:
-        path = self.db.path
+        path = self.db.lock_path
         path.parent.mkdir(parents=True, exist_ok=True)
-        handle = path.with_suffix(path.suffix + ".lock").open("a")
+        handle = path.open("a")
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.db.initialize()
@@ -125,7 +139,8 @@ class KnowledgeService:
                    JOIN versions w ON w.document_id=d.id WHERE d.kb_id=?
                    AND (v.vector_state!='ready' OR v.native_ready=0 OR v.embedding_model!=?)
                    AND NOT EXISTS (SELECT 1 FROM versions n WHERE n.document_id=d.id
-                                   AND n.status IN ('pending','processing')) GROUP BY d.id""",
+                                   AND n.status IN ('pending','processing'))
+                   GROUP BY d.id,v.job_id""",
                 (kb, self.vectors.fingerprint),
             ).fetchall()
             if not rows and policy == "hybrid":
@@ -168,6 +183,37 @@ class KnowledgeService:
         self.indexer.wake()
         return result
 
+    def remove(self, actor: Identity, kb: str, doc_id: str) -> None:
+        """删除与清理任务一起提交，索引线程按顺序完成在途写入和清理。"""
+        documents.remove(self.db, actor, kb, doc_id)
+        self.indexer.wake()
+
+    def enqueue_graph(self, actor: Identity, kb: str, job: str) -> dict:
+        """只为已发布的当前版本排队建图，复用该版本的切片和任务 ID。"""
+        with self.db.scope(actor, kb, write=True) as conn:
+            if self.graph is None:
+                raise Problem(409, "graph_disabled", "当前服务未启用知识图谱。")
+            version = documents.version(conn, kb, job)
+            if (
+                version["status"] != "ready"
+                or not conn.execute(
+                    "SELECT 1 FROM documents WHERE id=? AND active_version=?",
+                    (version["document_id"], version["version"]),
+                ).fetchone()
+            ):
+                raise Problem(409, "version_not_active", "只能为已就绪的当前版本建图。")
+            # 并发点击或自动建图已入队时，已有任务和审计记录均不受影响。
+            if not graph_groups.queue_job(conn, job):
+                raise Problem(409, "busy", "此版本已在排队或正在建图。")
+            # 显式重新建图强制重新抽取；普通换版使用可核验的片段缓存。
+            conn.execute("UPDATE graph_extracts SET digest='' WHERE job=?", (job,))
+            audit(conn, actor, kb, "graph_rebuild", job)
+        graph_log.event(
+            "job.queued", job=job, kb=kb, trigger="manual", request_id=request_id_context.get()
+        )
+        self.indexer.wake()
+        return {"job_id": job, "status": "queued"}
+
     def retry(self, actor: Identity, kb: str, job: str) -> dict:
         with self.db.scope(actor, kb, write=True) as conn:
             v = documents.version(conn, kb, job, original=True)
@@ -186,6 +232,7 @@ class KnowledgeService:
         return result
 
     def search(self, actor: Identity, kb: str, query: str, **options: Any) -> dict:
+        options.setdefault("reranker", self.reranker)
         return search(self.db, self.vectors, actor, kb, query, **options)
 
     def verify_and_record(

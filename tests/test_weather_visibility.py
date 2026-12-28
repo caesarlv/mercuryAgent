@@ -1,4 +1,4 @@
-"""在模型供应商的 HTTP 边界核对工具。SSE、DeepAgents、授权和 checkpoint 均走真实链路。"""
+"""在模型供应商的 HTTP 边界核对工具。SSE、DeepAgents、工具选择和 checkpoint 均走真实链路。"""
 
 import json
 from functools import partial
@@ -16,6 +16,8 @@ AGENT = "agent-common"
 QUESTION = "明天下雨吗"
 FORECAST = "weather_get_forecast"
 CONNECTORS = "/api/v1/connectors"
+SEARCH = "volcengine_search_web_search"
+COMPARE = "glm5.4 在编码方面相较于glm5.3 有啥提升吗"
 
 
 def _functions(payload):
@@ -25,12 +27,43 @@ def _functions(payload):
 def _completion(payload):
     """模拟模型先追问城市，再按本次请求中可见的工具决定是否发起调用。"""
     last = payload["messages"][-1]
-    if last["role"] == "tool":
+    if last["role"] == "tool" and last.get("tool_call_id") == "search-1":
+        delta = {"content": "已查询公开资料。"}
+    elif last["content"] == COMPARE and SEARCH in _functions(payload):
+        delta = {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "search-1",
+                    "type": "function",
+                    "function": {
+                        "name": SEARCH,
+                        "arguments": json.dumps({"Query": "GLM 5.4 vs 5.3"}),
+                    },
+                }
+            ]
+        }
+    elif last["role"] == "tool" and last.get("tool_call_id") == "forecast-1":
         delta = {"content": "北京明天有雨。"}
-    elif FORECAST not in _functions(payload):
-        delta = {"content": "未提供天气工具。"}
     elif last["content"] in {QUESTION, "明天天气如何", "背景啊"}:
         delta = {"content": "请问你要查询哪座城市的天气？"}
+    elif last["role"] == "user":
+        assert FORECAST not in _functions(payload)
+        delta = {
+            "tool_calls": [
+                {
+                    "index": 0,
+                    "id": "discover",
+                    "type": "function",
+                    "function": {
+                        "name": "search_tools",
+                        "arguments": json.dumps({"query": "天气预报"}),
+                    },
+                }
+            ]
+        }
+    elif FORECAST not in _functions(payload):
+        delta = {"content": "未提供天气工具。"}
     else:
         delta = {
             "tool_calls": [
@@ -83,7 +116,9 @@ def test_weather_for_non_default_user_and_city_followup(tmp_path, monkeypatch):
 
     async def invoke(self, server, user_id, revision, config, tool_name, arguments):
         calls.append((server, user_id, tool_name, arguments))
-        return ToolMessage("明天有雨", tool_call_id="mcp")
+        return ToolMessage(
+            "模拟公开资料" if server == "volcengine_search" else "明天有雨", tool_call_id="mcp"
+        )
 
     http_client = httpx.AsyncClient(transport=httpx.MockTransport(model))
     monkeypatch.setattr(
@@ -109,7 +144,8 @@ def test_weather_for_non_default_user_and_city_followup(tmp_path, monkeypatch):
         connector_sync_servers=(),
         connector_access_keys={},
         connector_remotes={},
-        volcengine_search_api_key=None,
+        volcengine_search_api_key="offline-only",
+        mcp_http_token="x" * 40,
         agent_definitions_dir=str(definitions),
         sqlite_db_path=str(tmp_path / "main.sqlite3"),
         mcp_filesystem_root=str(tmp_path / "files"),
@@ -147,61 +183,63 @@ def test_weather_for_non_default_user_and_city_followup(tmp_path, monkeypatch):
             )
             return [item["name"] for item in response.json()["items"]]
 
-        def grant(enabled):
-            response = client.put(
-                f"{CONNECTORS}/weather/grant", json={"user_id": user, "enabled": enabled}
-            )
-            assert response.is_success, response.text
-
-        # 管理员持有天气权限也无法预览其他账号创建的 Agent。
-        grant(False)
+        # 账号无需额外开通搜索，管理员仍不能预览其他账号的 Agent。
+        check = client.post(
+            f"{CONNECTORS}/preview", json={"agent_name": AGENT, "query": COMPARE, "user_id": user}
+        )
+        assert SEARCH in [h["name"] for h in check.json()["items"]]
+        answer = _stream(client, user, COMPARE)
+        assert SEARCH in _functions(sent[0])
+        assert answer[-1]["data"]["answer"] == "已查询公开资料。"
+        assert calls == [("volcengine_search", user, "web_search", {"Query": "GLM 5.4 vs 5.3"})]
+        recent = client.get(CONNECTORS, params={"actor_id": user}).json()["calls"]
+        assert recent[0]["tool"] == SEARCH and recent[0]["status"] == "completed"
+        calls.clear()
         hidden = client.post(
             f"{CONNECTORS}/preview",
             json={"agent_name": AGENT, "query": QUESTION, "user_id": "local-user"},
         )
         assert hidden.status_code == 404
         assert AGENT not in client.get("/api/v1/agents").json()["agents"]
-        assert FORECAST not in preview(user)
-        _stream(client, user, QUESTION)
-        assert not any(n.startswith("weather_") for n in _functions(sent[-1]))
-        assert not calls
-
-        grant(True)
         assert FORECAST in preview(user)
         first = _stream(client, user, QUESTION)
         functions = _functions(sent[-1])
-        assert {"count_words", "query_agent_library", FORECAST} <= functions.keys()
+        assert functions.keys() == {"query_agent_library", SEARCH, "search_tools"}
         assert "weather_remove_saved_location" not in functions
         assert "task" not in functions and "read_file" not in functions
-        assert "city_name" in functions[FORECAST]["parameters"]["properties"]
-        assert functions[FORECAST]["description"]
         assert not calls
 
-        # 第二轮只有城市名。即使当前输入没有“天气”，应继续向模型提供预报工具。
+        # 第二轮只有城市名。模型根据历史提问发现天气工具，下一步才拿到参数。
         before = len(sent)
         second = _stream(client, user, "北京", first[-1]["thread_id"])
         history = [m["content"] for m in sent[before]["messages"] if m["role"] == "user"]
         assert history == [QUESTION, "北京"]
-        assert FORECAST in _functions(sent[before])
+        assert _functions(sent[before]).keys() == functions.keys()
+        after_search = _functions(sent[before + 1])
+        assert "city_name" in after_search[FORECAST]["parameters"]["properties"]
+        assert after_search[FORECAST]["description"]
         assert calls == [("weather", user, "get_forecast", {"city_name": "Beijing"})]
         assert [
             (e["type"], e["data"]["tool_name"]) for e in second if e["type"].startswith("tool_")
-        ] == [("tool_started", FORECAST), ("tool_finished", FORECAST)]
+        ] == [
+            ("tool_started", "search_tools"),
+            ("tool_finished", "search_tools"),
+            ("tool_started", FORECAST),
+            ("tool_finished", FORECAST),
+        ]
         assert second[-1]["data"]["answer"] == "北京明天有雨。"
 
         # 用户在输入城市时打错字并再次纠正。每轮都要重新按当前账号筛选。
-        limited = client.put(
-            f"{CONNECTORS}/weather/grant",
-            json={"user_id": user, "enabled": True, "read_only": True},
-        )
-        assert limited.is_success
         corrected = _stream(client, user, "明天天气如何")[-1]["thread_id"]
         _stream(client, user, "背景啊", corrected)
         before = len(sent)
         final = _stream(client, user, "北京啊", corrected)
-        assert FORECAST in _functions(sent[before])
+        assert _functions(sent[before]).keys() == functions.keys()
+        after_search = _functions(sent[before + 1])
+        assert "city_name" in after_search[FORECAST]["parameters"]["properties"]
+        assert after_search[FORECAST]["description"]
         assert "weather_get_saved_location" not in _functions(sent[before])
-        assert "weather_get_forecast" in str(sent[before]["messages"][0]["content"])
+        assert "weather_get_forecast" in str(sent[before + 1]["messages"][0]["content"])
         assert final[-1]["data"]["answer"] == "北京明天有雨。"
         assert len(calls) == 2 and calls[-1] == (
             "weather",
@@ -209,8 +247,3 @@ def test_weather_for_non_default_user_and_city_followup(tmp_path, monkeypatch):
             "get_forecast",
             {"city_name": "Beijing"},
         )
-
-        # 已有 checkpoint 也不能让后续追问复用被撤销的权限。
-        grant(False)
-        _stream(client, user, "那上海呢？", first[-1]["thread_id"])
-        assert FORECAST not in _functions(sent[-1]) and len(calls) == 2

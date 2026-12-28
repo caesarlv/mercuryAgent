@@ -25,13 +25,18 @@ from mercury_agent.application.services import (
 from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.core.config import Settings
 from mercury_agent.core.errors import ConfigurationError, VisionModelNotConfiguredError
+from mercury_agent.core.thinking import extraction_body
+from mercury_agent.infra.image_objects import TosImageObjects
 from mercury_agent.infra.runtime_factories import (
     DeepAgentsRuntimeFactory,
     ReActRuntimeFactory,
     RuntimeFactoryRegistry,
 )
+from mercury_agent.infra.uploads import ImageStore
 from mercury_agent.infra.volcengine_search import MCP_NAME
 from mercury_agent.knowledge.agent import KnowledgeAgent
+from mercury_agent.knowledge.bound_search import build_knowledge_search
+from mercury_agent.knowledge.graph_search import GRAPH_TOOL_NAME, build_graph_search
 from mercury_agent.knowledge.service import KnowledgeService
 from mercury_agent.skill_definitions import SkillRegistry
 from mercury_agent.skill_definitions.registry import SkillDefinitionLoadError
@@ -60,6 +65,7 @@ def build_application_services(
     knowledge: KnowledgeService | None = None,
     records: LocalDataService | None = None,
     connectors: ConnectorService | None = None,
+    graph: Any = None,
 ) -> ApplicationServices:
     """在 FastAPI 启动时加载 Agent 定义并创建进程级应用服务。"""
     api_key = settings.openai_api_key.get_secret_value()
@@ -67,6 +73,8 @@ def build_application_services(
         raise ConfigurationError
 
     model = _create_chat_model(settings, settings.openai_model)
+    if body := extraction_body(getattr(model, "model_name", None)):
+        model = model.bind(extra_body=body)
     prompt = PromptTemplate.from_template(
         "You are a concise and helpful assistant. Answer the user's request.\n\nUser: {message}"
     )
@@ -105,12 +113,16 @@ def build_application_services(
                 registry.register_discovered_mcp(tool, server_names=mcp_server_names)
             if connectors:
                 for spec in connectors.registry.tools.values():
-                    register = (
-                        registry.register_cli if spec.server == "feishu" else registry.register_mcp
-                    )
-                    register(
+                    registry.register_mcp(
                         connectors.proxy(spec), server_name=spec.server, upstream_name=spec.upstream
                     )
+            if graph is not None:
+                registry.register_python(
+                    build_graph_search(
+                        graph, settings.graph_search_max_hops, knowledge.db if knowledge else None
+                    ),
+                    source_name="mercury_agent.knowledge.graph_search",
+                )
             if any(item.name == MCP_NAME for item in registry.describe()):
                 (provider,) = registry.resolve([MCP_NAME], agent_name=AGENT_NAME)
                 for tool in research_tools(provider):
@@ -143,18 +155,10 @@ def build_application_services(
             # 可选的火山搜索未配置时，其余已声明的工具仍可使用。
             if connectors and "volcengine_search" not in connectors.local:
                 names = [name for name in names if name != MCP_NAME]
-            legacy = connectors.legacy_feishu if connectors else {}
-            if any(name in legacy for name in names):
-                if len(set(names)) != len(names):
-                    raise AgentDefinitionLoadError("Agent 重复声明工具")
-                tools = [
-                    connectors.proxy(legacy[name])
-                    if name in legacy
-                    else registry.resolve([name], agent_name=current.name)[0]
-                    for name in names
-                ]
-            else:
-                tools = list(registry.resolve(names, agent_name=current.name))
+            # 知识图谱未启用时同样跳过，避免引用未注册工具导致服务起不来。
+            if graph is None:
+                names = [name for name in names if name != GRAPH_TOOL_NAME]
+            tools = list(registry.resolve(names, agent_name=current.name))
         except ToolRegistryError as exc:
             raise AgentDefinitionLoadError(str(exc)) from exc
         if current.private_agents:
@@ -180,6 +184,14 @@ def build_application_services(
                 )
                 workers[spec.name] = make_runtime(child_definition, saver=None, registry=registry)
             tools.append(private_delegation(workers, current.private_agents))
+        if current.knowledge_base_ids:
+            if child is None:
+                raise AgentDefinitionLoadError("知识库检索服务未就绪")
+            tools.append(
+                build_knowledge_search(
+                    child.service, current.knowledge_base_ids, current.retrieval_mode
+                )
+            )
         if current.knowledge_delegate or current.private_knowledge:
             if child is None:
                 raise AgentDefinitionLoadError("知识库问答服务未就绪")
@@ -210,6 +222,7 @@ def build_application_services(
                 or definition.skill_names
                 or definition.private_agents
                 or definition.private_knowledge
+                or definition.knowledge_base_ids
                 or definition.knowledge_delegate
             ):
                 raise AgentDefinitionLoadError(
@@ -218,9 +231,9 @@ def build_application_services(
             effective_definitions[definition.name] = definition.model_copy(
                 update={"model": settings.openai_model}
             )
-            if knowledge is not None and records is not None:
+            if child is not None:
                 knowledge.instructions = definition.system_prompt
-                agent_services[definition.name] = KnowledgeAgent(knowledge, records)
+                agent_services[definition.name] = child
             continue
         if len(set(definition.approval_required_tools)) != len(definition.approval_required_tools):
             raise AgentDefinitionLoadError(
@@ -241,7 +254,11 @@ def build_application_services(
         )
         effective_definition = definition.model_copy(update={"skill_names": skill_names})
         effective_definitions[definition.name] = effective_definition
-        if (definition.knowledge_delegate or definition.private_knowledge) and child is None:
+        if (
+            definition.knowledge_base_ids
+            or definition.knowledge_delegate
+            or definition.private_knowledge
+        ) and child is None:
             continue
         try:
             runtime = make_runtime(effective_definition)
@@ -258,7 +275,17 @@ def build_application_services(
             agent_services[definition.name] = AgentRuntimeService(runtime)
 
     logger.info("Agent 定义加载完成: %s", sorted(agent_services))
+    images = ImageStore(tenant=settings.workspace_id)
+    if settings.image_storage == "tos":
+        if records is None:
+            raise ConfigurationError("image_catalog_missing")
+        images = ImageStore(
+            records.images(settings.tos_upload_bucket),
+            TosImageObjects(settings),
+            tenant=settings.workspace_id,
+        )
     services = ApplicationServices(
+        images=images,
         langchain=LangChainService(chain),
         records=records,
         knowledge=knowledge,
@@ -266,10 +293,11 @@ def build_application_services(
             agent_services,
             memory=memory_service,
             admin_users=settings.connector_admins,
-            feishu=connectors.feishu if connectors else None,
+            knowledge_child=child,
             definitions=effective_definitions,
             runtime_builder=make_runtime,
             definition_writer=lambda d: publish_definition(definitions_root, d),
+            image_store=images,
             vision_model_factory=lambda: create_vision_chat_model(settings),
         ),
         tool_registry=tool_registry,
@@ -296,7 +324,15 @@ def create_vision_chat_model(settings: Settings) -> ChatOpenAI:
     return _create_chat_model(settings, settings.openai_vision_model)
 
 
-def _create_chat_model(settings: Settings, model_name: str) -> ChatOpenAI:
+def create_memory_model(settings: Settings) -> ChatOpenAI:
+    """后台只提取结构化事实。队列统一重试，避免 SDK 在一次尝试内反复发请求。"""
+    name = settings.memory_llm_model or settings.openai_model
+    return _create_chat_model(settings, name, "extraction", max_retries=0)
+
+
+def _create_chat_model(
+    settings: Settings, model_name: str, purpose: str = "agent", **options: Any
+) -> ChatOpenAI:
     """用 Agent 定义的模型名和应用级凭据创建 OpenAI 兼容模型。"""
     model_options: dict[str, Any] = {
         "model": model_name,
@@ -305,6 +341,8 @@ def _create_chat_model(settings: Settings, model_name: str) -> ChatOpenAI:
         # 项目使用 OpenAI 兼容接口；显式要求流式响应附带 usage，供 Token middleware 统计。
         "stream_usage": True,
     }
+    if purpose == "extraction" and (body := extraction_body(model_name)):
+        model_options["extra_body"] = body
     if settings.openai_base_url:
         model_options["base_url"] = settings.openai_base_url
-    return ChatOpenAI(**model_options)
+    return ChatOpenAI(**model_options, **options)

@@ -339,7 +339,7 @@ async def infer(
     """不发送候选文档、数据库标识和旧会话。语义规划只接收尚未确定的字段。"""
     body = {"question": question, "fields": [d.model_dump() for d in definitions]}
     if getattr(model, "model_name", None) == "deepseek-v4-pro":
-        model = model.bind(extra_body={"thinking": {"type": "disabled"}}, max_tokens=1400)
+        model = model.bind(max_tokens=1400)
     result = await model.ainvoke(
         [
             SystemMessage(content=_SYSTEM),

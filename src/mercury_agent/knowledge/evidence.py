@@ -147,7 +147,7 @@ async def decide(
     ]
     # 只为已验证的模型限定结构化动作输出。普通对话和原文摘录保留原配置。
     if getattr(model, "model_name", None) == "deepseek-v4-pro":
-        model = model.bind(extra_body={"thinking": {"type": "disabled"}}, max_tokens=2200)
+        model = model.bind(max_tokens=2200)
     response = await model.ainvoke(messages)
     usage = getattr(response, "usage_metadata", None)
     if tokens is not None and isinstance(usage, dict):

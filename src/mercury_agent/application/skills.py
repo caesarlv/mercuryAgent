@@ -36,12 +36,15 @@ class SkillManagementService:
         registry: SkillRegistry,
         cache_root: Path,
         agents: AgentService,
+        tenant: str = "",
     ) -> None:
         self._records = records
         self._storage = storage
         self._registry = registry
         self._cache_root = cache_root
         self._agents = agents
+        self.upload_lock = asyncio.Lock()
+        self.prefix = f"tenants/{tenant}/" if tenant else ""
 
     @staticmethod
     def validate_document(name: str, content: bytes) -> tuple[str, str]:
@@ -71,10 +74,32 @@ class SkillManagementService:
             raise SkillValidationError("skill_description_required")
         return text, description.strip()
 
+    def require_visible(self, names, user_id=None):
+        """托管内容必须来自当前可见 Agent。阻止靠猜测名称挂载不可见的托管文件。"""
+        if not names:
+            return
+        managed = {s.name for s in self._registry.describe() if s.source == "tos"}
+        requested = set(names) & managed
+        if not requested:
+            return
+        for agent in self._agents.describe_agents(user_id):
+            requested.difference_update(agent.skill_names)
+            for child in agent.private_agents:
+                requested.difference_update(child.skill_names)
+        if requested:
+            raise SkillValidationError("agent_skill_binding_invalid", "该技能不可用。")
+
     async def list(self) -> list[dict[str, object]]:
         skills = []
-        binding_map = {d.name: d.skill_names for d in self._agents.describe_agents()}
+        binding_map = {
+            d.name: set(d.skill_names).union(*(child.skill_names for child in d.private_agents))
+            for d in self._agents.describe_agents()
+        }
         for item in self._registry.describe():
+            if item.source == "tos" and not any(
+                item.name in names for names in binding_map.values()
+            ):
+                continue
             skills.append(
                 {
                     **item.model_dump(),
@@ -94,7 +119,7 @@ class SkillManagementService:
         if current and current.source != "tos":
             raise SkillValidationError("skill_name_conflicts_with_local_definition")
 
-        object_key = f"skills/{name}/SKILL.md"
+        object_key = self.prefix + f"skills/{name}/SKILL.md"
         await self._storage.upload(object_key, content)
         skill_directory = self._cache_root / name
         skill_directory.mkdir(parents=True, exist_ok=True)

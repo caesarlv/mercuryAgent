@@ -7,9 +7,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
 from mercury_agent.agent_definitions.models import (
     DisplayName,
+    KnowledgeBaseIds,
     KnowledgeDelegate,
     MemoryMode,
     PrivateAgent,
+    RetrievalMode,
 )
 from mercury_agent.knowledge.scope import QueryScope
 
@@ -90,7 +92,6 @@ class AgentApprovalRequest(StrictRequest):
     agent_name: str = Field(default=DEFAULT_AGENT_NAME, min_length=1, max_length=63)
     interrupt_id: str = Field(min_length=1, max_length=256)
     decision: Literal["approve", "reject"]
-    feishu_action: str | None = Field(default=None, max_length=100)
     reason: str | None = Field(default=None, max_length=2000)
 
 
@@ -131,6 +132,8 @@ class AgentDefinitionView(BaseModel):
 
     memory_mode: MemoryMode = "read_write"
     private_agents: list[PrivateAgent] = Field(default_factory=list)
+    knowledge_base_ids: KnowledgeBaseIds = Field(default_factory=list)
+    retrieval_mode: RetrievalMode = "hybrid"
     knowledge_delegate: KnowledgeDelegate | None = None
     private_knowledge: bool = False
     edit_revision: int = 0
@@ -146,6 +149,8 @@ class AgentEditRequest(StrictRequest):
     approval_required_tools: list[str]
     memory_mode: MemoryMode = "read_write"
     private_agents: list[PrivateAgent] = Field(default_factory=list)
+    knowledge_base_ids: KnowledgeBaseIds = Field(default_factory=list)
+    retrieval_mode: RetrievalMode = "hybrid"
     knowledge_delegate: KnowledgeDelegate | None = None
     private_knowledge: bool = Field(default=False, strict=True)
 

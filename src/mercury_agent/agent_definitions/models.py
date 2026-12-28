@@ -2,7 +2,14 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
 
 KNOWLEDGE_AGENT = "knowledge-agent"
 DEFAULT_AGENT_NAME = KNOWLEDGE_AGENT
@@ -13,6 +20,20 @@ DisplayName = Annotated[
         strip_whitespace=True, min_length=1, max_length=64, pattern=r"^[^\p{Cc}\p{Zl}\p{Zp}]+$"
     ),
 ]
+
+
+def _unique_libraries(ids: list[str]) -> list[str]:
+    if len(ids) != len(set(ids)):
+        raise ValueError("同一知识库只能绑定一次")
+    return ids
+
+
+KnowledgeBaseIds = Annotated[
+    list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]],
+    Field(max_length=12),
+    AfterValidator(_unique_libraries),
+]
+RetrievalMode = Literal["hybrid", "lexical", "dense"]
 
 
 class KnowledgeDelegate(BaseModel):
@@ -59,6 +80,8 @@ class AgentCreateRequest(BaseModel):
     tool_names: list[str]
     skill_names: list[str]
     approval_required_tools: list[str] = Field(default_factory=list)
+    knowledge_base_ids: KnowledgeBaseIds = Field(default_factory=list)
+    retrieval_mode: RetrievalMode = "hybrid"
     knowledge_delegate: KnowledgeDelegate | None = None
     private_knowledge: bool = Field(default=False, strict=True)
     private_agents: list[PrivateAgent] = Field(default_factory=list)

@@ -216,14 +216,25 @@ async def ledger(agent_name: str, memory: MemoryDep, services: ApplicationServic
     result = await store.dashboard(memory.user_id, agent_name)
     result["mode"] = services.agent.memory_mode(agent_name)
     result["auto_capture_enabled"] = bool(memory.worker and memory.worker.auto_capture)
+    result["per_turn"] = bool(getattr(memory.worker, "per_turn", False))
     result["session_idle_seconds"] = memory.worker.idle_seconds if memory.worker else 0
     result["session_max_turns"] = memory.worker.max_turns if memory.worker else 0
     result["session_enabled"] = bool(
         memory.worker
         and memory.worker.auto_capture
-        and memory.worker.idle_seconds
+        and (memory.worker.idle_seconds or result["per_turn"])
         and result["mode"] == "read_write"
     )
+    failed = [job["id"] for job in result["jobs"] if job["status"] == "failed"]
+    retryable = (
+        await memory.worker.retryable_jobs(memory.user_id, agent_name, failed)
+        if failed and result["auto_capture_enabled"] and result["mode"] in ("write", "read_write")
+        else set()
+    )
+    for job in result["jobs"]:
+        job["retryable"] = job["id"] in retryable and (
+            job["kind"] != "session" or result["session_enabled"]
+        )
     return result
 
 
@@ -302,6 +313,28 @@ async def review_sessions(body: SessionReview, memory: MemoryDep, services: Appl
         user=memory.user_id, agent=body.agent_name, thread=body.thread_id
     )
     return {"queued": len(jobs), "job_ids": jobs}
+
+
+class RetryJob(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    agent_name: str = Field(min_length=1, max_length=63)
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+async def retry_job(
+    job_id: str, body: RetryJob, memory: MemoryDep, services: ApplicationServicesDep
+):
+    """保留原任务和消息 ID。只恢复本账号、本助手的失败任务。"""
+    checked_store(memory, services, body.agent_name)
+    if not memory.worker or not memory.worker.auto_capture:
+        raise HTTPException(409, "自动整理已关闭。")
+    if not services.agent.can_write_memory(
+        memory.user_id, body.agent_name, review=job_id.startswith("session:")
+    ):
+        raise HTTPException(409, "当前助手没有相应记忆写入权限。")
+    if not await memory.worker.retry_job(memory.user_id, body.agent_name, job_id):
+        raise HTTPException(409, "任务状态、原始消息或授权已变化，请刷新后查看。")
+    return {"queued": 1, "job_ids": [job_id]}
 
 
 @router.post("/dream")

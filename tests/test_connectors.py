@@ -16,7 +16,6 @@ from pydantic import ValidationError
 
 from mercury_agent.connectors.config import ConnectorSettings
 from mercury_agent.connectors.context import as_user
-from mercury_agent.connectors.credentials import CredentialError
 from mercury_agent.connectors.pool import ConnectorError
 from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.core.config import Settings
@@ -51,13 +50,16 @@ def test_cold_start_and_preview(tmp_path, monkeypatch):
             assert client.get("/health/ready").json() == {"status": "ready"}
             assert client.get("/docs").status_code == 200
             assert 'href="/connectors"' in client.get("/").text
-            assert "apiKeyInput" not in client.get("/connectors").text
+            assert "loginUsername" not in client.get("/connectors").text
             assert URL in client.get("/openapi.json").json()["paths"]
             assert "connector-demo" in client.get("/api/v1/agents").json()["agents"]
             info = client.get(URL).json()
-            assert sum(i["tool_count"] for i in info["items"] if i["transport"] != "cli") == (
-                39 if key else 38
-            )
+            assert sum(i["tool_count"] for i in info["items"]) == (38 if key else 37)
+            assert {i["name"]: i["transport"] for i in info["items"]} == {
+                "weather": "http",
+                "local_filesystem": "stdio",
+                **({"volcengine_search": "http"} if key else {}),
+            }
             body = {"agent_name": "connector-demo", "query": "北京明天的天气预报"}
             hits = client.post(f"{URL}/preview", json=body).json()["items"]
             assert hits[0]["name"] == "weather_get_forecast"
@@ -123,8 +125,19 @@ class OfflineModel(BaseChatModel):
         return self
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
-        if not self.call_tool or isinstance(messages[-1], ToolMessage):
+        if (
+            not self.call_tool
+            or isinstance(messages[-1], ToolMessage)
+            and messages[-1].name != "search_tools"
+        ):
             answer = AIMessage("本轮完成")
+        elif not isinstance(messages[-1], ToolMessage):
+            answer = AIMessage(
+                "",
+                tool_calls=[
+                    {"name": "search_tools", "args": {"query": "inbox_find"}, "id": "find"}
+                ],
+            )
         else:
             answer = AIMessage(
                 "",
@@ -135,7 +148,7 @@ class OfflineModel(BaseChatModel):
         return ChatResult(generations=[ChatGeneration(message=answer)])
 
 
-def test_remote_agent_hot_reload_grant_and_revoke(tmp_path, monkeypatch):
+def test_remote_agent_hot_reload_personal_credentials_and_revoke(tmp_path, monkeypatch):
     folder = tmp_path / "agents"
     folder.mkdir()
     default = Path(__file__).parents[1] / "agent_definitions" / "knowledge-agent.toml"
@@ -161,11 +174,12 @@ def test_remote_agent_hot_reload_grant_and_revoke(tmp_path, monkeypatch):
     with TestClient(app) as client:
         for route in ("/", "/connectors"):
             page = client.get(route).text
-            assert "apiKeyInput" in page and ADMIN not in page
+            assert 'id="loginUsername"' in page and 'id="loginPassword"' in page
+            assert "apiKeyInput" not in page and ADMIN not in page
         assert client.get(URL).status_code == 401
         client.headers.update(HEADERS)
         assert client.post(URL + "/inbox/sync").status_code == 403
-        assert client.put(URL + "/inbox/grant", json=grant).is_success
+        assert client.put(URL + "/inbox/grant", json=grant).status_code == 404
         assert client.post(URL + "/inbox/sync").status_code == 403
         assert client.put(URL + "/inbox/credential", json={"token": ADMIN}).status_code == 422
         assert client.put(URL + "/inbox/credential", json={"token": SECRET}).is_success
@@ -185,7 +199,8 @@ def test_remote_agent_hot_reload_grant_and_revoke(tmp_path, monkeypatch):
             assert client.post("/api/v1/agent/" + path, json=data).status_code == 403
         result = client.post("/api/v1/agent/chat", json=body, headers={"X-Request-ID": "run123"})
         assert result.json()["answer"] == "本轮完成"
-        assert OfflineModel.seen[-1] == ["inbox_find"]
+        assert OfflineModel.seen[-3] == ["search_tools"]
+        assert set(OfflineModel.seen[-1]) == {"inbox_find", "search_tools"}
         assert pool.calls[-1][3]["headers"]["Authorization"] == f"Bearer {SECRET}"
         assert pool.calls[-1][4] == "find"
         status = client.get(URL)
@@ -225,15 +240,16 @@ def test_remote_agent_hot_reload_grant_and_revoke(tmp_path, monkeypatch):
         client.headers.update(HEADERS)
         item = next(i for i in client.get(URL).json()["items"] if i["name"] == "inbox")
         assert item["last_error"] == "timeout" and item["tool_count"] == 2 and item["authorized"]
-        assert client.put(URL + "/inbox/grant", json=dict(grant, user_id=user)).is_success
-        assert client.put(URL + "/inbox/grant", json=dict(grant, enabled=False)).is_success
+        assert client.delete(URL + "/inbox/credential").is_success
         assert ("inbox", "local-user") in pool.invalidated
         client.headers.update({"Authorization": f"Bearer {KEY}"})
         assert client.get(URL + "?user_id=local-user").status_code == 403
-        assert client.put(URL + "/inbox/grant", json=grant).status_code == 403
+        assert client.put(URL + "/inbox/grant", json=grant).status_code == 404
         assert client.post(URL + "/inbox/sync").status_code == 403
         assert client.get("/api/v1/conversations").status_code == 403
-        assert client.get(URL).json()["items"][0]["authorized"] is False
+        assert not next(i for i in client.get(URL).json()["items"] if i["name"] == "inbox")[
+            "authorized"
+        ]
         assert client.post("/api/v1/agent/chat", json={**body, "user_id": user}).is_success
         assert len(pool.calls) == 2
         assert client.put(URL + "/inbox/credential", json={"token": "other-token"}).is_success
@@ -253,7 +269,16 @@ async def test_background_sync_artifact_and_errors(tmp_path: Path):
         connector_sync_seconds=1,
     )
     async with ConnectorService(
-        settings, tmp_path / "test.db", {"weather": {"command": "fake"}}, pool=pool
+        settings,
+        tmp_path / "test.db",
+        {
+            "weather": {
+                "url": "http://127.0.0.1:8765/weather",
+                "transport": "streamable-http",
+                "headers": {"Authorization": "Bearer testing"},
+            }
+        },
+        pool=pool,
     ) as service:
         assert not pool.synced.is_set()
         await asyncio.wait_for(pool.synced.wait(), 3)
@@ -265,13 +290,11 @@ async def test_background_sync_artifact_and_errors(tmp_path: Path):
             assert bad.status == "error" and not pool.calls
             result = await proxy.ainvoke(call)
             assert result.artifact == {"matches": 2} and result.tool_call_id == "outer"
-            await service.set_grant("weather", "local-user", False)
-            assert (await proxy.ainvoke(call)).status == "error"
         with as_user("another"):
-            assert (await proxy.ainvoke(call)).status == "error"
-        assert len(pool.calls) == 1
-        with pytest.raises(CredentialError):
-            await service.sync("weather", "another")
+            assert (await proxy.ainvoke(call)).status == "success"
+        assert (await proxy.ainvoke(call)).status == "error"
+        assert [c[1] for c in pool.calls] == ["local-user", "another"]
+        assert pool.calls[0][3] != pool.calls[1][3]
 
 
 @pytest.mark.parametrize(
@@ -302,12 +325,121 @@ def test_deepagents_end_to_end_selection(tmp_path, monkeypatch):
         response = client.post("/api/v1/agent/chat", json=body)
         assert response.json()["answer"] == "本轮完成"
         visible = OfflineModel.seen[-1]
-        assert "weather_get_forecast" in visible and len(visible) <= 3
-        assert client.put(
-            URL + "/weather/grant", json={"user_id": "local-user", "enabled": False}
-        ).is_success
+        assert visible == ["search_tools"]
+        assert (
+            client.put(
+                URL + "/weather/grant", json={"user_id": "local-user", "enabled": False}
+            ).status_code
+            == 404
+        )
         before = len(OfflineModel.seen)
         response = client.post("/api/v1/agent/chat/stream", json=body)
         assert "turn_finished" in response.text
-        assert all("weather_get_forecast" not in row for row in OfflineModel.seen[before:])
+        assert OfflineModel.seen[before:] == [["search_tools"]]
         assert client.get(URL).json()["pool"]["opened"] == 0
+
+
+async def test_no_local_grant_even_after_restart_and_separate_workspaces(tmp_path):
+    from mercury_agent.infra.mcp import mcp_server_config
+
+    root = tmp_path / "original"
+    from pydantic import SecretStr
+
+    local = mcp_server_config(root, token=SecretStr("x" * 40))["mcpServers"]
+    db = tmp_path / "conn.sqlite3"
+    async with ConnectorService(ConnectorSettings(), db, local) as service:
+        with service.registry.db() as conn:
+            conn.execute(
+                "INSERT INTO connector_grants(server,user_id,enabled,source_id) VALUES (?,?,?,?)",
+                ("weather", "alice", 0, service.registry.ids["weather"]),
+            )
+    async with ConnectorService(ConnectorSettings(), db, local) as service:
+        assert service.allowed("alice", "weather_get_forecast")
+        assert service.allowed("alice", "local_filesystem_read_text_file")
+        files, homes = [], []
+        for user in ["alice", "../bob"]:
+            _, fs = await service._connection("local_filesystem", user)
+            _, weather = await service._connection("weather", user)
+            files.append(Path(fs["args"][-1]))
+            homes.append(weather["headers"]["X-Mercury-User"])
+            assert weather["headers"]["X-Mercury-Workspace"] == "_default"
+        assert len(set(files)) == len(set(homes)) == 2
+        assert all(p.is_dir() and p.is_relative_to(tmp_path / "connector-users") for p in files)
+        assert local["local_filesystem"]["args"][-1] == str(root)
+        assert "X-Mercury-User" not in local["weather"]["headers"]
+
+
+def test_connector_draft_and_published_tool_plan(tmp_path):
+    folder = tmp_path / "defs"
+    folder.mkdir()
+    for name in ("knowledge-agent", "web-search-agent"):
+        src = Path(__file__).parents[1] / "agent_definitions" / (name + ".toml")
+        (folder / src.name).write_bytes(src.read_bytes())
+    cfg = settings(
+        tmp_path,
+        agent_definitions_dir=str(folder),
+        volcengine_search_api_key="offline",
+        connector_top_k=2,
+    )
+    web = "volcengine_search_web_search"
+    weather = "weather_get_forecast"
+    names = [web, weather, "count_words"]
+    with TestClient(create_app(cfg)) as client:
+
+        def plan(**kwargs):
+            response = client.post(URL + "/preview", json=kwargs)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        research = plan(agent_name="web-search-agent", query="天气预报", tool_names=names)
+        assert research["initial"] == ["search_web"]
+        assert research["later"] == ["read_source"]
+        assert not research["items"]
+        assert client.get(URL).json()["limits"]["top_k"] == 2
+        draft = plan(tool_names=[*names, "bogus"], query=weather)
+        assert draft["initial"] == [web, "search_tools"]
+        assert set(draft["after"]) == {weather, web, "search_tools"}
+        assert draft["missing"] == ["bogus"]
+        assert draft["after_chars"] > draft["initial_chars"]
+        assert set(draft["deferred"]) == {weather, "count_words"}
+        trial = plan(tool_names=names, private_knowledge=True)
+        assert "query_agent_library" in trial["initial"]
+        assert not (folder / "demo-agent.toml").exists()
+        body = dict(
+            name="demo-agent",
+            tool_names=names,
+            skill_names=[],
+            version="1.0.0",
+            model="offline",
+            runtime_type="deepagents",
+            memory_mode="off",
+            private_knowledge=True,
+            system_prompt="测试",
+            approval_required_tools=[weather],
+        )
+        published = client.post("/api/v1/agents", json=body)
+        assert published.status_code == 201, published.text
+        initial = plan(agent_name="demo-agent")
+        assert set(initial["initial"]) == {web, "query_agent_library", "search_tools"}
+        trial = plan(agent_name="demo-agent", tool_names=["count_words"], query="count_words")
+        assert set(trial["after"]) == {"query_agent_library", "count_words", "search_tools"}
+        assert plan(agent_name="demo-agent") == initial
+        assert trial["initial"] != initial["initial"]
+        saved = published.json()
+        edit = dict(
+            original=saved,
+            model=saved["model"],
+            system_prompt=saved["system_prompt"],
+            skill_names=[],
+            tool_names=[web],
+            approval_required_tools=[],
+            knowledge_delegate=saved["knowledge_delegate"],
+        )
+        response = client.put("/api/v1/agents/demo-agent", json=edit)
+        assert response.status_code == 200, response.text
+        assert response.json()["private_knowledge"]
+        assert response.json()["approval_required_tools"] == []
+        assert not plan(agent_name="demo-agent")["deferred"]
+        assert client.put("/api/v1/agents/demo-agent", json=edit).status_code == 409
+        assert client.get(URL).json()["pool"]["opened"] == 0
+        assert client.post(URL + "/preview", json={"query": "a" * 161}).status_code == 422

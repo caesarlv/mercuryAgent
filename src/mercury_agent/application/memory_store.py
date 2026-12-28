@@ -38,6 +38,11 @@ CREATE TABLE IF NOT EXISTS memory_session_turns(
  finished_ms INTEGER NOT NULL,
  job_id TEXT REFERENCES memory_jobs(id) ON DELETE CASCADE);
 CREATE INDEX IF NOT EXISTS ix_session_pending ON memory_session_turns(job_id,thread,finished_ms);
+CREATE TABLE IF NOT EXISTS memory_context_turns(
+ message_id TEXT PRIMARY KEY REFERENCES memory_inputs(message_id) ON DELETE CASCADE,
+ reply_id TEXT UNIQUE NOT NULL REFERENCES conversation_messages(id) ON DELETE CASCADE,
+ thread TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS ix_context_thread ON memory_context_turns(thread);
 CREATE TABLE IF NOT EXISTS memory_runs(
  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, finished TEXT, report TEXT);
 CREATE TABLE IF NOT EXISTS preference_changes(
@@ -53,14 +58,12 @@ CREATE TABLE IF NOT EXISTS preference_changes(
 def tool_subject(sequence):
     """把能力域翻成检索关键词。禁止在经验中保留参数、文件路径、查询原文。"""
     domains = {
-        "feishu": "飞书 文档 消息 日程",
         "weather": "天气 预报",
         "filesystem": "文件 目录",
         "knowledge": "知识库 资料",
         "library": "知识库 资料",
         "search": "搜索",
         "mail": "邮件",
-        "mindmap": "思维导图",
         "count_words": "统计字数",
     }
     return " ".join(dict.fromkeys(v for k, v in domains.items() if k in sequence)) + " "
@@ -132,26 +135,35 @@ def put(
     evidence="",
     uid=None,
     created=None,
+    previous_id=None,
 ):
-    """同一用户、范围、类型和主题只有一条生效版本。重复消费同一任务不覆盖新版本。"""
+    """事实按明确的上一版更新，偏好按主题更新。重复消费同一任务不覆盖新版本。"""
     uid = uid or str(uuid4())
     if not safe_text(content) or len(content) > 550 or not safe_text(topic):
         raise ValueError("记忆内容不合规")
     if db.execute("SELECT 1 FROM memory_cards WHERE id=?", (uid,)).fetchone():
         return uid
-    previous = db.execute(
-        """SELECT * FROM memory_cards WHERE user_id=? AND scope=? AND target=?
-        AND kind=? AND topic=? AND state=? ORDER BY rowid DESC LIMIT 1""",
-        (user, scope, target, kind, topic, state),
-    ).fetchone()
+    previous = None
+    if kind == "fact" and previous_id is not None:
+        previous = db.execute(
+            """SELECT * FROM memory_cards WHERE user_id=? AND scope=? AND target=?
+            AND kind='fact' AND topic=? AND state='active' AND id=?""",
+            (user, scope, target, topic, previous_id),
+        ).fetchone()
+        if not previous:
+            raise ResourceConflictError("stale_memory_version")
+    elif kind not in ("fact", "episode"):
+        previous = db.execute(
+            """SELECT * FROM memory_cards WHERE user_id=? AND scope=? AND target=?
+            AND kind=? AND topic=? AND state=? ORDER BY rowid DESC LIMIT 1""",
+            (user, scope, target, kind, topic, state),
+        ).fetchone()
     now = created or _now()
     expiry = expires_at or (
         (datetime.fromisoformat(now) + timedelta(days=days)).isoformat(timespec="milliseconds")
         if days
         else None
     )
-    if kind == "episode":
-        previous = None
     if kind == "preference" and state == "active":
         memory_decisions.change(
             db, user, scope, target, topic, previous["content"] if previous else "", content
@@ -211,55 +223,6 @@ class MemoryStore:
 
         await self.run(save, write=True)
 
-    async def prior(self, user, agent, thread, text):
-        """只读同一用户同一会话的上一对已完成消息。助手文字仅用于判断提问类型。"""
-
-        def load(db):
-            rows = list(
-                db.execute(
-                    """SELECT m.* FROM conversation_messages m
-              JOIN conversations c ON c.id=m.conversation_id WHERE m.user_id=?
-              AND c.user_id=? AND c.agent_name=? AND c.id=? ORDER BY m.rowid DESC LIMIT 3""",
-                    (user, user, agent, thread),
-                )
-            )
-            if rows and rows[0]["role"] == "user" and rows[0]["content"].strip() == text.strip():
-                if json.loads(rows[0]["metadata_json"]).get("memory_excluded"):
-                    return {"excluded": True}
-                rows.pop(0)
-            if len(rows) < 2 or rows[0]["role"] != "assistant" or rows[1]["role"] != "user":
-                return {}
-            reply, original = rows[:2]
-            if reply["status"] != "completed" or json.loads(original["metadata_json"]).get(
-                "memory_excluded"
-            ):
-                return {}
-            if any(
-                item.get("data", {}).get("source") == "explicit"
-                for item in json.loads(reply["metadata_json"]).get("activity", [])
-            ):
-                return {}
-            answer = reply["content"].strip()
-            previous = original["content"]
-            context = {"user": previous} if safe_text(previous) and len(previous) <= 500 else {}
-            if (
-                len(answer) <= 120
-                and safe_text(answer)
-                and re.search(r"[?？]$", answer)
-                and not re.search("天气|出差|知识库|报销|资料|制度", previous)
-            ):
-                if re.search(r"(常住|住在|居住|住哪)", answer) and not re.search(
-                    "天气|出差|酒店|假设", answer
-                ):
-                    context["question"] = "常住城市"
-                elif re.search("怎么称呼|叫什么名字", answer):
-                    context["question"] = "称呼"
-                elif re.search("你的职业|从事什么工作", answer):
-                    context["question"] = "职业"
-            return context
-
-        return await self.run(load)
-
     async def dashboard(self, user, agent):
         def load(db):
             project, scope = binding(db, user, agent)
@@ -298,7 +261,7 @@ class MemoryStore:
                 SELECT t.thread FROM memory_session_turns t JOIN conversations c ON c.id=t.thread
                 JOIN memory_inputs i ON i.message_id=t.message_id AND i.user_id=t.user_id
                 WHERE t.user_id=? AND c.user_id=? AND c.agent_name=? AND t.job_id IS NULL
-                GROUP BY t.thread)""",
+                GROUP BY t.thread) AS pending_threads""",
                 (user, user, agent),
             ).fetchone()[0]
             last = db.execute("SELECT * FROM memory_runs WHERE user_id=?", (user,)).fetchone()
@@ -338,11 +301,17 @@ class MemoryStore:
             and card["state"] == "active"
             and action in ("delete", "invalidate")
         ):
-            memory_decisions.change(
-                db, user, card["scope"], card["target"], card["topic"], card["content"], ""
-            )
+            if card["kind"] == "fact":
+                memory_decisions.withdraw_fact(
+                    db, user, card["scope"], card["target"], card["topic"], card["content"], uid
+                )
+            else:
+                memory_decisions.change(
+                    db, user, card["scope"], card["target"], card["topic"], card["content"], ""
+                )
         if action == "delete":
-            memory_decisions.exclude_sources(db, uid)
+            if card["kind"] != "fact" or card["state"] != "active":
+                memory_decisions.exclude_sources(db, uid)
             if card["kind"] == "procedure":
                 # 用户主动删除经验后，旧记录不应使它重新出现。
                 db.execute(
@@ -378,7 +347,7 @@ class MemoryStore:
         await self.run(self.review_card, user, uid, action, write=True)
 
     async def dream(self, user):
-        """离线整理只处理新账本。按身份和范围去重，重复的成功步骤只生成待确认候选。"""
+        """离线清理过期项、失效建议和旧任务。只合并同范围且有效期相同的重复事实。"""
 
         def compact(db):
             now = _now()
@@ -407,7 +376,7 @@ class MemoryStore:
                 AND kind='fact' ORDER BY created DESC,rowid DESC""",
                 (user,),
             ).fetchall():
-                key = (row["scope"], row["target"], row["kind"], normalized(row["content"]))
+                key = (row["scope"], row["target"], row["expires"], normalized(row["content"]))
                 if key in seen:
                     db.execute(
                         "UPDATE OR IGNORE memory_sources SET card_id=? WHERE card_id=?",
@@ -420,41 +389,13 @@ class MemoryStore:
                     merged += 1
                 else:
                     seen[key] = row["id"]
-            # 只有完整、无失败的工具序列才参与经验归纳。拒绝过的建议不反复打扰。
-            proposed = 0
-            for row in db.execute(
-                """SELECT agent,topic,count(*) n,max(created) recent
-                FROM memory_cards WHERE user_id=? AND kind='episode' AND state='active'
-                AND evidence='success' GROUP BY agent,topic HAVING count(*)>=2""",
-                (user,),
-            ):
-                if db.execute(
-                    """SELECT 1 FROM memory_cards WHERE user_id=? AND target=?
-                   AND kind='procedure' AND topic=?""",
-                    (user, row["agent"], row["topic"]),
-                ).fetchone():
-                    continue
-                put(
-                    db,
-                    user,
-                    agent=row["agent"],
-                    scope="agent",
-                    target=row["agent"],
-                    kind="procedure",
-                    topic=row["topic"],
-                    content=tool_subject(row["topic"]) + "可参考已成功的工具顺序 " + row["topic"],
-                    state="pending",
-                    source="dream",
-                    evidence=f"近 30 天成功 {row['n']} 次",
-                    days=90,
-                )
-                proposed += 1
             purged = db.execute(
                 """DELETE FROM memory_jobs WHERE user_id=? AND status IN ('done','failed')
                  AND created<?""",
                 (user, (datetime.now(UTC) - timedelta(days=7)).isoformat()),
             ).rowcount
-            report = dict(expired=expired, merged=merged, proposed=proposed, purged=purged)
+            # 工具调用完成无法证明用户的目标达成。暂停自动提议流程，保留旧接口计数。
+            report = dict(expired=expired, merged=merged, proposed=0, purged=purged)
             db.execute(
                 "INSERT OR REPLACE INTO memory_runs VALUES (?,?,?)", (user, now, json.dumps(report))
             )

@@ -1,4 +1,4 @@
-"""本机 Milvus 混合索引。存储词元、稠密向量和检索键，按当前版本回 SQLite 取原文。"""
+"""本机 Milvus 混合索引。存储词元、稠密向量和检索键，按当前版本回关系库取原文。"""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class KnowledgeVectors:
             r"[a-zA-Z_][a-zA-Z_0-9]{0,254}", collection_name
         ) or collection_name.lower() in {"mercury_agent_memories", _LEGACY}:
             raise ValueError("知识库必须使用独立的 Milvus 集合")
-        self._name = collection_name
+        self._name = collection_name + getattr(settings, "collection_suffix", "")
         self._uri = settings.memory_milvus_uri.rstrip("/")
         self._key = settings.ark_api_key
         self._model = settings.memory_embedder_model.strip()
@@ -121,6 +121,12 @@ class KnowledgeVectors:
         """连接器只借用 Ark 客户端，不需要启动 Milvus 或创建知识库索引。"""
         return self._embed_text(text, "Instruction:表示用户需求或工具用途，匹配相关工具\nQuery:")
 
+    def embed_graph(self, text: str) -> list[float]:
+        """图谱 episode 与事实向量只走 Ark，不依赖 Milvus 在线。"""
+        return self._embed_text(
+            text, "Instruction:表示知识文档片段中的实体与关系，用于图谱检索\nQuery:"
+        )
+
     def _embed_text(self, text: str, instructions: str) -> list[float]:
         try:
             result = self._ark_client().multimodal_embeddings.create(
@@ -149,7 +155,7 @@ class KnowledgeVectors:
                 schema.add_field(
                     key, DataType.VARCHAR, is_primary=key == "chunk_id", max_length=128
                 )
-            # 复用 FTS5 的中文二元组和完整技术编号。两路用同样的词界，BM25 由 Milvus 计算。
+            # 复用关键词检索的中文二元组和完整技术编号。两路用同样的词界，BM25 由 Milvus 计算。
             schema.add_field(
                 "tokens",
                 DataType.VARCHAR,

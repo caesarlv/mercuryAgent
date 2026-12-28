@@ -1,12 +1,13 @@
 """用户连接器授权。客户端只能指定连接器名称，授权地址和凭据去向由服务配置。"""
 
+import asyncio
 import hashlib
 import secrets
 from urllib.parse import parse_qs, urlsplit
 
 from fastapi import APIRouter, Request, Response
 
-from mercury_agent.connectors.context import current_user
+from mercury_agent.connectors.context import active_member, authentication_enabled, current_user
 from mercury_agent.connectors.credentials import CredentialError
 
 router = APIRouter()
@@ -31,19 +32,20 @@ _CREDENTIAL_SCHEMA = {
 
 def _service(request: Request):
     service = getattr(request.app.state, "connectors", None)
-    if not service or not service.settings.connector_access_keys:
+    if not service or not authentication_enabled(service.settings):
         raise CredentialError(403, "auth_disabled", "请先配置连接器身份验证。")
     return service
 
 
-def _account(request: Request, server: str):
+async def _account(request: Request, server: str):
     service = _service(request)
     user = current_user()
-    if not user or user not in service.settings.connector_access_keys:
+    if not user or not await asyncio.to_thread(
+        active_member, service.settings, getattr(service, "records", None), user
+    ):
         raise CredentialError(401, "unauthorized", "请先登录。")
     if server not in service.remotes:
         raise CredentialError(404, "unknown_connector", "远程连接器不存在。")
-    service.require_grant(server, user)
     return service, user, service.remotes[server]
 
 
@@ -60,7 +62,7 @@ def _headers(response: Response):
 
 @router.post("/{server}/oauth/start", summary="为当前用户生成授权链接，在同一浏览器中打开")
 async def start(server: str, request: Request, response: Response):
-    service, user, remote = _account(request, server)
+    service, user, remote = await _account(request, server)
     if remote.oauth is None:
         raise CredentialError(409, "oauth_unavailable", "当前连接器未配置 OAuth。")
     redirect = urlsplit(remote.oauth.redirect_uri)
@@ -106,19 +108,20 @@ async def callback(request: Request, response: Response):
     if not secrets.compare_digest(request.cookies.get(key, "").encode(), expected.encode()):
         raise CredentialError(400, "invalid_browser", "请使用发起授权的浏览器完成回调。")
 
-    def check_grant(server: str, user_id: str):
-        if user_id not in service.settings.connector_access_keys:
+    def check_account(server: str, user_id: str):
+        if not getattr(request.app.state, "enabled", True) or not active_member(
+            service.settings, getattr(service, "records", None), user_id
+        ):
             raise CredentialError(403, "unauthorized", "账号已不可用。")
         if service.oauth_configs[server].redirect_uri != str(request.url.replace(query="")):
             raise CredentialError(400, "redirect_mismatch", "回调地址与连接器配置不符。")
-        service.require_grant(server, user_id)
 
     server, user = await service.vault.callback(
         params["code"],
         state,
         service.oauth_configs,
         issuer=params.get("iss"),
-        check_grant=check_grant,
+        check_account=check_account,
         audiences={name: str(config.url) for name, config in service.remotes.items()},
     )
     await service.invalidate(server, user)
@@ -137,7 +140,7 @@ async def callback(request: Request, response: Response):
     "/{server}/credential", summary="绑定个人 Bearer 令牌", openapi_extra=_CREDENTIAL_SCHEMA
 )
 async def credential(server: str, request: Request, response: Response):
-    service, user, remote = _account(request, server)
+    service, user, remote = await _account(request, server)
     if remote.oauth is not None:
         raise CredentialError(409, "oauth_required", "该连接器仅支持 OAuth 授权。")
     # 手动校验，防止 FastAPI 的 422 输出回显输入的敏感字段。
@@ -158,7 +161,7 @@ async def credential(server: str, request: Request, response: Response):
 
 @router.delete("/{server}/credential", summary="解绑当前用户的本地凭据，关闭关联连接")
 async def revoke(server: str, request: Request, response: Response):
-    service, user, _ = _account(request, server)
+    service, user, _ = await _account(request, server)
     service.vault.revoke(server, user)
     await service.invalidate(server, user)
     _headers(response)

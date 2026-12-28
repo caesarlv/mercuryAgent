@@ -21,7 +21,7 @@ flowchart LR
 
 | 部件 | 保存什么 | 作用 |
 |---|---|---|
-| TOS | Skill 的 `SKILL.md` 正文对象 | 正文的远端持久存储；对象键固定为 `skills/{name}/SKILL.md` |
+| TOS | Skill 的 `SKILL.md` 正文对象 | 正文的远端持久存储；本机对象键为 `skills/{name}/SKILL.md`，租户模式增加 `tenants/{tenant}/` 前缀 |
 | SQLite `managed_skills` | 名称、版本、描述、对象键、时间 | 管理目录；不把正文塞进数据库 |
 | Agent 的 TOML 配置 | `skill_names` 和 `edit_revision` | 保存后台配置的 Skill 清单，供编辑和下次启动读取 |
 | 本地 `data/skill-cache` + `SkillRegistry` | TOS 文件缓存和进程内来源索引 | DeepAgents 通过受限的虚拟文件系统读取文件；Registry 按名称解析来源 |
@@ -30,7 +30,7 @@ TOS 保存正文，SQLite 的托管 Skill 目录记录对象键、版本和描�
 
 ## 1. 上传为什么先校验
 
-`POST /api/v1/skills` 使用 multipart 上传。当前只接收一个 UTF-8 `SKILL.md` 文件，最大 64 KiB。文件必须以 YAML frontmatter 开始，并包含与请求中 `name` 一致的 `name` 和非空 `description`，例如：
+`POST /api/v1/skills/agents/{agent_name}/upload` 使用 multipart 上传。当前只接收一个 UTF-8 `SKILL.md` 文件，最大 64 KiB。文件必须以 YAML frontmatter 开始，并包含与请求中 `name` 一致的 `name` 和非空 `description`，例如：
 
 ```markdown
 ---
@@ -50,6 +50,7 @@ description: 用循序渐进的例子解释 Python 概念。
 4. 将同一份正文写进 `data/skill-cache/{name}/SKILL.md`，供当前 Runtime 读取。
 5. `LocalDataService` 把版本、描述、TOS 对象键写入 `managed_skills`。
 6. `SkillRegistry` 将 Skill 登记为 `source="tos"`，虚拟目录为 `/skills/{name}/`。
+7. 在同一请求中绑定到路径指定的 Agent，已有绑定则刷新运行时。
 
 TOS 客户端是同步 SDK，因此适配器把网络调用放进 `asyncio.to_thread()`，避免阻塞 FastAPI 的事件循环。Access Key 只在服务配置里读取，不会返回到 API 响应、SQLite 或日志中。
 
@@ -57,7 +58,7 @@ TOS 客户端是同步 SDK，因此适配器把网络调用放进 `asyncio.to_th
 
 打开 `http://127.0.0.1:8000/docs`：
 
-1. 展开 `POST /api/v1/skills`，填 Skill 名称和版本，选择 `SKILL.md` 上传。
+1. 展开 `POST /api/v1/skills/agents/{agent_name}/upload`，填 Skill 名称和版本，选择 `SKILL.md` 上传。
 2. 调用 `GET /api/v1/skills` 查看已登记的本地和 TOS Skill。
 3. 展开 `PUT /api/v1/skills/agents/{agent_name}`，例如 `python-coach`，请求体使用完整清单：
 
@@ -67,12 +68,12 @@ TOS 客户端是同步 SDK，因此适配器把网络调用放进 `asyncio.to_th
 }
 ```
 
-`PUT` 表示替换完整清单。传 `{"skill_names": []}` 表示这个 Agent 不使用任何 Skill。`GET /api/v1/skills/agents/{agent_name}` 可查看当前生效清单。`GET /api/v1/skills/{name}/download` 返回托管 Skill 的 Markdown 文件。
+`PUT` 表示替换完整清单。传 `{"skill_names": []}` 表示这个 Agent 不使用任何 Skill。`GET /api/v1/skills/agents/{agent_name}` 可查看当前生效清单。`GET /api/v1/skills/agents/{agent_name}/{name}/download` 返回托管 Skill 的 Markdown 文件。
 
 同样可以用 curl 上传和绑定：
 
 ```bash
-curl -X POST http://127.0.0.1:8000/api/v1/skills \
+curl -X POST http://127.0.0.1:8000/api/v1/skills/agents/python-coach/upload \
   -F 'name=python-coach-notes' \
   -F 'version=1.0.0' \
   -F 'file=@SKILL.md;type=text/markdown'
@@ -94,7 +95,7 @@ DeepAgents 在创建 graph 时接收 `skills=[...]`。快捷绑定和完整编�
 
 `SkillRegistry.resolve_sources()` 将配置名解析为 DeepAgents 的虚拟目录，例如 `/skills/python-coach-notes/`。`DeepAgentsRuntimeFactory` 把目录放入 `create_deep_agent(..., skills=...)`，并通过 `CompositeBackend` 将 `/skills/` 路径映射到本机 `data/skill-cache`。文件系统权限配置禁止 Agent 对 `/skills/**` 写入，因此 Skill 是给 Agent 读取的知识和流程，不是 Agent 可自行修改的文件。
 
-注意，“Skill 已上传”和“Agent 能用 Skill”是两件事：上传会登记 Skill；只有绑定到某个 Agent 后，重建的 DeepAgents Runtime 才会把这个来源放进 Skill 清单。当前 ReAct runtime 不支持 DeepAgents Skills，绑定时构造失败会返回明确错误，不会假装绑定成功。
+上传接口要求指定 Agent，上传成功后已经完成首次挂载。只有修改清单时才需要单独调用 PUT。当前 ReAct runtime 不支持 DeepAgents Skills，绑定时构造失败会返回明确错误，不会假装绑定成功。
 
 ## 5. 配置与常见问题
 

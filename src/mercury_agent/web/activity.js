@@ -19,40 +19,40 @@ function createActivity(parent) {
   panel.append(summary, list);
   panel.ontoggle = () => {toggle.textContent = panel.open ? "收起" : "查看过程"};
   root.append(el("style", `
-    :host{display:block;min-width:0;color:#51545d;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+    :host{display:block;min-width:0;color:#57534e;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
     :host([hidden]){display:none}
     .panel{margin:0 0 12px}
     summary{display:flex;gap:10px;align-items:center;cursor:pointer;min-height:32px;list-style:none;border-radius:8px}
     summary::-webkit-details-marker{display:none}
-    summary:hover{color:#0066cc}
-    summary:focus-visible,a:focus-visible{outline:2px solid #0071e3;outline-offset:2px}
+    summary:hover{color:#b85c3d}
+    summary:focus-visible,a:focus-visible{outline:2px solid #cc6b4a;outline-offset:2px}
     .headline,.title{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0}
-    .toggle{color:#06c;font-size:13px;flex:none}
+    .toggle{color:#cc6b4a;font-size:13px;flex:none}
     summary:after{content:"";width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;border-width:1.5px 1.5px 0 0;flex:none;margin-right:4px}
     details[open]>summary:after{transform:rotate(135deg) translate(-1px,1px)}
-    i{width:7px;height:7px;flex:none;border-radius:50%;background:#88919b;margin:0 3px}
-    .live>summary>i,.busy i{background:#0071e3;box-shadow:0 0 0 4px #0071e317}
+    i{width:7px;height:7px;flex:none;border-radius:50%;background:#c9c2b2;margin:0 3px}
+    .live>summary>i,.busy i{background:#cc6b4a;box-shadow:0 0 0 4px #cc6b4a17}
     @media(prefers-reduced-motion:no-preference){.live>summary>i{animation:pulse 1.6s ease-in-out infinite}}
     @keyframes pulse{50%{opacity:.42}}
-    .list{background:#f7f8fa;border-radius:16px;padding:2px 15px;margin:8px 0 16px;max-height:min(55vh,490px);overflow:auto;scrollbar-gutter:stable}
-    .list details+details{border-top:1px solid #0000000d}
+    .list{background:#f6f4ef;border-radius:16px;padding:2px 15px;margin:8px 0 16px;max-height:min(55vh,490px);overflow:auto;scrollbar-gutter:stable}
+    .list details+details{border-top:1px solid #1f1e1d0d}
     .list summary{padding:10px 0;gap:9px}
-    .label{font-size:12px;color:#06c;flex:none}
-    .title{display:block;color:#24252a;font-weight:500}
+    .label{font-size:12px;color:#cc6b4a;flex:none}
+    .title{display:block;color:#292524;font-weight:500}
     .subject{flex:1;min-width:0}
-    small,time{color:#666b75;font-size:12px;display:block;overflow-wrap:anywhere}time{flex:none}.subject small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.failed .subject small{white-space:normal}
-    .failed small{color:#6c6c74}
-    .failed i{background:#a6a9b0}
-    .skipped>summary{color:#63666f;font-size:13px}
+    small,time{color:#6e6e6a;font-size:12px;display:block;overflow-wrap:anywhere}time{flex:none}.subject small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.failed .subject small{white-space:normal}
+    .failed small{color:#75716c}
+    .failed i{background:#c9c2b2}
+    .skipped>summary{color:#75716c;font-size:13px}
     .skipped>summary:after{margin-left:auto}
     article{overflow-wrap:anywhere;padding:0 0 14px 22px;font-size:13px}
     p{margin:2px 0 6px;white-space:pre-wrap}
-    a{display:block;color:#0066cc;text-decoration:none}
+    a{display:block;color:#b85c3d;text-decoration:none}
     a:hover{text-decoration:underline}
     section{margin-top:10px}
     @media(max-width:580px){.list{padding:0 9px}.list summary{gap:6px}.title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}article{padding-left:0}summary{gap:7px}.headline{font-size:13px}}
   `), panel);
-  const names = {memory_search:"查询记忆", memory_add:"新增记忆", memory_update:"更新记忆", memory_delete:"删除记忆",search_web:"检索", read_source:"阅读",
+  const names = {memory_search:"检索个人记忆", memory_add:"新增记忆", memory_update:"更新记忆", memory_delete:"删除记忆",search_web:"检索", read_source:"阅读", search_tools:"查找工具", read_result:"读取详情",
     query_agent_library:"查专属资料", ask_knowledge_agent:"查共享资料"};
   const rows = new Map();
   const sourcesByUrl = new Map();
@@ -101,7 +101,7 @@ function createActivity(parent) {
     return text;
   }
   function push(type, data = {}) {
-    const memory = {memory_retrieved:"检索记忆",memory_queued:"整理记忆",memory_unchanged:"保存记忆",memory_saved:"保存记忆",memory_save_failed:"保存记忆"}[type];
+    const memory = {memory_retrieved:"自动参考",memory_queued:"整理记忆",memory_unchanged:"保存记忆",memory_saved:"保存记忆",memory_save_failed:"保存记忆"}[type];
     if ((done && !memory) || (!memory && type!=="tool_started" && type!=="tool_finished")) return false;
     const failed=data.status==="failed" || type==="memory_save_failed";
     const explicit=data.source==="explicit" || data.status==="rejected" || data.action;
@@ -126,7 +126,7 @@ function createActivity(parent) {
       const item=el("details"), top=el("summary"), body=el("article");
       const title=el("span","","title"), status=el("small"), time=el("time"), subject=el("div",null,"subject");
       subject.append(title,status);
-      top.append(el("i"),el("span",memory?"记忆":names[name]||"工具","label"),subject,time);
+      top.append(el("i"),el("span",(memory||name.startsWith("memory_"))?"记忆":names[name]||"工具","label"),subject,time);
       item.append(top,body);
       list.append(item);
       row={key,name,item,title,status,time,body,memory};
@@ -141,7 +141,7 @@ function createActivity(parent) {
     const input=row.input;
     const args=typeof input==="string" ? input : Object.entries(input||{}).filter(([,v])=>v!=null && v!=="").map(([k,v])=>k+"　"+v).join("\n");
     const sources=data.sources || [];
-    row.title.textContent=memory || input?.关键词 || input?.文章 || sources[0]?.title || names[name] || name;
+    row.title.textContent=memory || (name==="search_tools" && input?.query) || input?.关键词 || input?.文章 || sources[0]?.title || names[name] || name;
     row.title.title=row.title.textContent;
     row.time.textContent=Number.isFinite(data.duration_ms) ? (data.duration_ms<1000 ? data.duration_ms+" ms" : (data.duration_ms/1000).toFixed(1)+" 秒") : "";
     const result=failureText(name,data.error || "") || data.output || (memory && !row.failed ? count+" 条" : "");

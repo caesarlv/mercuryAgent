@@ -1,8 +1,45 @@
-# Mercury 怎样用 SQLite 和 Mem0 记住偏好
+# 每轮对话怎样变成长期记忆
 
-在「个人记忆」里能看到一条偏好，换个问法却没找到，可能只是语义索引尚未同步。**新事实先写进 SQLite，再由 Mem0 把它变成向量交给 Milvus。** 下一次提问时，助手把本地关键词和语义相似度结合起来，挑出当前可见、相关的记录。
+**一句话理解**　聊天服务保存原始消息。每轮完成后，后台把这轮符合要求的用户原话交给 Mem0。它可以提取零条、一条或多条记忆。Mercury 负责决定谁能看、什么时候失效、用户删除后还能不能用。
 
-这篇文章讲存在哪里、怎样找回、如何查库。提取模型看了什么、为什么有的内容会被跳过，可以接着读[从一句补充到一条长期记忆](memory-consolidation.md)。
+## 谁在决定记什么
+
+假设同一账号使用同一普通 Agent，记忆权限是默认的 `read_write`。
+
+| 轮次 | Mercury 这次交给 Mem0 的内容 | Mem0 可以参考的上文 | 本次真实联调观察到的新增内容 |
+| --- | --- | --- | --- |
+| 1 | 我喜欢吃苹果 | 无 | 用户喜欢吃苹果 |
+| 2 | 还有梨 | 我喜欢吃苹果 | 用户还喜欢吃梨 |
+| 3 | 月球到地球的平均距离是多少？ | 我喜欢吃苹果、还有梨 | 0 条 |
+
+这次联调使用项目配置的 DeepSeek、方舟向量模型和本机临时 Milvus 集合。换会话问「我平时爱吃什么水果？」能找到两条。删除梨后不再召回梨。真实模型有不确定性，这个结果只代表本次测试。普通问题也可能包含可记的自述。
+
+### 先读这四处代码
+
+1. [保存回复](../../src/mercury_agent/application/local_data.py)调用 [track_turn](../../src/mercury_agent/application/memory_session.py)。完整回复与任务写在同一个事务里，提交后唤醒后台。流式输出的一百个片段也只对应一条任务。中途停止、失败、等待审批均不提交普通整理。审批恢复并完成才提交一次。
+2. [MemoryWorker.process_one](../../src/mercury_agent/application/memory_worker.py) 领取任务，同一账号按排队顺序执行。[prepare](../../src/mercury_agent/application/memory_native.py) 读取原始消息、核对授权，遮蔽已处理或拒绝的内容，只提交当前用户的一条合法消息。隐私、来源和 1200 字上限仍会拦截不符合条件的输入。
+3. [Mem0 客户端](../../src/mercury_agent/infra/memory.py) 执行 `add`。项目锁定的 `mem0ai 2.2.1` 会读取同一 `user_id + agent_id + run_id` 下最近最多 10 条消息，查询相同范围的旧事实，调用提取模型。模型决定哪些值得新增。SDK 对相同文本查重，调用方舟生成向量并写 Milvus。即使没有新事实，SDK 也会把本次输入放进它的短期消息窗口。这里每次只交用户发言，所以这 10 条不含助手回答。参阅 [Mem0 推断流程](https://docs.mem0.ai/core-concepts/how-it-works)。
+4. 同一文件里的业务提交逻辑见 [publish](../../src/mercury_agent/application/memory_native.py)。它复核用户决定、范围和来源，复用 Mem0 的记录 ID 生成 SQLite 有效版本。正常情况到这里就完成了。原生结果没有逐字引文，业务库只记录这条发言实际送出的区间。主动删除或撤销来源时，相应会话的上下文标识失效，下一次从新窗口开始。旧 SDK 历史文件仍保留，失效内容无法凭旧向量直接返回。
+
+示意调用如下。实际代码通过异步封装调用同步 SDK，避免阻塞 FastAPI 的事件循环。
+
+```python
+result = client.add(
+    [{"role": "user", "content": text}],
+    user_id=user_id,
+    agent_id=agent_name,
+    run_id=run_id,
+    infer=True,
+    prompt=PROMPT,
+    metadata={"source": "inferred", "job_id": job_id, "app_id": app_id},
+)
+```
+
+**为什么新会话还能找到苹果？** 写入时的 `run_id` 隔离短期上文，避免「还有梨」接到另一个会话。读取时按账号和应用查相关候选，再按 SQLite 中的账号、助手、项目和有效状态过滤。所以换会话能查到已生效的长期事实。只写模式每条发言单独使用一个上下文，避免读取先前内容。
+
+**为什么还看到 `infer=False`？** 直接调用 `POST /api/v1/memories` 是原文保存。旧版批次抽取和丢失索引的修复处理的也是已确定的事实。这些场景可以直接向量化。普通对话默认走 `infer=True`，无需再请求旧的 LangChain 批次模型或重复写入向量。
+
+**改口了怎么办？** 这一版 Mem0 的原生提取以新增和去重为主。先说北京，后说搬到上海，可能留下两个不同时间的事实。需要明确替换或撤回时，请使用记忆工具或页面指定旧条目。原生路径没有沿用旧批次模型的自动更正、相对日期到期计算和多会话偏好建议。旧流程仍可通过 `MEMORY_CAPTURE_MODE=batch` 单独启用。
 
 ## 从聊天页面开始
 
@@ -24,8 +61,8 @@
 | 场景 | 请求结束时 | 后续处理 |
 | --- | --- | --- |
 | 你明确要求「记住」「改掉」「忘掉」 | 主 Agent 调用记忆工具，需要时先让你确认。变更提交后有回执 | 跳过已处理的内容。能逐字定位操作对象时，同一条消息里的其他独立自述仍有机会整理 |
-| 一般聊天，`read_write` | 保存完整回答，同时登记允许整理的用户消息 ID 和回复 ID | 默认等会话空闲 10 分钟或积累 24 轮。同一批通常只调一次提取模型，只有一轮也可处理 |
-| `write` 或空闲时间设为 0 | 登记合格消息，按单轮处理 | 提取只看当条用户输入，不给模型其他轮次或旧事实，遇到同主题冲突会跳过 |
+| 一般聊天，`read_write` | 保存回复，同时登记允许整理的用户消息 ID 和回复 ID | 提交后立即排队，每轮由 Mem0 结合本会话上文推断 |
+| `write` | 登记合格消息，按单轮处理 | 每轮独立，不把先前用户发言和旧事实传给提取模型 |
 | `read` 或 `off` | 正常保存聊天记录 | 不为这些发言登记自动整理 |
 
 `MEMORY_AUTO_CAPTURE_ENABLED=false` 可单独停用普通聊天的自动整理。已有记忆仍能按权限读取，也可以主动操作。这个开关和 `MEMORY_ENABLED=false` 的区别见下方配置。
@@ -70,12 +107,23 @@
 
 `MemoryService.for_user` 类似 Java 中持有用户身份的请求级服务。不同请求共用 SDK，用户 ID 保存在各自的副本里。管理接口读取和修改前会核对所属人。`memory_policy.py` 负责准入、检索结果筛选和提示文本。`memory_prompt_middleware` 接近在模型调用前运行的拦截器。
 
+### 例子三，为什么查到记忆后还要读一次 SQLite
+
+假设你说过「摩卡不加糖」，今天问「我的甜度偏好是什么」。两句话可能没有共同词，靠关键词很难找到。自动召回、对话里的 `memory_search`、个人记忆页搜索和后台查询旧事实都调用 [MemoryService.matches](../../src/mercury_agent/application/memory.py)。
+
+1. 让 Mem0 按账号和应用查找相近的记忆。打开 `explain=True` 后，`score_details.semantic_score` 用于检查语义阈值，`score` 用于排序。比如语义分 0.80、融合分 0.31，语义分已经超过默认阈值 0.45，这条仍然参与排序。
+2. 提取卡片版本号。Mem0 抽取的 `source=inferred` 使用结果的 `id`，`source=ledger` 使用 `metadata.ledger_id`。这两类结果只提供版本号和分数。
+3. 等 Mem0 返回后，再查当前账号在本次范围内有效的 SQLite 卡片。假如你在等待时删掉了那条偏好，即使 Mem0 仍然返回高分，旧正文也不会交给模型。尚未提交的候选、被替换的旧版本和其他账号的记忆同样不能通过。
+4. [match_scores](../../src/mercury_agent/application/memory_ranking.py) 直接使用通过检查的 Mem0 融合分，没命中的本地条目再用中文 BM25 补充。向量服务超时时，仍可查本地关键词。同一主题下不同人的事实可以同时返回。
+
+各入口显示的范围有区别。聊天工具返回可管理条目，自动召回还会考虑个人指令和本轮预算。`POST /api/v1/memories/search` 不指定 Agent，只查账号级卡片和独立保存到 Mem0 的记忆。`origin=card` 的结果通过卡片接口编辑和删除，`origin=semantic` 的独立记忆仍通过 Mem0 接口管理。
+
 ### 排查为什么没记住
 
 - 看当前账号和 Agent 模式。新建会话可排除旧 checkpoint 的影响。模型对自身记忆能力的描述不代表配置状态。
 - 打开流式回答的「查看过程」。`memory_retrieved` 中 `origins` 包括 `explicit`、`profile`、`recent_weather` 或 `semantic`。来源 explicit 指用户主动设置，状态 status 为 explicit 才表示本次已指定地点，`skipped` 代表跳过，`unavailable` 表示异常或超时，`ok` 且条数为 0 表示未找到合适结果。事件只携带计数、状态和来源类别。
-- 普通查询按用户搜索，默认向 Mem0 请求 25 条候选，过滤不可见记录和低于 0.45 分的项后，至多 10 条参与融合。默认取 5 条排序结果，另含显式偏好，总预算 1800 字符。分数是排序依据，不能当成事实可信度。检索超过 3 秒时继续对话。可调 `MEMORY_SEARCH_TOP_K`、`MEMORY_MIN_SCORE`、`MEMORY_RECALL_TIMEOUT`。
-- 普通聊天结束时不再逐轮提示「已排队」或「未新增记忆」。先看「个人记忆」中的等待会话数，再展开「后台整理任务」。`done` 说明任务已处理。没有可靠依据、重复或用户已撤回时，变更数可以为零。
+- 普通对话自动召回默认向 Mem0 请求 25 条候选，语义阈值为 0.45。结合本地可见结果后默认取前 5 条，另含显式偏好，总预算 1800 字符。排序分数不能当成事实可信度。检索超过 3 秒时用本地结果继续对话。可调 `MEMORY_SEARCH_TOP_K`、`MEMORY_MIN_SCORE`、`MEMORY_RECALL_TIMEOUT`。
+- 普通聊天结束时不再逐轮提示「已排队」或「未新增记忆」。在「个人记忆」里直接展开「后台整理任务」。`done` 说明任务已处理。没有可靠依据、重复或用户已撤回时，变更数可以为零。
 - 等待审批期间不整理这轮话。多次审批仍使用原消息对。请求失败、被取消或没有完整回复时，不会把流式片段登记成事实。
 - 任务有新增，但语义搜索暂时找不到时，看 `index_sync` 的 `pending` 和 `failed`。它们反映索引的进度。页面和本地关键词检索可以先用，索引重试不会让提取模型重读你的聊天。
 - 页面与聊天工具新增的普通偏好保存在 SQLite。直接调用 `POST /api/v1/memories` 会把原文交给 Mem0。旧版仅存在于 Mem0 的条目仍可单独管理。后台不会扫描上线前的历史对话做批量回填。
@@ -87,7 +135,7 @@
 | 业务 SQLite | 会话原文、用户设置、记忆版本、来源位置、任务进度 | 在页面查看和修改，判断哪条记忆有效，按关键词检索 |
 | LangGraph checkpoint | 对话消息与图运行状态，和业务表放在同一个 SQLite 文件 | 接续当前线程，审批后从暂停点继续 |
 | Mem0 与 Milvus | 新事实的语义索引、直接向量化的条目和旧记录 | 跨会话按相似含义检索 |
-| Mem0 history SQLite | SDK 对向量记忆的操作历史 | 查看指定向量 ID 的变更 |
+| Mem0 history SQLite | SDK 对向量记忆的操作历史以及每个上下文最近最多 10 条输入 | 查看变更和理解同一会话的后续补充 |
 | 应用日志和 SSE | 运行状态、工具事件、请求与运行 ID | 排查一次调用，观察流式进度 |
 
 同一会话里能接着聊，通常是 checkpoint 保留了前文。要验证长期记忆有没有生效，可以在新会话里问相关的问题，再看召回来源。清除个人记忆后，原聊天与 checkpoint 仍可能留有之前说过的话。
@@ -99,11 +147,11 @@
 | 这轮发生的事 | 数据去向 |
 | --- | --- |
 | 你提出问题，助手引用制度回答 | 聊天记录可以保留问题、回答和来源。普通 Agent 的 checkpoint 还可能包含工具返回，所以原会话可以继续讨论 |
-| 你问了一个问题，没有陈述个人事实 | 自动提取规则跳过这条提问。知识库片段、工具结果和助手回答都不会被拼入 Mem0 的写入请求 |
+| 你问了一个问题，没有陈述个人事实 | 符合条件的提问也会送给 Mem0，模型可判断无需保存。知识库片段、工具结果和助手回答都不会被拼入 Mem0 的写入请求 |
 | 你另说「我习惯住地铁附近的酒店」 | 开启写入时，后台模型可以从这句自述中提取个人偏好 |
 | 你明确说「记住，出差优先选地铁附近的酒店」 | Agent 可调用记忆工具，保存到本会话选定范围的 SQLite 记录 |
 
-正常 HTTP 路径把工具名称、成功与否和用户原话分开处理。整理模型只接收获准读取的用户原话，跨轮整理时还可以参考同范围已有自动事实。同轮查过外部资料时，即使原话匹配，新增记忆也要经用户确认。请核对来源，避免把临时查到的制度写成个人偏好。
+正常 HTTP 路径把工具名称、成功与否和用户原话分开处理。整理模型只接收获准读取的用户原话，跨轮整理时还可以参考同范围已有自动事实。同轮查过外部资料时，主动记忆工具的新增操作需要用户确认。请核对来源，避免把临时查到的制度写成个人偏好。
 
 可以看 `tests/test_agent_library_runtime.py` 中的 `sdk.add.assert_not_called()`。这条测试验证普通 Agent 能同时读到用户偏好和知识库答案，而查资料本身没有触发 Mem0 写入。
 
@@ -122,8 +170,8 @@ sequenceDiagram
     C->>S: 用户发消息，选择 Agent
     S->>D: 校验会话，保存原话、消息 ID 和操作序号
     opt 允许读取
-        S->>D: 查找可见的偏好和有效卡片
-        S->>V: 按用户查询语义候选
+        S->>V: 按账号和应用查语义候选
+        S->>D: 重新读取可见的偏好和有效卡片
         S->>S: 用可见卡片过滤索引，再排序和裁剪
     end
     S->>R: 用户消息和本轮参考信息
@@ -141,21 +189,18 @@ sequenceDiagram
         R-->>S: 完整回答
         S->>D: 同一事务保存回答和合格消息对
         S-->>C: 返回完成结果
-        W->>D: 到期后领取新消息，核对来源和权限
-        opt 允许跨轮且同范围内有旧事实
-            W->>V: 用筛过的新陈述查询相关事实
-            W->>D: 核对版本，结合关键词选择可参考的正文
-        end
-        W->>W: 请求模型提出候选，逐字检验原话
-        W->>D: 提交有效事实、依据和索引任务
-        W->>V: 独立同步索引，附上 ledger_id
-        W->>D: 记录同步结果，失败时单独重试
+        S-->>W: 提交后唤醒
+        W->>D: 领取一轮，核对来源和权限
+        W->>V: add(本轮用户发言, infer=True)
+        V->>V: 查同一上下文，模型提取，去重，写向量和历史
+        V-->>W: 结果可以为空，也可能有多个 ADD
+        W->>D: 复核权限，登记有效版本和任务统计
     end
 ```
 
-在 [`MemoryWorker.enqueue`](../../src/mercury_agent/application/memory_worker.py) 里会看到两条路径。普通 HTTP 请求有 `memory_decisions.origin`，先暂存工具名称和状态，等 [`LocalDataService`](../../src/mercury_agent/application/local_data.py) 保存完整回复时再登记。直接调用服务、没有 HTTP 消息对的兼容示例才走原来的 `prior` 和 `plan` 单轮入口。单独构造且未装配 Worker 的 `MemoryService` 还保留 SDK 示例路径。
+[MemoryWorker.enqueue](../../src/mercury_agent/application/memory_worker.py) 在普通 HTTP 请求期间只暂存工具名和成功状态，真正入队发生在保存完整回复的事务中。没有 HTTP 消息对的独立 Worker 调用只处理单条输入。已知有 HTTP 请求但缺少 Worker 时跳过自动写入。
 
-提取完成后，SQLite 的卡片已经可以使用。同步索引时按账号、应用和 `ledger_id` 查重，写入 `source=ledger`、`run_id=ledger-v3`，并指定 `infer=False`，让 Mem0 直接索引已核验的正文。提取和索引分别重试。重启恢复执行中的任务，定期维护清理失效向量并检查已登记的索引是否缺漏。
+进程中断或请求超时后，重试会用原任务和会话标识查找已写入的回执。有效回执可以直接提交，避免重复抽取。定期维护检查受管向量，清理失效版本。未完成或仍可重试的记录不对用户可见。失败任务日志保留 7 天，过期后孤立向量才可回收。
 
 ### 打开哪个库
 
@@ -174,8 +219,9 @@ sequenceDiagram
 | 同上 | `memory_suggestion_signals`、`memory_suggestion_reviews` | 同一范围内多个会话提出的偏好指纹、原话位置与对应建议。建议经用户确认后才可用 |
 | 同上 | `memory_index_jobs` | 按卡片版本记录索引是否同步、已尝试次数、错误类型和下次尝试时间 |
 | 同上 | `memory_cards` | 新事实 fact、带范围偏好 preference、工具经历 episode、工具经验 procedure |
-| Milvus | `mercury_agent_memories` | 旧记忆、手动添加的语义记忆、新事实的向量与文本。新索引按 metadata.ledger_id 对应 memory_cards.id |
-| `data/mem0_history.db` | `history`、`messages` | SDK 的变更历史和自身消息上下文。当前自动写入走 infer=False，不能假定 messages 每轮都有一条 |
+| 同上 | `memory_native_runs` | 同一账号、助手、会话对应的上下文标识，不存聊天正文 |
+| Milvus | `mercury_agent_memories` | 事实原文、元数据和索引。新原生记录的 id 对应 memory_cards.id，批次和补建索引用 metadata.ledger_id |
+| `data/mem0_history.db` | `history`、`messages` | SDK 的操作历史和按 session_scope 独立保留的最近输入。没有新增事实也可能有消息 |
 | `data/knowledge.sqlite3` 与独立 Milvus 集合 | `documents`、`chunks`、`mercury_agent_knowledge_v2` | 知识库原始资料信息、分片与索引，检索仍遵循知识库授权 |
 
 Milvus 地址读 `MEMORY_MILVUS_URI`。使用本地服务器时可连接 `http://127.0.0.1:19530`。用文件模式时默认是 `data/mem0_milvus.db`。不要将 Milvus Lite 文件当作普通 SQLite 打开。
@@ -208,19 +254,26 @@ SELECT finished, report FROM memory_runs WHERE user_id = :uid;
 
 第一条查询里，`reply_id` 有值而 `job_id` 为空表示正在等分批。`reply_id` 为空有多种原因，比如这轮未结束、权限不允许、内容被跳过，或已结束的旧任务及其登记已被定期清理。第三条查询里，`state=active` 且未到期的自动事实可以本地检索，`index_status=queued` 表示索引仍在等同步。工具经历和手动偏好本来就不走这条自动事实索引队列。
 
-在 `mem0_history.db` 中，先拿到 Milvus 中的向量 ID，再用 `SELECT event, created_at, updated_at, is_deleted FROM history WHERE memory_id = :vector_id ORDER BY rowid DESC;`。向量 ID、账本 ID、会话 ID 和 checkpoint ID 用途各不相同。
+在 `mem0_history.db` 中可用以下 SQL 观察。测试时只用虚构对话，避免分享包含个人信息的查询输出。
+
+```sql
+SELECT session_scope, role, content, created_at FROM messages ORDER BY rowid DESC LIMIT 10;
+SELECT event, created_at, is_deleted FROM history WHERE memory_id = :vector_id ORDER BY rowid DESC;
+```
+
+第一条查询显示整个库最近十条。想对应 SDK 的十条窗口，需要在 ORDER BY 前加 `WHERE session_scope = :scope`。
 
 ### 七个阶段如何验证
 
 | 阶段 | 代码入口 | 动手验证 |
 | --- | --- | --- |
-| 1 上下文 | `memory_session.snapshot`、`memory_worker.extract_session` | 依次说「我正在学法语」「这门语言我计划每天练半小时」，手动整理，核对这两处依据。另一种情况只说「我喝咖啡从不加糖」，一条也可成批 |
+| 1 上下文 | `memory_native.prepare` | 依次说「我正在学法语」「这门语言我计划每天练半小时」，检查同一会话的两次提取和 messages |
 | 2 冲突 | `MemoryTurn.prepare`、`MemoryTurn.commit` | 在聊天中请求修改记忆，先到记忆页手动改动原文，回到对话批准。旧提案将失效，手动修改的版本会保留 |
 | 3 范围 | `memory_store.binding`、`local_data._pin_memory`、`memory_session.scope_intact` | 在记忆页为两个 Agent 绑定同一项目，新建会话，说「仅本项目：记住，代码规范：中文注释」。同账号同项目可见。也能用「仅本助手：」「全局：」。旧会话仍用原范围。缺少范围快照的消息会跳过自动整理 |
-| 4 召回 | `memory_ranking.rank`、`MemoryService.recall` | 先过滤无权、过期和未审核的内容。新卡片使用中文 BM25，合并 Mem0 相似度、时效、重要度、置信度、命中次数，再按完整条目控制字符预算。没有独立外部排序模型 |
-| 5 异步 | `memory_session.schedule`、`memory_worker.finish`、`memory_index.process_one` | 说「我出差时喜欢住地铁附近的酒店」。先看等待会话数，再点「立即整理新对话」。核对任务统计和索引进度。模型可以判断没有新事实 |
-| 6 Dreaming | `MemoryStore.dream` | 服务启动及每六小时整理，或在页面点「清理与归纳」。处理过期、同范围规范化文本去重、经验候选和任务清理。不回填旧数据 |
-| 7 经验 | `services._trace`、`MemoryStore.review` | 30 天内同一用户同一 Agent 有两轮相同工具顺序均成功，整理会生成 90 天有效的待确认经验。只有确认后才可用于相关问题，仍须原工具权限和审批。失败经历可以查看，不会生成成功经验 |
+| 4 召回 | `memory_ranking.rank`、`MemoryService.recall` | 使用 Mem0 融合分，未命中的本地条目用中文 BM25 补充。过滤无权、过期和未审核的内容，优先保留显式偏好，按完整条目控制字符预算 |
+| 5 异步 | `memory_session.track_turn`、`memory_worker.finish` | 聊天回复完成后查看后台任务，确认每轮一条。任务成功允许零新增 |
+| 6 Dreaming | `MemoryStore.dream` | 启动及每六小时检查过期、同范围重复与任务历史，不扫描旧聊天 |
+| 7 经验 | `memory_worker.record_tools` | 成功和失败均只登记工具调用经历，不能仅凭调用成功次数推断任务质量 |
 
 工具经历只保留最多六步的完整工具名序列、状态摘要、来源和时间。成功指工具调用完成，不能推断任务质量。程序性记忆是经过确认的参考文本，不会生成或执行新的 Skill。显式和语义记忆各有生命周期，删除一条不会级联删除历史对话、图快照或 Mem0 的历史审计。失效卡片立即退出候选，向量清理在后续整理执行。
 
@@ -235,9 +288,10 @@ SELECT finished, report FROM memory_runs WHERE user_id = :uid;
 | `POST /cards` | 传 `agent_name`、`scope`、`topic`、`text` 和可选天数 `days` |
 | `POST /cards/{uid}/review` | 确认或拒绝偏好建议、工具经验，也可以停用或删除条目。`action` 支持 approve、reject、invalidate、delete |
 | `POST /sessions/review` | 传 `agent_name` 和可选 `thread_id`。开启自动整理和跨轮模式的读写助手可跳过空闲等待。202 仅表示已受理，`queued` 是新排队的任务数 |
+| `POST /jobs/{job_id}/retry` | 传 `agent_name`。仅重试当前用户和 Agent 名下仍可校验的失败批次，保留原任务 ID。收到 202 后通过 `GET /ledger` 查看最终状态 |
 | `POST /dream` | 清理当前账号的账本，归纳工具经验，不调用对话模型 |
 
-可以把 `MemoryStore` 理解成 Java 项目里访问数据库和控制事务的一组方法。`main.py` 创建并启动 `MemoryWorker`。它在同一进程里运行发现新批次、提取事实、同步索引、维护旧记录四项后台工作。可以看[消息配对测试](../../tests/test_memory_pairing.py)、[提取与整理测试](../../tests/test_memory_evolution.py)和[索引测试](../../tests/test_memory_index.py)。
+对照 Java，`MemoryStore` 管理业务事务。存完回复再唤醒后台类似 `@TransactionalEventListener(AFTER_COMMIT)`。任务行与回复同事务，进程重启可继续处理。可看[每轮任务测试](../../tests/test_memory_per_turn.py)和[原生写入测试](../../tests/test_memory_native.py)。
 
 ### 自动召回怎样进入本轮上下文
 
@@ -262,7 +316,7 @@ SELECT finished, report FROM memory_runs WHERE user_id = :uid;
 | 聊天模型 | 回答问题。后台整理也使用聊天模型，从用户原话提出候选。`MEMORY_LLM_MODEL` 留空时沿用 `OPENAI_MODEL` |
 | 向量模型 | 把检索问题和记忆正文转成向量。默认用 `doubao-embedding-vision-251215`，维度为 2048 |
 | Milvus | 保存向量和元数据，按相似度找候选。可使用独立服务或本地 Lite 文件 |
-| Mem0 | 连接向量模型与 Milvus，提供写入、查询和历史记录接口 |
+| Mem0 | 为每轮选择近期上下文，调用提取模型，去重并存储事实，提供混合检索和历史记录 |
 | SQLite | 判断新事实是否有效、能否使用，记录来源、用户决定与重试进度 |
 
 ### 对照火山方舟的 HTTP 和 Python 调用
@@ -305,8 +359,11 @@ print(len(vector))
 ```dotenv
 MEMORY_ENABLED=true
 MEMORY_AUTO_CAPTURE_ENABLED=true
+MEMORY_CAPTURE_MODE=mem0
+# 仅 batch 模式使用以下两项
 MEMORY_SESSION_IDLE_SECONDS=600
 MEMORY_SESSION_MAX_TURNS=24
+MEMORY_EXTRACTION_TIMEOUT_SECONDS=90
 MEMORY_DREAM_INTERVAL_SECONDS=21600
 MEMORY_EMBEDDER_MODEL=doubao-embedding-vision-251215
 MEMORY_EMBEDDING_DIMENSIONS=2048
@@ -317,7 +374,7 @@ MEMORY_USER_ID=local-user
 ```
 
 - `MEMORY_ENABLED=false` 关闭记忆服务。只想保留主动操作、停用自动整理，可保持总开关开启并设置 `MEMORY_AUTO_CAPTURE_ENABLED=false`。以此配置启动会取消未完成的提取任务，再开启也不补录这段期间的聊天。
-- `MEMORY_SESSION_IDLE_SECONDS=0` 保留单轮后台提取，停用跨轮分批和手动触发会话整理。默认等待 600 秒或累计 24 轮。`MEMORY_DREAM_INTERVAL_SECONDS` 控制维护周期，默认 21600 秒，即 6 小时。
+- 默认 `MEMORY_CAPTURE_MODE=mem0` 每轮自动排队。只有切换到 `batch` 模式时才按 600 秒或 24 轮触发批次，空闲秒数设 0 时仅整理当轮。`MEMORY_DREAM_INTERVAL_SECONDS` 单独控制维护周期，默认 21600 秒。
 - `OPENAI_API_KEY` 和 `OPENAI_BASE_URL` 供聊天与后台提取使用。`ARK_API_KEY` 供方舟向量模型使用。`uv sync --python 3.12 --all-groups` 会安装 Mem0、Milvus Lite、PyMilvus 和方舟 SDK。
 - 项目在导入 Mem0 前将 `MEM0_DIR` 指向 `MEMORY_RUNTIME_DIR`，并默认设置 `MEM0_TELEMETRY=false`。切换向量模型时先检查维度和模型兼容性。不同向量空间请使用隔离的存储，保留现有数据。
 
@@ -364,7 +421,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/agent/chat \
 3. `application/services.py` 给普通对话、SSE 和审批恢复装配本轮权限与记忆上下文。
 4. `infra/middleware/memory_prompt.py` 向模型说明可用能力，并注入召回结果。
 5. `tools/memory.py` 与 `application/memory_actions.py` 负责主动操作、确认和版本检查。
-6. `application/memory.py` 负责召回，`memory_session.py` 负责消息登记和分批，`memory_worker.py` 负责提取并提交，`memory_decisions.py` 核对来源和用户操作，`memory_index.py` 单独同步索引。向量适配在 `infra/memory.py`。
+6. `application/memory.py` 负责召回，`memory_session.py` 登记消息，`memory_worker.py` 消费任务，`memory_native.py` 调用 Mem0 并发布事实，`memory_decisions.py` 核对用户决定，`memory_index.py` 修复与清理索引。向量适配在 `infra/memory.py` 和 `infra/memory_milvus.py`。
 7. `api/v1/routes/agent.py` 提供聊天和审批接口。`api/v1/routes/memories.py` 提供管理接口。
 
 对照 Java，FastAPI 路由对应 Controller，`AgentService` 负责编排，`MemoryTurn` 保存单次请求的操作上下文，`MemoryStore` 在事务中访问业务数据。同步 SDK 调用通过 `asyncio.to_thread()` 执行，避免阻塞事件循环。
@@ -373,7 +430,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/agent/chat \
 
 - 本地多用户演示未启用身份密钥时，切换用户只提供逻辑隔离。启用 `CONNECTOR_ACCESS_KEYS` 后才会强制校验登录身份。
 - 普通自述在对话完成后才交给后台处理。主动操作可能在模型最后一次回答前就已提交。模型后续调用失败时，服务返回已知的记忆结果，已提交的改动仍然有效。
-- 符合条件的自述、会话整理所需的多轮用户原话与同范围自动事实会发给配置的提取模型。方舟 Embedding 会处理检索问题和待索引的记忆正文。允许跨轮且有可参考的旧事实时，后台还会用筛过的新陈述查询相近的记忆，最多发送前 1000 字。请避免把密码、API Key、支付数据等秘密交给长期记忆。
+- 允许整理的用户输入会发送到配置的向量模型和提取模型。提取模型还可能读取该上下文的最近输入、同一范围的相近事实。请避免在对话中提供秘密。删除记忆会撤下有效版本并隔离对应的旧窗口，原始聊天、checkpoint 和 SDK 历史文件独立保留。
 - Milvus Lite 是单机本地开发存储。多实例部署需要换成服务端 Milvus/Zilliz，并另外评估身份隔离、并发、备份和保留策略。
 - 本次实现不把 SSE token delta 作为长期记忆，也不把 Mem0 当事件审计系统。
 

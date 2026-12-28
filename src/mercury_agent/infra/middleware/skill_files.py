@@ -24,8 +24,8 @@ class SkillFiles(StateBackend):
         self._files = {}
         parents = set()
         for source in sources:
-            # Registry 给的是目录名，例如 /skills/feishu-cli/。CompositeBackend
-            # 先去掉 /skills 前缀，故目录中的文件在本后端的键为 /feishu-cli/SKILL.md。
+            # Registry 给的是目录名，例如 /skills/example/。CompositeBackend
+            # 先去掉 /skills 前缀，故目录中的文件在本后端的键为 /example/SKILL.md。
             directory = PurePosixPath(source)
             if directory.parent == directory or not directory.is_relative_to("/skills"):
                 raise AgentDefinitionLoadError(f"Skill 目录无效：{source}")

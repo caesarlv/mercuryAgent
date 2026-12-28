@@ -48,3 +48,13 @@ def upgrade(conn: sqlite3.Connection) -> None:
         conn.execute("UPDATE bases SET index_policy='hybrid' WHERE semantic=1")
     conn.execute("""CREATE INDEX IF NOT EXISTS native_backfill ON versions(embedding_model)
         WHERE status='ready' AND vector_state='ready' AND native_ready=0""")
+
+    # GraphRAG 升级：graph_jobs 增加组归属；旧版按文档清理的队列改为按 episode 清理。
+    # v1 自研抽取写入的实体没有 episode 映射，新代码不识别，旧任务保持原状等待重建。
+    if "group_id" not in {row[1] for row in conn.execute("PRAGMA table_info(graph_jobs)")}:
+        conn.execute("ALTER TABLE graph_jobs ADD COLUMN group_id TEXT")
+    if "doc_id" in {row[1] for row in conn.execute("PRAGMA table_info(graph_cleanup)")}:
+        conn.execute("DROP TABLE graph_cleanup")
+        conn.execute("""CREATE TABLE graph_cleanup (
+            episode_uuid TEXT PRIMARY KEY, group_id TEXT NOT NULL,
+            kb_id TEXT NOT NULL, queued_at TEXT NOT NULL)""")

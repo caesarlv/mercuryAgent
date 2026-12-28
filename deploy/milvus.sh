@@ -9,14 +9,7 @@ name=mercury-milvus
 image=milvusdb/milvus:v2.6.27
 docker_cmd=(docker --context "colima-$profile")
 
-if ! colima status --profile "$profile" >/dev/null 2>&1; then
-    if [[ -f "$HOME/.colima/$profile/colima.yaml" ]]; then
-        colima start --profile "$profile" --activate=false
-    else
-        colima start --profile "$profile" --activate=false --vm-type vz \
-            --cpus 4 --memory 8 --disk 32 --runtime docker --mount none
-    fi
-fi
+bash ./colima.sh
 if ! "${docker_cmd[@]}" container inspect "$name" >/dev/null 2>&1; then
     "${docker_cmd[@]}" create --name "$name" --restart unless-stopped \
         -e ETCD_USE_EMBED=true -e ETCD_DATA_DIR=/var/lib/milvus/etcd \

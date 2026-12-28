@@ -77,7 +77,6 @@ system_prompt = """
 tool_names = [
     "count_words",
     "local_filesystem_list_directory",
-    "mind_map_generate_mindmap",
     "weather_get_forecast",
 ]
 skill_names = ["k12-edu-tutor"]
@@ -106,7 +105,6 @@ approval_required_tools = ["local_filesystem_write_file"]
 - `count_words` 是本地 Python 函数工具。
 - `count_words` 来自 `mercury_agent.tools.word_count`。
 - `weather_get_forecast` 来自 `weather` MCP server；Registry 还保存 MCP 返回的原始名称 `get_forecast`。
-- `mind_map_generate_mindmap` 来自 `mind_map` MCP server。
 
 每个名称都必须在 Registry 中存在；拼错或 MCP server 当前没有公布该工具时，启动错误会同时列出缺失名称与已注册工具。`mcp:*` 不再支持，避免某个 Agent 因通配符突然获得 MCP 新增的高权限工具。
 

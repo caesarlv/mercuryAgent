@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>知识图谱 · Mercury</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#faf9f5;color:#1f1e1d;font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+main{width:min(1160px,94%);margin:30px auto 64px;--line:#f5efe7;--blue:#cc6b4a;--sub:#cc6b4a}
+main [hidden]{display:none!important}
+main :is(h1,h2,h3,p){margin:0}
+main h1{font-size:26px;letter-spacing:.5px}
+main h2{font-size:17px}
+main :is(p,small),.muted{color:var(--sub)}
+main small{font-size:13px}
+main a{color:#cc6b4a;text-decoration:none;overflow-wrap:anywhere}
+main a:hover{text-decoration:underline}
+main :is(button,input,select),main a.btn{background:#ffffff;font:inherit;color:inherit;border:1px solid #f5efe7;border-radius:9px;padding:8px 13px;max-width:100%}
+main button,main a.btn,main select{cursor:pointer;font-weight:530}
+main button:hover:not(:disabled),main a.btn:hover{background:#f5efe7;border-color:#f5efe7;text-decoration:none}
+main button.primary{background:var(--blue);color:white;border-color:var(--blue)}
+main button.primary:hover:not(:disabled){background:#cc6b4a}
+main :disabled{cursor:default;opacity:.55}
+main :focus-visible{outline:3px solid #7caaff80;outline-offset:2px}
+.flex,.split,.tools,#search,.doc,.detail,.switch,.entry,.stats,.pager{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.split{justify-content:space-between}
+main .icon{width:17px;height:17px;vertical-align:-3px;margin-right:6px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7}
+#sourceBar{margin-top:15px;gap:14px}
+#viewSwitch{display:inline-flex;border-radius:11px;padding:4px;background:#f5efe7}
+#viewSwitch button{font-size:14px;padding:5px 17px;background:transparent;border:0;color:#75716c}
+#viewSwitch button[aria-pressed=true]{background:#fffdf8;color:#cc6b4a;box-shadow:0 1px 4px #00000014;font-weight:600}
+#viewSwitch button:hover{color:var(--blue)}
+#kb,#agent{max-width:min(360px,90vw);padding-right:26px}
+#memoryHint{font-size:13px;color:var(--sub)}
+#notice:not(:empty){margin-top:14px;background:#f5efe7;padding:10px 15px;border-radius:10px;color:#1f1e1d}
+#notice[data-error]{background:#f5efe7;color:#cc6b4a}
+.panel{border:1px solid var(--line);border-radius:17px;margin-top:19px;background:#fffdf8;overflow:hidden;box-shadow:0 3px 12px #15376803}
+#empty{display:flex;align-items:center;justify-content:space-between;background:linear-gradient(112deg,#ffffff 15%,#f5efe7);padding:28px 32px;gap:20px}
+#empty h2{font-size:20px;margin-bottom:6px}
+#empty p{max-width:510px;line-height:1.8}
+#empty button,#empty a{display:inline-block;margin-top:14px}
+#empty svg{max-width:40%;width:334px}
+.tools,.heading{padding:16px 21px}
+.tools{border-bottom:1px solid var(--line);justify-content:space-between}
+#search input{width:220px;min-width:0}
+#search select{max-width:200px}
+#stats{gap:16px;font-size:13px;color:var(--sub)}
+#stats strong{font-size:17px;color:#cc6b4a;font-variant-numeric:tabular-nums}
+#limits{background:#f5efe7;color:#cc6b4a;padding:9px 20px}
+#explore{display:grid;grid-template-columns:226px minmax(0,1fr)}
+#sidebar{border-right:1px solid var(--line)}
+#sidebar h2{padding:18px 18px 10px;font-size:15px}
+#entities{padding:0 8px 10px;overflow:auto;max-height:455px}
+button.entry{width:100%;flex-wrap:nowrap;border:0;padding:10px;text-align:left}
+button.entry[aria-pressed=true]{background:#f5efe7;color:#cc6b4a}
+.dot{width:9px;height:9px;background:var(--ink);border-radius:50%;flex:none}
+.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
+.entry small{font-size:12px}
+#scene{min-width:0;display:flex;flex-direction:column}
+#stage{background:radial-gradient(#f5efe7 .9px,transparent 1px) 0 0/19px 19px,#f5efe7;flex:1;display:grid;align-content:center}
+#drawing{overflow:auto;padding:12px 0}
+#drawing svg{display:block;width:100%;min-width:680px;max-width:925px;margin:auto}
+#drawing [role=button]{cursor:pointer;outline:none}
+#drawing .node rect{stroke:#f5efe7;stroke-width:1.25;fill:#ffffff}
+#drawing .node text{font-size:15px;fill:#cc6b4a;font-weight:550}
+#drawing .node:hover rect,#drawing .node:focus-visible rect{stroke:#cc6b4a;stroke-width:2}
+#drawing .edge text{fill:#cc6b4a;font-size:14px}
+#drawing .edge:is(:hover,:focus-visible) rect{fill:#f5efe7}
+#drawing .edge[role=button]:focus-visible rect{stroke:#cc6b4a}
+#drawing .center text{fill:#ffffff}
+#drawing .center rect{fill:#cc6b4a;stroke:#cc6b4a}
+#drawing .center:is(:hover,:focus-visible) rect{stroke:#cc6b4a}
+#focus{padding:16px 20px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#focusName{font-size:16px}
+#focusType{color:var(--ink);font-size:13px}
+.pager button{font-size:13px;padding:4px 10px}
+#relations{border-top:1px solid var(--line);padding:14px 20px;max-height:230px;overflow:auto}
+.detail{justify-content:space-between;overflow-wrap:anywhere;gap:8px;padding:7px 0;align-items:baseline}
+.detail+.detail{border-top:1px solid #f5efe7}
+.sources{display:flex;flex-wrap:wrap;gap:5px 12px;font-size:13px;min-width:0}
+.link{background:none;color:#cc6b4a;border:0;padding:0;text-align:left;overflow-wrap:anywhere}
+.doc{padding:16px 21px;border-top:1px solid #f5efe7;gap:16px}
+.doc .info{flex:1;min-width:0;overflow-wrap:anywhere}
+.doc .info a{display:block;color:#cc6b4a;font-weight:560}
+.doc .info small{font-size:12px}
+.doc.memory{scroll-margin-block:30px}
+.doc.memory .info p{color:inherit;white-space:pre-wrap;margin:4px 0}
+.doc.memory .info b{color:var(--blue);font-size:13px}
+.doc.memory[data-selected]{background:#f5efe7;box-shadow:inset 3px 0 var(--blue)}
+.doc.memory:focus{outline-offset:-3px}
+.sources .link{font-size:13px;color:var(--blue);padding:2px 7px;border:0;background:#f5efe7}
+.file{display:grid;place-items:center;background:#f5efe7;border-radius:10px;width:37px;height:42px;flex:none;color:#cc6b4a}
+.file svg.icon{margin:0;width:21px;height:21px}
+.state{font-size:13px;background:#f5efe7;color:#cc6b4a;border-radius:20px;padding:3px 11px}
+.state.ready{background:#f5efe7;color:#cc6b4a}
+.state.processing,.state.queued,.state.running{background:#f5efe7;color:#cc6b4a}
+.state.failed{background:#f5efe7;color:#cc6b4a}
+.actions{display:flex;align-items:center;gap:14px;min-width:160px;justify-content:flex-end}
+.actions button{font-size:13px;padding:6px 11px}
+.actions .link{padding:0}
+main dialog{width:min(420px,92%);border:1px solid var(--line);border-radius:18px;box-shadow:0 16px 80px #0000001d;padding:22px;color:inherit}
+main dialog::backdrop{background:#0000002a}
+main dialog p{margin:12px 0 22px;overflow-wrap:anywhere}
+main dialog .flex{justify-content:flex-end}
+@media(max-width:900px){
+  #explore{grid-template-columns:minmax(0,1fr)}
+  #entities{display:flex;gap:6px;overflow-x:auto;padding:12px}
+  button.entry{width:auto;max-width:220px;flex:none;background:#f5efe7}
+  #sidebar h2{display:none}
+  #sidebar{border:0}
+}
+@media(max-width:680px){
+  main{margin:19px auto 46px}
+  main h1{font-size:22px}
+  #sourceBar{gap:8px}
+  #viewSwitch button{padding-inline:11px}
+  #agent,#kb{min-width:0;width:120px;flex:1}
+  #memoryHint{width:100%}
+  main .flex{gap:7px}
+  .tools,.heading,.doc,#relations,#focus{padding:13px 15px}
+  #empty{padding:21px}
+  #empty svg,.doc .file{display:none}
+  #search{display:grid;grid-template-columns:1fr auto;width:100%;gap:8px}
+  #search select{grid-column:1/-1;max-width:100%}
+  #search input{width:100%}
+  #drawing svg{min-width:0}
+  .doc{gap:9px}
+  .actions{width:100%}
+  .actions:empty{display:none}
+  #stats{gap:10px}
+}
+#appendPanel{padding:16px 19px}
+#dropArea{display:flex;gap:16px;align-items:center;flex-wrap:wrap;border:1.5px dashed #cc6b4a;background:#f5efe7;border-radius:12px;padding:20px}
+#dropArea.dragging{background:#f5efe7;border-color:#cc6b4a}
+#dropArea>div{flex:1;min-width:min(230px,100%)}
+#dropArea p,#appendHint{font-size:13px;margin-top:5px}
+#appendPanel .split{margin-top:12px}
+#uploadList{max-height:230px;overflow:auto}
+#uploadList>div{display:flex;align-items:center;gap:12px;font-size:13px;border-bottom:1px solid var(--line);padding:9px 2px}
+#uploadList span:first-child{flex:1;overflow-wrap:anywhere}
+#uploadList .bad,.doc .bad{color:#cc6b4a}
+#uploadList .good{color:#cc6b4a}
+#uploadMessage{font-size:13px;color:var(--sub);flex:1;min-width:170px}
+#uploadBar{margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media(max-width:600px){#appendPanel{padding:12px}#dropArea{padding:14px}#uploadList>div{flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main>
+  <div class="split">
+    <h1>知识图谱</h1>
+    <div class="flex">
+      <button class="primary" id="appendFiles" hidden aria-controls="appendPanel" aria-expanded="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>上传文件</button>
+      <button id="refresh"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6m2-13v7h-7"/></svg>刷新</button>
+      <a class="btn" id="govern" hidden>证据与治理 ↗</a>
+      <a class="btn" href="/knowledge" id="library">管理知识库 ↗</a>
+    </div>
+  </div>
+  <div class="flex" id="sourceBar">
+    <div id="viewSwitch" role="group" aria-label="图谱来源" hidden>
+      <button id="docView" aria-pressed="true">文档图谱</button>
+      <button id="memoryView" aria-pressed="false">个人记忆</button>
+    </div>
+    <select id="kb" aria-label="切换知识库" hidden></select>
+    <select id="agent" aria-label="选择可读取记忆的 Agent" hidden></select>
+    <span id="memoryHint" hidden>仅展示当前 Agent 可读取的个人记忆。点击关系可定位来源。</span>
+  </div>
+  <div role="status" id="notice">正在读取知识库…</div>
+  <section id="appendPanel" class="panel" hidden aria-label="向当前图谱追加资料">
+    <div id="dropArea">
+      <div><h2 id="uploadTarget">追加到当前图谱</h2><p>拖入文件或多选上传。支持 PDF、Word、Excel、CSV、Markdown、HTML 和 TXT，每份不超过 10 MiB。</p></div>
+      <input type="file" id="fileInput" accept=".pdf,.docx,.xlsx,.csv,.md,.markdown,.html,.htm,.txt" multiple hidden>
+      <button id="pickFiles">选择文件</button>
+    </div>
+    <p id="appendHint">文件同时存入当前知识库。新文件自动建图，同名文件按版本更新。解析与抽取会调用已配置的模型。</p>
+    <div id="uploadList"></div>
+    <div id="uploadBar"><span id="uploadMessage" role="status">上传后可继续添加，建图进度见下方。</span><button id="closeUpload">收起</button><button class="primary" id="startUpload" disabled>上传并建图</button></div>
+  </section>
+  <section id="empty" class="panel" hidden>
+    <div><h2 id="emptyTitle"></h2><p id="emptyBody"></p><a class="btn" id="add" hidden>添加文档 ↗</a></div>
+    <svg viewBox="0 0 340 114" aria-hidden="true">
+      <path d="M49 38 170 56 286 29M170 56 249 92M170 56 91 100" stroke="#f5efe7" fill="none" stroke-width="2" stroke-dasharray="5 4"/>
+      <g stroke="#f0e3d5" fill="#fff"><circle cx="49" cy="38" r="23"/><circle cx="286" cy="29" r="20"/><circle cx="91" cy="100" r="8"/><circle cx="249" cy="92" r="12"/></g>
+      <circle cx="170" cy="56" r="46" fill="#f5efe7"/><circle cx="170" cy="56" r="33" fill="#d97757"/>
+      <g stroke="white" fill="none" stroke-width="2" stroke-linejoin="round"><path d="m158 48 23-7-3 27-20-20"/><g fill="white"><circle cx="158" cy="48" r="4"/><circle cx="181" cy="41" r="4"/><circle cx="178" cy="68" r="4"/></g></g>
+      <g stroke="#d97757" fill="none" stroke-width="1.8" stroke-linecap="round"><path d="M41 27h11l5 5v17H41zM45 36h8m-8 5h6"/><circle cx="286" cy="25" r="4"/><path d="M278 37q8-13 16 0"/></g>
+    </svg>
+  </section>
+  <section class="panel" id="results" hidden>
+    <div class="tools">
+      <form id="search">
+        <select id="docFilter" aria-label="按来源文档筛选"></select>
+        <input id="term" type="search" maxlength="200" aria-label="搜索实体或关系" placeholder="搜索实体或关系">
+        <button type="submit" class="primary">搜索</button>
+      </form>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div id="limits" hidden>当前只显示部分结果，请按来源文档或关键词缩小范围。</div>
+    <div id="noMatch" class="heading" hidden><span id="matchHint"></span> <button id="reset" class="link">清除筛选</button></div>
+    <div id="explore" hidden>
+      <aside id="sidebar"><h2>实体列表</h2><div id="entities"></div></aside>
+      <div id="scene">
+        <div id="focus" class="split">
+          <div class="flex"><strong id="focusName"></strong><span id="focusType"></span><small id="degree"></small></div>
+          <div class="pager" id="pages" hidden><button id="prev">上一页</button><small id="page"></small><button id="next">下一页</button></div>
+        </div>
+        <div id="stage"><div id="drawing"></div></div>
+        <div id="relations"></div>
+      </div>
+    </div>
+  </section>
+  <section class="panel" id="jobs" hidden>
+    <div class="heading split"><h2 id="jobTitle">文档建图</h2><small id="progress"></small></div>
+    <div id="documents"></div>
+  </section>
+  <dialog id="confirm" aria-labelledby="confirmTitle">
+    <form method="dialog">
+      <h2 id="confirmTitle"></h2><p id="confirmBody"></p>
+      <div class="flex"><button value="cancel">取消</button><button class="primary" id="submitBuild" value="ok"></button></div>
+    </form>
+  </dialog>
+  <template id="fileIcon"><span class="file"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5zm9 0v6h5M9 12h6m-6 4h5"/></svg></span></template>
+</main>
+<script>
+/* MERCURY_GRAPH */
+</script>
+</body>
+</html>

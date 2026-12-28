@@ -131,5 +131,5 @@ curl 'http://127.0.0.1:8000/api/v1/conversations/替换成thread_id/messages?use
 可在项目根目录运行以下离线测试，分别检查 Agent 可见范围、历史图状态迁移及跨账号授权。
 
 ```bash
-./.venv/bin/python -m pytest -q tests/test_agent_ownership.py tests/test_checkpoint_ownership.py tests/test_feishu_connector.py
+./.venv/bin/python -m pytest -q tests/test_agent_ownership.py tests/test_checkpoint_ownership.py tests/test_connectors.py
 ```

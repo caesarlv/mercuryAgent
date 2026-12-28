@@ -10,33 +10,39 @@ from langchain_core.tools import BaseTool
 
 from mercury_agent.application.research import SearchRun
 from mercury_agent.application.web_answer import excerpts, rank
+from mercury_agent.connectors.service import ConnectorToolTimeout
 from mercury_agent.infra.volcengine_search import search_mcp
 
 
 def research_tools(provider: BaseTool) -> list[BaseTool]:
     search_slots = asyncio.Semaphore(3)
+    # 供 search_web 调用的独立代理保留异常类型；直接面向模型的代理继续返回工具错误消息。
+    provider = provider.model_copy(update={"handle_tool_error": False})
 
-    async def search(run: SearchRun, query: str, period: str):
+    async def public_results(run: SearchRun, query: str, period: str) -> dict:
         try:
-            async with search_slots, asyncio.timeout(14):
-                return await search_mcp(provider, query, period)
-        except TimeoutError:
+            # 连接池分别限制首次握手与连接后的请求耗时，ResearchGuard 限制整轮截止时间。
+            async with search_slots:
+                hits = await search_mcp(provider, query, period)
+        except (TimeoutError, ConnectorToolTimeout):
             run.issues.add("检索超时")
+            return {"error": "检索超时"}
         except ValueError as exc:
             if str(exc) == "no_trusted_links":
                 run.issues.add("来源受限")
-        except Exception:
-            return None
-
-    async def public_results(run: SearchRun, query: str, period: str) -> dict:
-        hits = await search(run, query, period)
-        if hits is None:
-            if "检索超时" in run.issues:
-                return {"error": "检索超时"}
-            if "来源受限" in run.issues:
                 return {"error": "网页链接未通过检查"}
             return {"error": "搜索服务未返回有效结果"}
+        except Exception:
+            return {"error": "搜索服务未返回有效结果"}
         run.successes += 1
+        # 同城政府网站也可能命中具体天气预报，按标题和正文排除无关页面。
+        if re.search("天气预报|明天天气|今日天气|明日天气", query):
+            relevant = [
+                hit
+                for hit in hits
+                if re.search("天气|气象|气温|℃|降水", hit["title"] + hit["text"][:300])
+            ]
+            hits = relevant or hits
         keys = []
         for hit in hits:
             published = date.fromisoformat(hit["published"]) if hit["published"] else None

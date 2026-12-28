@@ -11,15 +11,12 @@ from mercury_agent.core.config import PROJECT_ROOT
 from mercury_agent.core.errors import MemoryUnavailableError
 
 
+def uses_project_endpoint(uri: str) -> bool:
+    return uri.rstrip("/") in {"http://127.0.0.1:19530", "http://localhost:19530"}
+
+
 def is_local_milvus(uri: str) -> bool:
-    return (
-        uri.rstrip("/")
-        in {
-            "http://127.0.0.1:19530",
-            "http://localhost:19530",
-        }
-        and (Path.home() / ".colima/mercury/colima.yaml").is_file()
-    )
+    return uses_project_endpoint(uri) and (Path.home() / ".colima/mercury/colima.yaml").is_file()
 
 
 def start_local_milvus() -> None:

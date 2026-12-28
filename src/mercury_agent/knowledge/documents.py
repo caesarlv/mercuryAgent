@@ -5,7 +5,9 @@ import sqlite3
 import unicodedata
 from pathlib import PurePath
 
-from . import fulltext, metadata
+from mercury_agent.infra.sql_store import is_mysql
+
+from . import fulltext, graph_groups, metadata
 from .config import Identity, Problem
 from .database import Database, audit, missing, now, uid
 from .parsing import SUPPORTED_EXTENSIONS
@@ -43,7 +45,8 @@ def enqueue(
     semantic = conn.execute("SELECT index_policy!='local' FROM bases WHERE id=?", (kb,)).fetchone()[
         0
     ]
-    model = model if semantic else "fts5-v1"
+    if not semantic:
+        model = "mysql-bm25-v1" if is_mysql(conn) else "fts5-v1"
     stamp = now()
     conn.execute(
         """INSERT OR IGNORE INTO documents(id,kb_id,filename,updated_at)
@@ -156,7 +159,21 @@ def list_documents(
         return list(docs.values())
 
 
-def activate(db: Database, actor: Identity, kb: str, job: str) -> None:
+def publish(conn, kb, doc, version, *, graph_enabled):
+    """自动发布和手动回滚走同一个事务。旧版先退出查询，再异步回收。"""
+    last = conn.execute(
+        "SELECT active_version FROM documents WHERE id=? AND kb_id=?", (doc, kb)
+    ).fetchone()[0]
+    fulltext.publish(conn, kb, doc, version)
+    if last is not None and last != version:
+        graph_groups.retire_groups(conn, kb, (doc,))
+    if graph_enabled:
+        graph_groups.queue_current(conn, kb, doc)
+
+
+def activate(
+    db: Database, actor: Identity, kb: str, job: str, *, graph_enabled: bool = False
+) -> None:
     with db.scope(actor, kb, write=True) as conn:
         row = version(conn, kb, job)
         doc = row["document_id"]
@@ -169,7 +186,7 @@ def activate(db: Database, actor: Identity, kb: str, job: str) -> None:
             ).fetchone()
         ):
             raise Problem(409, "busy", "只能在索引任务结束后切换到已就绪的版本。")
-        fulltext.publish(conn, kb, doc, row["version"])
+        publish(conn, kb, doc, row["version"], graph_enabled=graph_enabled)
         conn.execute("UPDATE documents SET updated_at=? WHERE id=?", (now(), doc))
         audit(conn, actor, kb, "version_activated", job)
 
@@ -184,6 +201,8 @@ def remove(db: Database, actor: Identity, kb: str, doc: str) -> None:
           SELECT job_id,?,? FROM versions WHERE document_id=? AND vector_state!='off'""",
             (kb, now(), doc),
         )
+        # 删除前先停用所在图组并登记 episode 清理，组内其余文档随后重建到新组。
+        graph_groups.retire_groups(conn, kb, (doc,))
         conn.execute("DELETE FROM documents WHERE id=? AND kb_id=?", (doc, kb))
         conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb,))
         audit(conn, actor, kb, "document_deleted", doc)

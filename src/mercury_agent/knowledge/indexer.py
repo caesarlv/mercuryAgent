@@ -1,4 +1,4 @@
-"""单进程的持久化索引队列。SQLite 保存任务，Event 只负责唤醒线程。"""
+"""单进程的持久化索引队列。关系库保存任务，Event 只负责唤醒线程。"""
 
 import logging
 import sqlite3
@@ -6,8 +6,10 @@ from array import array
 from hashlib import sha256
 from pathlib import PurePath
 from threading import Event, Thread
+from time import monotonic
+from uuid import uuid4
 
-from . import fulltext
+from . import documents, graph_facts, graph_groups, graph_insights, graph_log
 from .database import Database, now
 from .parsing import parse_document
 from .vectors import KnowledgeVectors
@@ -25,9 +27,10 @@ class _IndexError(Exception):
 
 
 class Indexer:
-    def __init__(self, db: Database, vectors: KnowledgeVectors):
+    def __init__(self, db: Database, vectors: KnowledgeVectors, graph=None):
         self.db = db
         self.vectors = vectors
+        self.graph = graph
         self._thread: Thread | None = None
         self._wakeup = Event()
         self._stopping = Event()
@@ -59,6 +62,16 @@ class Indexer:
                 "UPDATE versions SET status='pending',updated_at=? WHERE status='processing'",
                 (now(),),
             )
+            recovered = conn.execute(
+                "SELECT job_id FROM graph_jobs WHERE status='processing'"
+            ).fetchall()
+            if recovered:
+                conn.execute(
+                    "UPDATE graph_jobs SET status='queued',updated_at=? WHERE status='processing'",
+                    (now(),),
+                )
+        for row in recovered:
+            graph_log.event("job.recovered", job=row[0])
 
     def _claim(self) -> str | None:
         # BEGIN IMMEDIATE 覆盖查找和领取，原文件在释放写锁后读取。
@@ -87,7 +100,11 @@ class Indexer:
                 job_id = self._claim()
                 if job_id:
                     self._process(job_id)
-                elif not self._stopping.is_set():
+                # 每轮也领取一个手动或中断恢复的建图任务，避免持续上传导致饥饿。
+                built_graph = self._process_graph()
+                # 每轮都推进旧图清理，避免持续上传/建图时停用组数据长期滞留。
+                self._drain_graph_cleanup()
+                if not job_id and not built_graph and not self._stopping.is_set():
                     self._drain_cleanup()
                     self._backfill()
                     self._wakeup.wait(timeout=15)
@@ -100,7 +117,6 @@ class Indexer:
     def _process(self, job_id: str) -> None:
         try:
             self._build(job_id)
-            return
         except _IndexError as exc:
             message = str(exc)
         except sqlite3.Error as exc:
@@ -110,6 +126,10 @@ class Indexer:
             # 网络异常可能带有请求正文、地址或凭据，不直接写进任务详情或日志。
             _log.error("生成索引任务 %s 失败 (%s)", job_id, type(exc).__name__)
             message = "生成索引失败，请检查向量模型配置和服务可用性。"
+        else:
+            # 图谱独立于已发布的索引，状态写入故障交由外层队列恢复。
+            self._process_graph(job_id)
+            return
 
         with self.db.connect(write=True) as conn:
             timestamp = now()
@@ -151,6 +171,39 @@ class Indexer:
                 return
             with self.db.connect(write=True) as conn:
                 conn.execute("DELETE FROM vector_cleanup WHERE job_id=?", (job,))
+
+    def _drain_graph_cleanup(self) -> None:
+        """同一消费者串行写图和删图，避免文档已删除时迟到的写入留下孤立数据。"""
+        if self.graph is None:
+            return
+        with self.db.connect() as conn:
+            pending = conn.execute(
+                "SELECT episode_uuid,group_id FROM graph_cleanup ORDER BY queued_at LIMIT 25"
+            ).fetchall()
+        for episode, group in pending:
+            if self._stopping.is_set():
+                return
+            try:
+                self.graph.remove_episode(episode, group)
+            except Exception as exc:
+                # 单条清理失败不阻塞后续条目，下一轮继续重试。
+                graph_log.failure("cleanup.deferred", exc, episode=episode, group=group)
+                continue
+            with self.db.connect(write=True) as conn:
+                conn.execute("DELETE FROM graph_cleanup WHERE episode_uuid=?", (episode,))
+                conn.execute("DELETE FROM graph_episodes WHERE episode_uuid=?", (episode,))
+                # 组内 episode 与清理队列都空了，停用状态的组行一并回收。
+                if (
+                    not conn.execute(
+                        "SELECT 1 FROM graph_episodes WHERE group_id=? LIMIT 1", (group,)
+                    ).fetchone()
+                    and not conn.execute(
+                        "SELECT 1 FROM graph_cleanup WHERE group_id=? LIMIT 1", (group,)
+                    ).fetchone()
+                ):
+                    conn.execute(
+                        "DELETE FROM graph_groups WHERE group_id=? AND status='retired'", (group,)
+                    )
 
     def _backfill(self) -> None:
         """先补当前版本，再补历史版本。只使用本机缓存，不重算向量或切换文档版本。"""
@@ -308,7 +361,237 @@ class Indexer:
                 reused_count=?,updated_at=?,error=? WHERE job_id=?""",
                 (state, int(dense), len(rows), reused, stamp, warning, job_id),
             )
-            fulltext.publish(conn, kb, job["document_id"], job["version"])
+            documents.publish(
+                conn, kb, job["document_id"], job["version"], graph_enabled=self.graph is not None
+            )
             conn.execute(
                 "UPDATE documents SET updated_at=? WHERE id=?", (stamp, job["document_id"])
             )
+        if self.graph is not None:
+            graph_log.event("job.queued", job=job_id, kb=kb, trigger="index", chunks=len(rows))
+
+    def _process_graph(self, job_id: str | None = None) -> bool:
+        """领取指定版本或最早排队的建图任务。只读切片，不触发解析和向量生成。"""
+        if self.graph is None or self._stopping.is_set():
+            return False
+        with self.db.connect(write=True) as conn:
+            job = conn.execute(
+                """SELECT g.job_id,d.id doc_id,d.kb_id,d.filename,d.active_version,
+                          v.status,v.version,v.chunk_count
+                   FROM graph_jobs g JOIN versions v ON g.job_id=v.job_id
+                   JOIN documents d ON d.id=v.document_id
+                   WHERE g.status='queued' AND g.job_id=COALESCE(?, (
+                       SELECT job_id FROM graph_jobs WHERE status='queued'
+                       ORDER BY updated_at,rowid LIMIT 1
+                   ))""",
+                (job_id,),
+            ).fetchone()
+            if job is None:
+                return False
+            job_id = job["job_id"]
+            if job["status"] != "ready" or job["version"] != job["active_version"]:
+                conn.execute(
+                    """UPDATE graph_jobs SET status='failed',error=?,updated_at=?
+                       WHERE job_id=?""",
+                    ("待建图版本已失效，请选择当前版本。", now(), job_id),
+                )
+                graph_log.event("job.skipped", job=job_id, reason="inactive_version")
+                return True
+            # 组的划分随当前权限与适用范围计算；追加新文档时保留同组已就绪的来源。
+            group_id = graph_groups.ensure_group(conn, job["kb_id"], job["doc_id"])
+            graph_groups.assign_job(conn, job_id, group_id)
+            conn.execute(
+                "UPDATE graph_jobs SET status='processing',updated_at=? WHERE job_id=?",
+                (now(), job_id),
+            )
+        # 一个版本可以多次重建，每次领取生成独立 run，跨线程传给 SDK 日志。
+        with graph_log.scope(
+            job=job_id, run=uuid4().hex[:12], kb=job["kb_id"], doc=job["doc_id"], group=group_id
+        ):
+            with graph_log.stage("worker"):
+                self._build_graph(job, group_id)
+        return True
+
+    def _build_graph(self, job: sqlite3.Row, group_id: str) -> None:
+        started = monotonic()
+        job_id = job["job_id"]
+        total = job["chunk_count"]
+        completed = entities = relations = 0
+        step = "load_chunks"
+        graph_log.event("job.start", version=job["version"], chunks=total)
+        try:
+            title = PurePath(job["filename"]).stem
+            with self.db.connect() as conn:
+                chunks = [
+                    (chunk_id, _content(title, section, text))
+                    for chunk_id, section, text in conn.execute(
+                        "SELECT chunk_id,section,text FROM chunks WHERE job_id=? ORDER BY position",
+                        (job_id,),
+                    )
+                ]
+            if not chunks or len(chunks) != total:
+                raise ValueError("版本切片缺失")
+            step = "clear_previous"
+            self._clear_job_episodes(job_id)
+            superseded = False
+            for position, (chunk_id, body) in enumerate(chunks, 1):
+                # 构建途中图组可能因换版、删文档或权限变化被停用，及时止损避免写入已停用组。
+                if self._group_retired(group_id):
+                    superseded = True
+                    break
+                with graph_log.scope(chunk=f"{position}/{total}", chunk_id=chunk_id):
+                    with graph_log.stage("chunk", chars=len(body)):
+                        step = "project_chunk"
+                        name = f"{job['filename']} #{position}"
+                        if hasattr(type(self.graph), "extract_chunk"):
+                            episode_uuid, nodes, edges = graph_facts.build_chunk(
+                                self.db, self.graph, job, group_id, chunk_id, name, body
+                            )
+                        else:
+                            episode_uuid, nodes, edges = self.graph.add_episode(
+                                name=name,
+                                body=body,
+                                group_id=group_id,
+                                source_description=f"知识库文档 {job['filename']}",
+                            )
+                        step = "save_mapping"
+                        with self.db.connect(write=True) as conn:
+                            if not conn.execute(
+                                "SELECT 1 FROM versions WHERE job_id=?", (job_id,)
+                            ).fetchone():
+                                conn.execute(
+                                    "INSERT OR IGNORE INTO graph_cleanup VALUES (?,?,?,?)",
+                                    (episode_uuid, group_id, job["kb_id"], now()),
+                                )
+                                superseded = True
+                                break
+                            conn.execute(
+                                """INSERT INTO graph_episodes(episode_uuid,group_id,job_id,chunk_id,
+                                created_at) VALUES (?,?,?,?,?)""",
+                                (episode_uuid, group_id, job_id, chunk_id, now()),
+                            )
+                            # 若换版已经停用该组，保留清理单，交给同一个消费者。
+                            conn.execute(
+                                """DELETE FROM graph_cleanup WHERE episode_uuid=?
+                                AND EXISTS(SELECT 1 FROM graph_groups
+                                WHERE group_id=? AND status!='retired')""",
+                                (episode_uuid, group_id),
+                            )
+                        completed += 1
+                        entities += nodes
+                        relations += edges
+                        graph_log.event(
+                            "chunk.saved", episode=episode_uuid, nodes=nodes, edges=edges
+                        )
+            if not superseded and self._group_retired(group_id):
+                superseded = True
+            if superseded:
+                self._retire_during_build(job, group_id, completed, total, started)
+                return
+            status, error = "ready", None
+        except Exception as exc:
+            graph_log.failure(
+                "job.failed",
+                exc,
+                step=step,
+                completed=completed,
+                total=total,
+                elapsed_ms=graph_log.elapsed(started),
+            )
+            entities = relations = 0
+            status = "failed"
+            error = (
+                f"{type(exc).__name__}: 建图失败，已完成 {completed}/{total} 段。"
+                "详见 graph-jobs.log。"
+            )
+        # 最后一次状态检查与发布同事务，覆盖最后一段写完至提交之间的换版。
+        with self.db.connect(write=True) as conn:
+            live = conn.execute(
+                "SELECT 1 FROM graph_groups WHERE group_id=? AND status!='retired'", (group_id,)
+            ).fetchone()
+            if live:
+                changed = conn.execute(
+                    """UPDATE graph_jobs SET status=?,entity_count=?,relation_count=?,
+                              error=?,updated_at=? WHERE job_id=? AND status='processing'""",
+                    (status, entities, relations, error, now(), job_id),
+                ).rowcount
+                if changed:
+                    graph_groups.complete_job(conn, group_id)
+                    graph_insights.capture(conn, group_id)
+        if not live:
+            self._retire_during_build(job, group_id, completed, total, started)
+            return
+        graph_log.event(
+            "job.finish",
+            status=status if changed else "superseded",
+            completed=completed,
+            total=total,
+            nodes=entities,
+            edges=relations,
+            elapsed_ms=graph_log.elapsed(started),
+        )
+
+    def _group_retired(self, group_id: str) -> bool:
+        with self.db.connect() as conn:
+            row = conn.execute(
+                "SELECT status FROM graph_groups WHERE group_id=?", (group_id,)
+            ).fetchone()
+        return row is None or row[0] == "retired"
+
+    def _retire_during_build(
+        self, job: sqlite3.Row, group_id: str, completed: int, total: int, started: float
+    ) -> None:
+        """构建途中图组被停用：清掉本次写入，按版本是否仍生效决定重排队或标记失效。"""
+        job_id = job["job_id"]
+        self._clear_job_episodes(job_id)
+        with self.db.connect(write=True) as conn:
+            version = conn.execute(
+                "SELECT document_id FROM versions WHERE job_id=?", (job_id,)
+            ).fetchone()
+            document = (
+                conn.execute(
+                    "SELECT active_version FROM documents WHERE id=?", (version[0],)
+                ).fetchone()
+                if version
+                else None
+            )
+            if document is not None and document[0] != job["version"]:
+                changed = conn.execute(
+                    """UPDATE graph_jobs SET status='failed',entity_count=0,relation_count=0,
+                       error=?,updated_at=? WHERE job_id=? AND status='processing'""",
+                    ("待建图版本已失效，请选择当前版本。", now(), job_id),
+                ).rowcount
+                status = "stale"
+            else:
+                changed = conn.execute(
+                    """UPDATE graph_jobs SET status='queued',entity_count=0,relation_count=0,
+                       error=NULL,updated_at=? WHERE job_id=? AND status='processing'""",
+                    (now(), job_id),
+                ).rowcount
+                status = "requeued"
+        graph_log.event(
+            "job.finish",
+            status=status if changed else "superseded",
+            completed=completed,
+            total=total,
+            elapsed_ms=graph_log.elapsed(started),
+            reason="group_retired",
+        )
+
+    def _clear_job_episodes(self, job_id: str) -> None:
+        """重试前清理本任务上一次尝试写入的 episode，保证只有一次构建结果可见。"""
+        with self.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT episode_uuid,group_id FROM graph_episodes WHERE job_id=?", (job_id,)
+            ).fetchall()
+        for episode, group in rows:
+            self.graph.remove_episode(episode, group)
+        if rows:
+            with self.db.connect(write=True) as conn:
+                placeholders = ",".join("?" * len(rows))
+                conn.execute(
+                    f"DELETE FROM graph_cleanup WHERE episode_uuid IN ({placeholders})",
+                    tuple(row[0] for row in rows),
+                )
+                conn.execute("DELETE FROM graph_episodes WHERE job_id=?", (job_id,))
+            graph_log.event("cleanup.done", episodes=len(rows))

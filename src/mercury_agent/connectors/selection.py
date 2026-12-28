@@ -1,6 +1,7 @@
-"""只在已授权的工具中做混合检索。工具目录不需要连接 MCP 服务。"""
+"""只在 Agent 可用的工具中做混合检索。工具目录不需要连接 MCP 服务。"""
 
 import asyncio
+import json
 import logging
 import math
 import re
@@ -9,27 +10,22 @@ from collections.abc import Awaitable, Callable, Sequence
 from itertools import islice
 
 from langchain.agents.middleware import AgentMiddleware, ModelRequest
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain.tools import ToolRuntime, tool
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langchain_core.utils.function_calling import convert_to_openai_tool
 
 from mercury_agent.knowledge.ranking import RRF_K, bm25_text, cosine, terms
 
+from .config import WEB_SEARCH_TOOL
 from .context import current_user
-from .feishu_catalog import GROUPS as FEISHU_GROUPS
+from .results import RESULT_KEY
 
 Embed = Callable[[str], Sequence[float]]
 logger = logging.getLogger(__name__)
 
 # 连接器原始说明常常只有英文。补充中文检索词，不改变公开工具名或 MCP 参数。
 _HINTS = {
-    **{
-        f"feishu_{name}": f"{label} {example}"
-        for group in FEISHU_GROUPS.values()
-        for name, (label, example) in group.items()
-    },
-    "feishu_cli_help": "飞书 消息 群聊 文档 电子表格 日程 日历 查询 知识库 帮助",
-    "feishu_cli_execute": "飞书 消息 群聊 文档 电子表格 日程 日历 查询 知识库 执行",
-    "volcengine_search_web_search": "搜索网页 联网搜索 网上查资料 新闻 网络资讯",
-    "mind_map_generate_mindmap": "生成思维导图 绘制脑图 画导图",
+    WEB_SEARCH_TOOL: "搜索网页 联网搜索 网上查资料 新闻 网络资讯",
     "local_filesystem_read_file": "旧版文本读取",
     "local_filesystem_read_text_file": "读取文件 读取文本 打开文本 读一下文件 查看文件内容",
     "local_filesystem_read_media_file": "读取媒体文件 图片 音频",
@@ -70,16 +66,6 @@ _HINTS = {
 }
 
 
-# 问题中通常不包含 chat_id、sheet_id 等词。把前置查询也放进同一检索语境。
-for _name, _terms in {
-    "chat_search": "按名称找群 评审群的最新消息 群里聊天 搜群 先找到群聊 群名 群的消息",
-    "message_history": "群里最近在聊什么 群里昨天说了啥 群的最新消息 聊天记录",
-    "spreadsheet_info": "按 sheet_id 找子表 查看表格公式 图表 筛选条件 搜索单元格",
-    "document_read": "打开 wiki/docx 链接 读正文",
-}.items():
-    _HINTS[f"feishu_{_name}"] += " " + _terms
-
-
 def describe_tool(name: str, description: str) -> str:
     """为内置工具补充检索词。新接入的工具直接使用服务端说明。"""
     hint = _HINTS.get(name)
@@ -97,7 +83,6 @@ _CONCEPTS = (
     ("邮件", "邮箱", "收件箱", "mail", "email", "emails", "inbox"),
     ("文件", "文档", "file", "files", "document"),
     ("目录", "文件夹", "directory", "folder"),
-    ("思维导图", "脑图", "mind map", "mindmap"),
     ("读取", "读一下", "读下", "打开", "阅读", "read", "open"),
     ("写入", "保存", "write", "save"),
     ("发送", "发邮件", "send"),
@@ -137,7 +122,7 @@ def _ranks(rows: list[dict], key: str) -> dict[str, int]:
 def rank_tools(
     query: str, available: dict[str, str], top_k: int = 8, *, embed: Embed | None = None
 ) -> list[dict]:
-    """对已完成授权过滤的工具计算 BM25、向量相似度与 RRF 融合分。"""
+    """对候选工具计算 BM25、向量相似度与 RRF 融合分。"""
     if not available or not query.strip() or top_k < 1:
         return []
     query = query[:4096]
@@ -202,40 +187,47 @@ def rank_tools(
         row["vector_rank"] = dense.get(name)
         row["score"] = sum(1 / (RRF_K + ranks[name]) for ranks in (lexical, dense) if name in ranks)
     ranked = sorted(rows, key=lambda r: (-r["score"], -r["bm25"], r["name"]))
-    # 只在已获授权的候选中配对，避免其他连接器挤掉查询后执行所需的第二个入口。
-    pair = {"feishu_cli_help", "feishu_cli_execute"}
     hits = ranked[:top_k]
-    if (
-        top_k >= 2
-        and pair.issubset(available)
-        and len(pair.intersection(hit["name"] for hit in hits)) == 1
-    ):
-        other = next((hit for hit in ranked[top_k:] if hit["name"] in pair), None)
-        if other is not None:
-            # 最末名恰好是飞书入口时，保留它、让出倒数第二名。
-            hits.pop(-2 if hits[-1]["name"] in pair else -1)
-            hits.append(other)
     return hits
 
 
-def preview_tools(
-    query: str, available: dict[str, str], top_k: int, *, embed: Embed | None = None
-) -> list[dict]:
-    """预览同一轮会保留的工具。小目录中未命中的工具也会交给模型。"""
-    hits = rank_tools(query, available, top_k, embed=embed)
-    if len(available) <= top_k:
-        unmatched = available.keys() - {hit["name"] for hit in hits}
-        for name in sorted(unmatched):
-            hits.append(
-                {
-                    "name": name,
-                    "bm25": 0.0,
-                    "cosine": 0.0,
-                    "score": 0.0,
-                    "keyword_rank": None,
-                    "vector_rank": None,
-                }
-            )
+# 只有这些已绑定、已授权的入口可以在没有发现记录时直接使用。
+DIRECT_TOOLS = frozenset(
+    {
+        WEB_SEARCH_TOOL,
+        "search_web",
+        "knowledge_search",
+        "query_agent_library",
+        "ask_knowledge_agent",
+        "graph_search",
+    }
+)
+
+
+def preview_tools(query: str, available: dict[str, str], top_k: int, *, embed: Embed | None = None):
+    """预览连接器的常驻入口和一次显式发现，不能把预览当成首次模型请求。"""
+    direct = [
+        dict(
+            name=n,
+            bm25=0.0,
+            cosine=0.0,
+            score=0.0,
+            keyword_rank=None,
+            vector_rank=None,
+            direct=True,
+        )
+        for n in available
+        if n in DIRECT_TOOLS
+    ]
+    rest = {name: text for name, text in available.items() if name not in DIRECT_TOOLS}
+    return _rank_discovery(query, rest, embed=embed)[: min(3, top_k)] + direct
+
+
+def _rank_discovery(query, available, *, embed=None):
+    hits = rank_tools(query, available, len(available), embed=embed)
+    if query in available:
+        exact = next((h for h in hits if h["name"] == query), None)
+        hits = [exact or {"name": query}, *[h for h in hits if h["name"] != query]]
     return hits
 
 
@@ -251,10 +243,9 @@ _WEATHER_QUESTION = re.compile(
     r"weather|forecast|\brain\b",
     re.IGNORECASE,
 )
-_FOLLOWUP = re.compile(r"^(那|再|还有|换成|继续|what about|how about)|呢[？?]?$", re.IGNORECASE)
 _SHORT_PLACE = re.compile(r"[\u4e00-\u9fffA-Za-z ·-]{1,18}[。！!？?]?")
 _TOPIC_CHANGE = re.compile(
-    r"算了|不用|别查|不查|取消|停止|换个|其他问题|邮件|文档|文件|飞书|日程|代码|为什么|怎么写|什么是"
+    r"算了|不用|别查|不查|取消|停止|换个|其他问题|邮件|文档|文件|日程|代码|为什么|怎么写|什么是"
 )
 
 
@@ -271,14 +262,21 @@ def _weather_topic(questions: list[str]) -> str:
     return ""
 
 
-def _forecast_prompt(request: ModelRequest) -> SystemMessage:
-    """保留原始系统提示，只在本轮确实提供预报工具时补充使用说明。"""
+def _tool_prompt(request: ModelRequest, forecast: bool) -> SystemMessage:
     hint = (
-        "\n天气查询以本轮实际可用工具为准，不沿用历史中关于无法联网的判断。"
-        "优先用用户本轮指定的地点，其次用默认天气城市，最后参考最近查过的城市并说明依据。若都没有，先问城市。用户补充或更正地点后，按最近一次明确的地点"
-        "调用 weather_get_forecast 获取实际预报。明天的预报应查至少两天，按返回日期回答。"
-        "中国城市优先用拼音或通用英文名作为 city_name，例如北京用 Beijing。"
-        "不要猜用户位置，不要编造天气。"
+        (
+            "\n天气查询以本轮实际可用工具为准，不沿用历史中关于无法联网的判断。"
+            "优先用用户本轮指定的地点，其次用默认天气城市，最后参考最近查过的城市并说明依据。若都没有，先问城市。用户补充或更正地点后，按最近一次明确的地点"
+            "调用 weather_get_forecast 获取实际预报。明天的预报应查至少两天，按返回日期回答。"
+            "中国城市优先用拼音或通用英文名作为 city_name，例如北京用 Beijing。"
+            "不要猜用户位置，不要编造天气。"
+        )
+        if forecast
+        else (
+            "\n当前工具清单只展示常用入口和本轮已发现的能力。其他任务先用 search_tools "
+            "搜索专用工具，再按实际清单调用。即使历史中用过，也要在本轮重新发现。"
+            "天气预报等有专用工具的任务优先查找对应能力。"
+        )
     )
     system = request.system_message
     if system is None:
@@ -293,6 +291,46 @@ def _forecast_prompt(request: ModelRequest) -> SystemMessage:
     )
 
 
+DISCOVER = "search_tools"
+DISCOVERY_LIMIT = 3
+
+
+def _has_result(messages, *, current_only=True):
+    for message in reversed(messages):
+        if current_only and isinstance(message, HumanMessage):
+            break
+        if isinstance(message, ToolMessage) and isinstance(message.artifact, dict):
+            if message.artifact.get(RESULT_KEY):
+                return True
+    return False
+
+
+def _discoveries(messages):
+    # 只认本轮内部工具产生的结构化标记，绝不从网页正文或用户输入解析工具名。
+    for message in reversed(messages):
+        if isinstance(message, HumanMessage):
+            break
+        if isinstance(message, ToolMessage) and message.name == DISCOVER:
+            yield message
+
+
+def _discovery_count(messages, call_id):
+    # 同一 AI 消息发起的并发调用共享同一份历史，按模型输出顺序分配剩余次数。
+    count = sum(1 for _ in _discoveries(messages))
+    if messages and isinstance(messages[-1], AIMessage):
+        for call in messages[-1].tool_calls:
+            if call["id"] == call_id:
+                break
+            if call["name"] == DISCOVER:
+                count += 1
+    return count
+
+
+def schema_chars(tool) -> int:
+    schema = tool if isinstance(tool, dict) else convert_to_openai_tool(tool)
+    return len(json.dumps(schema, ensure_ascii=False, separators=(",", ":")))
+
+
 class ToolSelectorMiddleware(AgentMiddleware):
     """每次模型调用独立选择工具。中间件实例可由多个会话并发复用。"""
 
@@ -303,70 +341,156 @@ class ToolSelectorMiddleware(AgentMiddleware):
         *,
         allowed: Callable[[str | None, str], bool],
         prepare: Callable[[str | None], Awaitable[None]] | None = None,
-        embed: Embed | None = None,
+        framework: bool = False,
+        schema_budget: int = 16000,
+        sizes: dict[str, int] | None = None,
     ):
         self.available = dict(available)
         self.top_k = top_k
         self.allowed = allowed
         self.prepare = prepare
-        self.embed = embed
+        self.framework = framework
+        self.schema_budget = schema_budget
+        self.sizes = sizes or {}
+        self.tools = [self._discovery_tool()]
+
+    def _catalog(self, tools, user, messages):
+        # 框架工具仅从本次运行时取得。托管 Agent 不得检索未绑定的框架工具。
+        descriptions, sizes = {}, {}
+        for item in tools:
+            name = _name(item)
+            if not name or name == DISCOVER:
+                continue
+            if name == "read_result":
+                # 前一轮的引用不自动开放分页，但用户追问时可以重新发现。
+                if not _has_result(messages) and _has_result(messages, current_only=False):
+                    descriptions[name] = "续读历史工具结果，按页读取上次查询的详情"
+                    sizes[name] = schema_chars(item)
+                continue
+            if name not in self.available and not self.framework:
+                continue
+            if not self.allowed(user, name):
+                continue
+            descriptions[name] = self.available.get(name, getattr(item, "description", ""))
+            sizes[name] = self.sizes[name] if name in self.sizes else schema_chars(item)
+        return descriptions, sizes
+
+    def _selected(self, candidates, sizes, history):
+        direct = [n for n in candidates if n in DIRECT_TOOLS]
+        for event in history:
+            if event.status == "success" and isinstance(event.artifact, dict):
+                fresh = [n for n in event.artifact.get("selected", []) if n in candidates]
+                if fresh:
+                    # 紧张时先给显式发现的工具留位置，避免常驻工具占满预算。
+                    return self._fit([*fresh, *direct], sizes, self.top_k)
+        return self._fit(direct, sizes, self.top_k)
+
+    def discover(self, query, catalog, sizes):
+        direct = self._selected(catalog, sizes, [])
+        available = {n: d for n, d in catalog.items() if n not in direct}
+        hits = _rank_discovery(query, available)
+        names = self._fit((h["name"] for h in hits), sizes, min(3, self.top_k))
+        return [h for h in hits if h["name"] in names]
+
+    def preview(self, query, catalog, sizes):
+        direct = self._selected(catalog, sizes, [])
+        matches = self.discover(query, catalog, sizes) if query else []
+        fresh = [hit["name"] for hit in matches]
+        after = self._fit([*fresh, *direct], sizes, self.top_k)
+        helper = [DISCOVER] if catalog else []
+        return {
+            "initial": [*direct, *helper],
+            "after": [*after, *helper],
+            "initial_chars": sum(sizes[n] for n in direct),
+            "after_chars": sum(sizes[n] for n in after),
+            "deferred": [n for n in catalog if n not in direct and sizes[n] <= self.schema_budget],
+            "oversize": [n for n in catalog if sizes[n] > self.schema_budget],
+            "items": matches + [{"name": n, "direct": True} for n in direct],
+        }
+
+    def _discovery_tool(self):
+        @tool
+        async def search_tools(query: str, runtime: ToolRuntime[dict]) -> ToolMessage:
+            """现有工具不足时用简短关键词查找所需能力。下一步可直接调用命中的工具。"""
+
+            def reply(text, names=()):
+                return ToolMessage(
+                    name=DISCOVER,
+                    content=text,
+                    tool_call_id=runtime.tool_call_id,
+                    artifact={"selected": list(names)},
+                )
+
+            count = _discovery_count(runtime.state["messages"], runtime.tool_call_id)
+            if count >= DISCOVERY_LIMIT:
+                return reply("本轮发现次数已用完，请基于已有结果回答。")
+            query = query.strip()
+            if not 1 <= len(query) <= 160:
+                return reply("请用 1 至 160 个字符描述需要的能力。")
+            user = current_user()
+            catalog, sizes = self._catalog(runtime.tools, user, runtime.state["messages"])
+            # 模型生成的查询可能带有业务信息，仅在本地检索。页面预览复用此方法。
+            hits = await asyncio.to_thread(self.discover, query, catalog, sizes)
+            names = [hit["name"] for hit in hits]
+            if not names:
+                return reply("未找到可加载的工具，请换一组关键词或说明能力限制。")
+            summary = "\n".join(f"{n} — {catalog[n][:60]}" for n in names)
+            return reply("已找到以下工具，下一步以实际可用清单为准。\n" + summary, names)
+
+        return search_tools
+
+    def _fit(self, names, sizes, limit):
+        budget = self.schema_budget
+        selected = []
+        for name in dict.fromkeys(names):
+            size = sizes[name]
+            if size <= budget:
+                budget -= size
+                selected.append(name)
+                if len(selected) >= limit:
+                    break
+        return selected
 
     async def awrap_model_call(self, request: ModelRequest, handler):
         user = current_user()
         if self.prepare:
             await self.prepare(user)
-        names = [_name(t) for t in request.tools]
-        # 先求交集再统计词频，不能让别人的工具影响当前排序。
-        candidates = {
-            name: self.available[name]
-            for name in dict.fromkeys(names)
-            if name in self.available and self.allowed(user, name)
-        }
-        # 只使用用户问题。连续追问最多回看 3 轮，禁止用外部文档或工具返回决定下一轮权限。
-        history = (m.text for m in reversed(request.messages) if isinstance(m, HumanMessage))
-        questions = list(islice(history, 4))
-        query = questions[0] if questions else ""
-        weather = _weather_topic(questions)
-        selected = set(candidates)
-        if len(candidates) > self.top_k:
-            hits = await asyncio.to_thread(
-                rank_tools, query, candidates, self.top_k, embed=self.embed
+        candidates, sizes = self._catalog(request.tools, user, request.messages)
+        history = list(_discoveries(request.messages))
+        selected = self._selected(candidates, sizes, history)
+        if candidates and len(history) < DISCOVERY_LIMIT:
+            selected.append(DISCOVER)
+        # 分页仅跟随本轮已生成的外存引用，由结果中间件再次检查权限。
+        if _has_result(request.messages):
+            selected.append("read_result")
+        visible = [item for item in request.tools if _name(item) in selected]
+        forecast = "weather_get_forecast" in selected and _weather_topic(
+            list(
+                islice(
+                    (m.text for m in reversed(request.messages) if isinstance(m, HumanMessage)), 4
+                )
             )
-            if not hits and len(questions) > 1 and len(query) <= 32:
-                previous = weather or (questions[1] if _FOLLOWUP.search(query.strip()) else "")
-                if previous and previous != query:
-                    # 只借用上一问题的检索意图，不将用户补充的城市或上轮文本填入工具参数。
-                    hits = await asyncio.to_thread(
-                        rank_tools, previous, candidates, self.top_k, embed=self.embed
-                    )
-            selected = {hit["name"] for hit in hits}
-            if (
-                weather
-                and "weather_get_forecast" in candidates
-                and "weather_get_forecast" not in selected
-                and (not selected or any(name.startswith("weather_") for name in selected))
-            ):
-                selected = {"weather_get_forecast", *[h["name"] for h in hits][: self.top_k - 1]}
-        visible = [
-            tool
-            for name, tool in zip(names, request.tools, strict=True)
-            if name not in self.available or name in selected
-        ]
-        if weather and "weather_get_forecast" in selected and not _TOPIC_CHANGE.search(query):
-            request = request.override(system_message=_forecast_prompt(request))
+        )
+        if forecast or DISCOVER in selected:
+            request = request.override(system_message=_tool_prompt(request, bool(forecast)))
         return await handler(request.override(tools=visible))
 
     async def awrap_tool_call(self, request, handler):
-        # HITL 恢复时可以不经过模型，必须重新判断权限，不能复用上一轮的筛选结果。
-        call = request.tool_call
-        name = call["name"]
-        if self.prepare and name in self.available:
+        # 审批恢复和模型猜测工具名时，不依赖上一次发给模型的清单。
+        name = request.tool_call["name"]
+        if name == DISCOVER:
+            return await handler(request)
+        if self.prepare:
             await self.prepare(current_user())
-        if name in self.available and not self.allowed(current_user(), name):
-            return ToolMessage(
-                content="该连接器工具未获授权。",
-                tool_call_id=call["id"],
-                name=name,
-                status="error",
-            )
-        return await handler(request)
+        messages = request.state["messages"]
+        candidates, sizes = self._catalog(request.runtime.tools, current_user(), messages)
+        if name == "read_result" and _has_result(messages):
+            return await handler(request)
+        if name in self._selected(candidates, sizes, _discoveries(messages)):
+            return await handler(request)
+        return ToolMessage(
+            content="工具当前不可用。请先使用 search_tools 查找本轮已授权的工具。",
+            tool_call_id=request.tool_call["id"],
+            name=name,
+            status="error",
+        )

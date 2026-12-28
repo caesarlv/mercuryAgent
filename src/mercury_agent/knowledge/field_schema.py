@@ -137,22 +137,18 @@ def load(conn: sqlite3.Connection, kb: str) -> FieldSchema:
 def _observed(conn: sqlite3.Connection, kb: str) -> dict[str, list[str]]:
     # 包含尚未发布的文档及历史版本的章节，避免发布或回滚时出现失效配置。
     rows = conn.execute(
-        """WITH labels AS (
-              SELECT m.dimensions FROM documents d JOIN document_metadata m ON m.doc_id=d.id
-              WHERE d.kb_id=:kb
-              UNION ALL
-              SELECT s.dimensions FROM documents d JOIN versions v ON v.document_id=d.id
-              JOIN section_scopes s ON s.job_id=v.job_id WHERE d.kb_id=:kb
-           )
-           SELECT DISTINCT field.key,choice.value FROM labels
-           JOIN json_each(labels.dimensions) field JOIN json_each(field.value) choice
-           ORDER BY field.key,choice.value""",
-        {"kb": kb},
+        """SELECT m.dimensions FROM documents d JOIN document_metadata m ON m.doc_id=d.id
+           WHERE d.kb_id=?
+           UNION ALL
+           SELECT s.dimensions FROM documents d JOIN versions v ON v.document_id=d.id
+           JOIN section_scopes s ON s.job_id=v.job_id WHERE d.kb_id=?""",
+        (kb, kb),
     )
-    result = {}
-    for key, value in rows:
-        result.setdefault(key, []).append(value)
-    return result
+    result: dict[str, set[str]] = {}
+    for (dimensions,) in rows:
+        for key, values in json.loads(dimensions).items():
+            result.setdefault(key, set()).update(values)
+    return {key: sorted(values) for key, values in sorted(result.items())}
 
 
 def read(db: Database, actor: Identity, kb: str) -> dict:

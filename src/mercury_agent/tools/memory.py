@@ -43,10 +43,30 @@ def _turn(runtime) -> MemoryTurn:
 
 @tool
 async def memory_search(runtime: ToolRuntime[dict], query: str = "") -> ToolMessage:
-    """按主题或关键词查找可管理的个人记忆，空查询返回最近十条。修改前先查，使用返回的 memory_id。"""
+    """按主题或关键词查询个人记忆，空查询返回最近十条。查询结果仅用于回答当前问题。"""
     try:
+        messages = runtime.state["messages"]
+        # 单轮最多搜索两次：找不到就基于已有信息作答，防止换关键词重搜耗尽步数。
+        searched = 0
+        for msg in reversed(messages):
+            if isinstance(msg, HumanMessage):
+                break
+            if isinstance(msg, ToolMessage) and msg.name == "memory_search":
+                searched += 1
+        if searched >= 2:
+            return _reply(
+                runtime,
+                False,
+                error="本轮已搜索过，请基于已有结果直接作答，勿再调用。",
+            )
         results = await _turn(runtime).search(query)
-        return _reply(runtime, True, results=results)
+        data = {"results": results}
+        if not results:
+            data["hint"] = (
+                "未查到不代表用户从未说过。请用已有对话回答。若仍无法回答回忆类问题，"
+                "只用一句话说明不确定，到此结束，不追加提议、邀请或追问。"
+            )
+        return _reply(runtime, True, **data)
     except MemoryActionError as exc:
         return _reply(runtime, False, error=str(exc))
     except Exception as exc:
@@ -116,11 +136,13 @@ async def memory_add(
     field: Literal["note", "instructions", "weather_city"] = "note",
     source_quotes: list[str] | None = None,
 ) -> ToolMessage:
-    """用户明确希望长期保存时新增一条记忆。content 写完整事实，不含请求语。
+    """仅在用户本轮明确要求长期保存时新增记忆。普通问答、补充事实或检索未命中时不主动提议保存。
+    content 写完整事实，不含请求语。
     evidence 原样摘录本轮保存指示。
     引用前文时用 source_quotes 逐项摘录对应用户原话，不要包含无关事实。
-    整理出完整内容，系统会让用户确认。范围默认跟随会话。个人指令或默认天气城市仅限 user。
-    已存在的主题用 memory_update。同一轮同主题合为一条，不能同时提交多次修改。
+    必要的确认由系统处理，不要先口头征询。范围默认跟随会话。个人指令或默认天气城市仅限 user。
+    不覆盖已有条目，不重复调用。
+    同一轮同主题合为一条，不能同时提交多次修改。
     """
     return await _change(
         runtime,
@@ -163,10 +185,9 @@ class MemoryTools(AgentMiddleware):
     """由运行时根据权限装配，避免将记忆入口作为通用工具传入子 Agent。"""
 
     def __init__(self, mode):
+        # 模型只允许查与插入；update/delete 函数保留给管理页调用，但不注册给 Agent。
         self.tools = []
         if mode in ("read", "read_write"):
             self.tools.append(memory_search)
         if mode in ("write", "read_write"):
             self.tools.append(memory_add)
-        if mode == "read_write":
-            self.tools.extend([memory_update, memory_delete])

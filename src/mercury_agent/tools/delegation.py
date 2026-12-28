@@ -95,7 +95,7 @@ def private_delegation(workers: Mapping[str, AgentRuntime], definitions: Sequenc
             config=runtime.config,
             context={
                 key: context[key]
-                for key in ("user_id", "feishu_review_id", "token_usage")
+                for key in ("user_id", "token_usage")
                 if key in context
             },
         )

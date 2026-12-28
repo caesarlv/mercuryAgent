@@ -8,6 +8,7 @@ from mercury_agent.api.v1.routes.agents import router as agents_router
 from mercury_agent.api.v1.routes.connectors import router as connectors_router
 from mercury_agent.api.v1.routes.files import router as files_router
 from mercury_agent.api.v1.routes.llm import router as llm_router
+from mercury_agent.api.v1.routes.management import router as management_router
 from mercury_agent.api.v1.routes.memories import router as memories_router
 from mercury_agent.api.v1.routes.milvus import router as milvus_router
 from mercury_agent.api.v1.routes.records import router as records_router
@@ -16,6 +17,7 @@ from mercury_agent.api.v1.routes.tools import router as tools_router
 from mercury_agent.knowledge.routes import router as knowledge_router
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(identify_actor)])
+router.include_router(management_router)
 router.include_router(connectors_router)
 router.include_router(agents_router)
 router.include_router(llm_router)

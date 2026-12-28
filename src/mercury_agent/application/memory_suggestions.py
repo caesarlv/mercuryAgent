@@ -70,7 +70,7 @@ def _verified(db, owner, topic, text, thread, sources):
                WHERE m.id=? AND c.id=? AND c.user_id=? AND m.role='user' AND m.status='completed'
                AND t.default_scope=? AND CASE t.default_scope WHEN 'agent' THEN c.agent_name
                  WHEN 'project' THEN t.project WHEN 'user' THEN '' END=?
-               AND coalesce(json_extract(m.metadata_json,'$.review_excluded'),0)=0
+               AND coalesce(CAST(json_extract(m.metadata_json,'$.review_excluded') AS SIGNED),0)=0
                AND m.created_at BETWEEN ? AND ? AND length(m.content)>=?""",
             (msg, thread, user, scope, target, cutoff, now, stop),
         ).fetchone()
@@ -128,15 +128,20 @@ def propose(db, job, payload, fact, sources) -> bool:
         "DELETE FROM memory_suggestion_signals WHERE user_id=? AND spoken<?",
         (owner[0], _cutoff()),
     )
-    updated = db.execute(
-        """INSERT INTO memory_suggestion_signals VALUES (?,?,?,?,?,?,?,?,?)
-           ON CONFLICT(user_id,scope,target,topic_key,thread) DO UPDATE SET
-             value_key=excluded.value_key,spoken=excluded.spoken,seq=excluded.seq,refs=excluded.refs
-           WHERE excluded.seq>memory_suggestion_signals.seq""",
-        (*key, thread, value, spoken, sources[-1][3], json.dumps(sources)),
+    # 更新只允许向前推进序号。结合唯一键，重复信号或较早的任务不能覆盖新值。
+    seq, refs = sources[-1][3], json.dumps(sources)
+    changed = db.execute(
+        """UPDATE memory_suggestion_signals SET value_key=?,spoken=?,seq=?,refs=?
+           WHERE user_id=? AND scope=? AND target=? AND topic_key=? AND thread=? AND seq<?""",
+        (value, spoken, seq, refs, *key, thread, seq),
     )
-    if not updated.rowcount:
-        return False
+    if not changed.rowcount:
+        inserted = db.execute(
+            "INSERT OR IGNORE INTO memory_suggestion_signals VALUES (?,?,?,?,?,?,?,?,?)",
+            (*key, thread, value, spoken, seq, refs),
+        )
+        if not inserted.rowcount:
+            return False
     if prior and prior["state"] == "pending":
         card = db.execute("SELECT * FROM memory_cards WHERE id=?", (prior["card_id"],)).fetchone()
         if _key(card["content"]) == value and valid(db, card):

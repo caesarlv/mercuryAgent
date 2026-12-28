@@ -1,10 +1,11 @@
 """本地用户、会话和聊天消息管理接口。"""
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request, Response, status
 
-from mercury_agent.api.dependencies import ApplicationServicesDep
+from mercury_agent.api.dependencies import ApplicationServicesDep, default_agent_name
 from mercury_agent.api.identity import require_actor
 from mercury_agent.api.v1.schemas import (
     ConversationCreateRequest,
@@ -19,6 +20,7 @@ from mercury_agent.api.v1.schemas import (
     UserUpdateRequest,
 )
 from mercury_agent.application.local_data import LocalDataService
+from mercury_agent.connectors.context import authentication_enabled, current_user, is_admin
 from mercury_agent.core.errors import LocalDataUnavailableError
 
 router = APIRouter(tags=["用户与会话"])
@@ -39,8 +41,22 @@ async def create_user(body: UserCreateRequest, services: ApplicationServicesDep)
 
 
 @users_router.get("", response_model=UserListResponse)
-async def list_users(services: ApplicationServicesDep) -> UserListResponse:
-    users = await _records(services).list_users()
+async def list_users(services: ApplicationServicesDep, request: Request) -> UserListResponse:
+    records = _records(services)
+    settings = getattr(request.app.state, "connector_settings", None)
+    actor = current_user()
+    if settings and authentication_enabled(settings):
+        if not actor or not is_admin(actor, settings.connector_admins):
+            # 工作台只需要当前账号的昵称。普通成员不能从此接口枚举其他账号。
+            users = [await records.get_user(actor)] if actor else []
+        else:
+            members = await asyncio.to_thread(
+                records.accounts.members, settings.connector_access_keys
+            )
+            active = {u["id"] for u in members if u["enabled"]}
+            users = [u for u in await records.list_users() if u["id"] in active]
+    else:
+        users = await records.list_users()
     return UserListResponse(users=[UserRecord(**item) for item in users])
 
 
@@ -74,9 +90,11 @@ messages_router = APIRouter(prefix="/messages")
     "", response_model=ConversationRecord, status_code=status.HTTP_201_CREATED
 )
 async def create_conversation(
-    body: ConversationCreateRequest, services: ApplicationServicesDep
+    body: ConversationCreateRequest, request: Request, services: ApplicationServicesDep
 ) -> ConversationRecord:
     require_actor(body.user_id)
+    if "agent_name" not in body.model_fields_set:
+        body.agent_name = default_agent_name(request)
     services.agent.require_agent(body.agent_name, user_id=body.user_id)
     conversation = await _records(services).create_conversation(**body.model_dump())
     return ConversationRecord(**conversation)

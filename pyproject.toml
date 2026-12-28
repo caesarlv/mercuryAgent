@@ -18,9 +18,12 @@ dependencies = [
     "defusedxml>=0.7,<1",
     "langchain[mcp]>=1.4,<2.0",
     "langchain-openai>=1.0,<2.0",
-    "langgraph-checkpoint-sqlite>=3.0,<4.0",
-    "mem0ai>=2.2,<3.0",
-    "milvus-lite>=2.4,<3.0",
+    "langgraph-checkpoint-mysql[asyncmy]==3.0.0",
+    "asyncmy>=0.3.0,<0.4",
+    "pymysql>=1.1.2,<2",
+    "mem0ai==2.2.1",
+    "graphiti-core==1.0.1",
+    "neo4j>=5.27,<6.0",
     "pymilvus>=2.6.18,<3.0",
     "pydantic-settings>=2.0,<3.0",
     "python-dotenv>=1.0,<2.0",
@@ -28,11 +31,13 @@ dependencies = [
     "tos>=2.8,<3.0",
     "pyyaml>=6.0,<7.0",
     "volcengine-ark-runtime>=5.0,<6.0",
-    "segno>=1.6.6,<2",
+    "pillow>=12.1,<14",
 ]
 
 [dependency-groups]
 dev = [
+    "milvus-lite>=2.4,<3.0",
+    "langgraph-checkpoint-sqlite>=3.0,<4.0",
     "pytest>=8.0,<9.0",
     "pytest-asyncio>=0.24,<2.0",
     "ruff>=0.9,<1.0",
@@ -58,4 +63,4 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mercury_agent"]
-artifacts = ["src/mercury_agent/connectors/builtins/*.json", "src/mercury_agent/knowledge/schema.sql", "src/mercury_agent/web/*.html", "src/mercury_agent/web/*.js", "src/mercury_agent/web/*.css"]
+artifacts = ["src/mercury_agent/connectors/builtins/*.json", "src/mercury_agent/knowledge/schema.sql", "src/mercury_agent/knowledge/schema_mysql.sql", "src/mercury_agent/web/*.html", "src/mercury_agent/web/*.js", "src/mercury_agent/web/*.css"]

@@ -1,0 +1,581 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>成员管理 · Mercury</title>
+<style>
+:root{font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:#292524;background:#faf9f5;--line:#28241d15;--muted:#736f67;--warm:#b35637}
+*{box-sizing:border-box}
+body,h1,h2,h3,p{margin:0}
+[hidden]{display:none!important}
+main{width:min(1120px,92vw);margin:38px auto 80px}
+h1{font-size:30px;letter-spacing:-.04em}
+h2{font-size:22px;letter-spacing:-.025em}
+h3{font-size:17px}
+main :is(h2,p,strong,small,span),#manageDialog p{overflow-wrap:anywhere}
+small,.subtle{color:var(--muted);font-size:13px;font-weight:400}
+main button,#manageDialog button,input{font:inherit;color:inherit}
+main button,#manageDialog button{padding:8px 14px;border:1px solid #3125161c;border-radius:11px;background:#fff;cursor:pointer;font-size:14px;font-weight:520;white-space:nowrap}
+main button:hover,#manageDialog button:hover{background:#f6f4ed}
+main .primary,#manageDialog .primary{border-color:transparent;background:#bd5b3c;color:#fff}
+main .primary:hover,#manageDialog .primary:hover{background:#ab4a2b}
+main .danger,#manageDialog .danger{color:#a63426}
+#manageDialog .primary.danger{background:#ab3a2d;color:#fff}
+main button:disabled,#manageDialog button:disabled{opacity:.55;cursor:default}
+main :focus-visible,#manageDialog :focus-visible{outline:3px solid #d9775759;outline-offset:2px}
+main input,#manageDialog input{border:1px solid #31251627;background:white;padding:9px 12px;border-radius:10px;min-width:0}
+.bar,.cluster,.person,.actions{display:flex;align-items:center;gap:10px}
+.bar{justify-content:space-between}
+.cluster,.actions{flex-wrap:wrap}
+.heading{margin-bottom:22px;gap:16px}
+.heading p{margin-top:4px;font-size:14px}
+#layout{display:grid;grid-template-columns:244px minmax(0,1fr);align-items:start;gap:26px}
+#layout.single{display:block;max-width:910px;margin:auto}
+main.narrow{max-width:910px}
+#tenantNav{padding-top:6px}
+#tenantNav>div:first-child{padding:0 12px 10px;font-size:14px}
+#tenantList{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;max-height:64vh;overflow:auto;padding:4px}
+#tenantList button{white-space:normal;text-align:left;border-color:transparent;background:transparent;display:flex;align-items:center;gap:10px;padding:12px 11px}
+#tenantList button:hover{background:#29252408}
+#tenantList button[aria-current]{background:#f5e9df;color:#914228}
+#tenantList button>span:first-child{display:grid;flex:1;min-width:0}
+#tenantList small{font-size:12px}
+.dot{width:7px;height:7px;flex:none;border-radius:50%;background:#45836c}
+.dot.off{background:#b4ada2}
+#tenantSelect{display:none;width:100%;font:inherit;padding:10px;color:inherit;border-radius:10px;border:1px solid var(--line);background:white}
+.sheet{border:1px solid var(--line);border-radius:19px;background:#ffffffed;box-shadow:0 3px 12px #31251604;min-width:0}
+.summary,.membersBar,.settings{padding:20px 24px}
+.settings,.membersBar{border-top:1px solid var(--line)}
+.settings{padding-block:14px;background:#faf9f570}
+.settings>div{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+#tenantTitle{min-width:0}
+#tenantBadge{padding:3px 9px;background:#f3f2ee;border-radius:7px;font-size:12px;color:#65635d}
+.state{display:inline-flex;align-items:center;gap:6px;color:#36735d;font-size:13px;white-space:nowrap}
+.state.off{color:var(--muted)}
+main .smallAction{padding:5px 9px;font-size:13px;border-radius:8px}
+main .switch{padding:3px;border:0;width:38px;border-radius:18px;background:#beb9af}
+main .switch[aria-checked=true]{background:#397960}
+main .switch::after{display:block;content:"";width:17px;height:17px;background:white;box-shadow:0 1px 3px #0002;border-radius:50%}
+main .switch[aria-checked=true]::after{margin-left:auto}
+#memberViews{display:flex;gap:3px;padding:3px;border-radius:12px;background:#f4f2ed}
+#memberViews button{flex:auto;display:flex;align-items:center;justify-content:center;gap:6px;background:transparent;border:none;color:var(--muted);padding:6px 11px;border-radius:9px}
+#memberViews button[aria-pressed=true]{background:white;box-shadow:0 1px 4px #31251618;color:#292524;font-weight:600}
+#memberViews button:hover{color:#292524}
+#memberViews span,#tenantCount,.pendingBadge,.reviewDate{font-variant-numeric:tabular-nums}
+#memberViews span{font-size:12px}
+.pendingBadge{font-size:12px;white-space:nowrap;background:#fae4d6;color:#973c1c;border-radius:12px;line-height:20px;padding:0 7px;font-weight:600}
+.memberSearch{display:flex;align-items:center;gap:8px}
+#memberFilter{width:180px;font-size:14px;background:#faf9f5ad;padding:8px 12px}
+#refreshMembers{padding:8px;display:grid;place-items:center;width:38px;height:38px}
+#refreshMembers svg{width:17px;height:17px}
+.memberRow{display:grid;grid-template-columns:minmax(0,1fr) 102px 75px minmax(145px,auto);align-items:center;gap:10px;padding:15px 24px;border-top:1px solid var(--line);font-size:14px}
+.memberRow.head{padding-block:9px;color:var(--muted);font-size:12px;background:#f9f8f480}
+.memberRow.head span:last-child{text-align:right}
+.memberRow .actions{justify-content:flex-end;gap:6px}
+.memberRow.review{grid-template-columns:minmax(0,1fr) 165px 145px}
+.reviewDate{font-size:13px;color:var(--muted)}
+.reviewDate small{display:block;font-size:12px}
+.reviewDate .dateLabel{display:none}
+.person,.person>div{min-width:0}
+.person small{display:block}
+.monogram{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;flex:none;background:#f6ece2;color:#9c5032;font-weight:580}
+.person strong{font-weight:560}
+.you{margin-left:7px;color:var(--muted);font-size:12px}
+.role{font-size:13px}
+.role.admin,.role.super_admin{color:#9c5032;font-weight:560}
+.note{font-size:14px;color:var(--muted);text-align:center;padding:30px 18px}
+.note.error,#dialogError{color:#a63426}
+.note button{margin-left:12px}
+#feedback{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);border-radius:12px;background:#312f2af5;color:#fff;padding:10px 18px;box-shadow:0 3px 18px #0001;max-width:92vw;z-index:9;overflow-wrap:anywhere}
+#feedback:empty,#dialogError:empty,#dialogMessage:empty{display:none}
+#manageDialog{width:min(410px,92vw);padding:24px;max-height:90dvh;margin:auto;border-radius:20px;border:1px solid var(--line);color:inherit;background:#fffefa;box-shadow:0 24px 80px #1f1e1d26}
+#manageDialog::backdrop{background:#28231c50;backdrop-filter:blur(5px)}
+#manageDialog h2{font-size:20px}
+#manageDialog p,#manageDialog label{margin-top:14px;font-size:14px}
+#manageDialog label:not([hidden]){display:block;font-weight:550}
+#manageDialog label>input:not([type=checkbox]){width:100%;display:block;margin:6px 0;font-weight:400}
+#manageDialog input[type=checkbox]{accent-color:#bd5b3c;margin:0 6px 0 0}
+#manageDialog .actions{justify-content:flex-end;margin-top:22px}
+@media(max-width:1020px){
+ #layout{grid-template-columns:190px minmax(0,1fr);gap:14px}
+ .summary,.settings,.membersBar,.memberRow{padding-inline:17px}
+ .memberRow{grid-template-columns:minmax(0,1fr) 86px 59px minmax(140px,auto)}
+}
+@media(max-width:850px){
+ main{margin-top:24px}
+ #layout{display:block}
+ #tenantList,#tenantNav>div:first-child{display:none}
+ #tenantNav{padding:0 0 15px}
+ #tenantSelect{display:block}
+}
+@media(max-width:620px){
+ h1{font-size:24px}h2{font-size:20px}
+ .heading,.summary{align-items:flex-start}
+ .heading{margin-bottom:16px}
+ .heading p{font-size:13px}
+ .summary,.membersBar,.settings{padding:15px}
+ .membersBar{flex-wrap:wrap;gap:12px}
+ #memberViews,.memberSearch{width:100%}
+ #memberViews button{font-size:13px;padding:7px 3px;gap:4px}
+ #memberFilter{flex:1;width:0;font-size:16px}
+ .memberRow.head{display:none}
+ .memberRow,.memberRow.review{grid-template-columns:minmax(0,1fr) auto;gap:9px;padding:15px}
+ .memberRow .role{text-align:right}
+ .memberRow .state{grid-column:1}
+ .memberRow .actions{grid-column:2;max-width:44vw}
+ .memberRow .actions:empty{display:none}
+ .memberRow.review .person{grid-column:1/-1}
+ .reviewDate{font-size:12px}
+ .reviewDate .dateLabel{display:inline}
+ main .smallAction{min-height:34px}
+ #manageDialog input{font-size:16px}
+}
+</style>
+</head>
+<body>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main>
+  <header class="heading bar">
+    <div>
+      <h1 id="title">成员管理</h1>
+      <p class="subtle" id="description"></p>
+    </div>
+    <button id="createTenant" class="primary" type="button" hidden>新建租户</button>
+  </header>
+  <div id="pageStatus" role="status" class="sheet note">正在读取管理权限…</div>
+  <div id="layout" hidden>
+    <aside id="tenantNav" aria-label="选择租户" hidden>
+      <div class="bar"><strong>全部租户</strong><small id="tenantCount"></small></div>
+      <div id="tenantList"></div>
+      <select id="tenantSelect" aria-label="选择租户"></select>
+    </aside>
+    <section class="sheet" aria-labelledby="tenantTitle">
+      <div class="summary bar">
+        <div>
+          <div class="cluster">
+            <h2 id="tenantTitle"></h2>
+            <span id="tenantBadge" hidden>当前租户</span>
+          </div>
+          <div class="cluster">
+            <span id="tenantId" class="subtle"></span>
+            <span id="tenantState"></span>
+          </div>
+        </div>
+        <button id="renameTenant" class="smallAction" type="button" hidden>修改名称</button>
+      </div>
+      <div class="settings bar" id="settings" hidden>
+        <div>
+          <button id="toggleRegistration" type="button" class="switch" role="switch" aria-checked="false" aria-label="开放注册"></button>
+          <label for="toggleRegistration">开放注册</label>
+        </div>
+        <button id="toggleTenant" class="smallAction" type="button" hidden></button>
+      </div>
+      <div class="membersBar bar">
+        <div id="memberViews" role="group" aria-label="成员与注册申请">
+          <button type="button" data-view="approved">成员<span id="memberCount"></span></button>
+          <button type="button" data-view="pending">待审核<span id="pendingCount"></span></button>
+          <button type="button" data-view="rejected">已拒绝<span id="rejectedCount"></span></button>
+        </div>
+        <div class="memberSearch">
+          <input id="memberFilter" type="search" placeholder="搜索姓名或用户名" aria-label="搜索姓名或用户名">
+          <button id="refreshMembers" type="button" title="刷新列表" aria-label="刷新列表">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 4v6h-6M20.5 10A8.5 8.5 0 1 0 20 16"/></svg>
+          </button>
+        </div>
+      </div>
+      <div id="memberHead" class="memberRow head" aria-hidden="true" hidden><span>账号</span><span>角色</span><span>状态</span><span>操作</span></div>
+      <div id="reviewHead" class="memberRow review head" aria-hidden="true" hidden><span>申请账号</span><span>申请时间</span><span>操作</span></div>
+      <div id="members" role="list" aria-label="成员列表"></div>
+      <div id="memberStatus" class="note" role="status"></div>
+    </section>
+  </div>
+  <div id="feedback" role="status"></div>
+</main>
+
+<dialog id="manageDialog" aria-labelledby="dialogTitle" aria-describedby="dialogMessage">
+  <form id="manageForm">
+    <h2 id="dialogTitle"></h2>
+    <p id="dialogMessage" class="subtle"></p>
+    <label id="tenantNameField" hidden>租户名称
+      <input id="tenantName" required maxlength="64" autocomplete="off" placeholder="例如，产品研发部">
+    </label>
+    <label id="tenantSlugField" hidden>租户标识
+      <input id="tenantSlug" required minlength="1" maxlength="40" pattern="[a-z][a-z0-9\-]{0,39}" title="以小写字母开头，只能包含小写字母、数字和短横线，最长 40 位" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="例如，product-team">
+      <small>以小写字母开头，可用数字和短横线。创建后不能修改。</small>
+    </label>
+    <label id="registrationField" hidden><input type="checkbox" id="registrationOpen" checked>允许申请注册，管理员审核后加入</label>
+    <p id="dialogError" role="alert"></p>
+    <div class="actions">
+      <button id="cancelChange" type="button">取消</button>
+      <button id="saveChange" type="submit" class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+<script>
+(() => {
+  const byId = id => document.getElementById(id);
+  const roles = {user:"普通用户", admin:"租户管理员", super_admin:"超级管理员"};
+  const views = {
+    approved: {count:"memberCount", label:"成员", empty:"这个租户还没有成员。"},
+    pending: {count:"pendingCount", label:"待审核申请", empty:"暂无待审核的注册申请。"},
+    rejected: {count:"rejectedCount", label:"已拒绝申请", empty:"暂无已拒绝的注册申请。"},
+  };
+  const reviewStatus = user => user.registration_status || "approved";
+  const dateFormat = new Intl.DateTimeFormat("zh-CN", {
+    year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false,
+  });
+  let view = "approved";
+  let superAdmin = false, currentId = "", tenants = [], selected, members = [];
+  let requestId = 0, saving = false, noticeTimer;
+  const endpoint = tenant => "/tenants/" + encodeURIComponent(tenant.id);
+  const dialog = byId("manageDialog");
+  const form = byId("manageForm");
+
+  function element(tag, text, style) {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (style) node.className = style;
+    return node;
+  }
+  function button(text, handler, danger = false) {
+    const node = element("button", text, "smallAction" + (danger ? " danger" : ""));
+    node.type = "button";
+    node.onclick = handler;
+    return node;
+  }
+  function state(enabled) {
+    const label = element("span", enabled ? "正常" : "已停用", enabled ? "state" : "state off");
+    label.prepend(element("span", undefined, enabled ? "dot" : "dot off"));
+    return label;
+  }
+  function showStatus(id, text, retry) {
+    const note = byId(id);
+    note.hidden = !text;
+    note.classList.toggle("error", Boolean(retry));
+    note.replaceChildren(text);
+    if (retry) note.append(button("重试", retry));
+  }
+  function notice(text) {
+    clearTimeout(noticeTimer);
+    byId("feedback").textContent = text;
+    noticeTimer = setTimeout(() => { byId("feedback").textContent = ""; }, 3500);
+  }
+  async function api(path, method = "GET", body) {
+    const res = await fetch("/api/v1/management" + path, {
+      method, cache:"no-store",
+      ...(body ? {headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)} : {}),
+    }).catch(() => { throw Error("网络连接中断，请检查网络后重试。"); });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw Object.assign(Error(data?.error?.message || "操作失败，请稍后重试。"), {status:res.status});
+    return data;
+  }
+
+  function formatDate(value) {
+    const date = new Date(value);
+    return value && Number.isFinite(date.getTime()) ? dateFormat.format(date) : "—";
+  }
+  function applicationRow(row, person, actions, user) {
+    row.classList.add("review");
+    const date = element("div", undefined, "reviewDate");
+    date.append(element("span", "申请于 ", "dateLabel"), formatDate(user.submitted_at));
+    if (view === "pending") {
+      const approve = button("通过", () => review(user, "approve"));
+      approve.classList.add("primary");
+      actions.append(button("拒绝", () => review(user, "reject"), true), approve);
+    } else {
+      if (user.reviewed_at) date.append(element("small", "拒绝于 " + formatDate(user.reviewed_at)));
+      actions.append(button("重新审核", () => review(user, "reopen")));
+    }
+    for (const node of actions.children) node.setAttribute("aria-label", node.textContent + " @" + user.username);
+    row.append(person, date, actions);
+  }
+  function showMembers() {
+    const query = byId("memberFilter").value.trim().toLowerCase();
+    const filtered = members.filter(user =>
+      reviewStatus(user) === view &&
+        [user.username, user.display_name].some(value => value?.toLowerCase().includes(query))
+    );
+    for (const tab of byId("memberViews").children) {
+      tab.setAttribute("aria-pressed", String(tab.dataset.view === view));
+    }
+    byId("memberHead").hidden = view !== "approved" || !filtered.length;
+    byId("reviewHead").hidden = view === "approved" || !filtered.length;
+    byId("members").setAttribute("aria-label", views[view].label + "列表");
+    showStatus("memberStatus", filtered.length ? "" : query ? "没有匹配的" + views[view].label + "。" : views[view].empty);
+    if (view === "pending") filtered.sort((a,b) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at));
+    if (view === "rejected") filtered.sort((a,b) => Date.parse(b.reviewed_at) - Date.parse(a.reviewed_at));
+    const rows = document.createDocumentFragment();
+    for (const user of filtered) {
+      const self = selected.id === currentId && user.id === workspaceAccount.id;
+      const row = element("div", undefined, "memberRow");
+      row.setAttribute("role", "listitem");
+      const name = user.display_name || user.username;
+      const person = element("div", undefined, "person");
+      const info = element("div");
+      info.append(element("strong", name));
+      if (self) info.append(element("span", "你", "you"));
+      if (name !== user.username) info.append(element("small", "@" + user.username));
+      person.append(element("span", Array.from(name)[0]?.toUpperCase(), "monogram"), info);
+      const actions = element("div", undefined, "actions");
+      if (view !== "approved") {
+        applicationRow(row, person, actions, user);
+        rows.append(row);
+        continue;
+      }
+      if (!self && user.role === "user") {
+        if (superAdmin && user.enabled) actions.append(button("设为管理员", () => changeRole(user)));
+        actions.append(button(user.enabled ? "停用" : "恢复", () => toggleMember(user), user.enabled));
+      }
+      if (!self && superAdmin && user.role === "admin") {
+        actions.append(button("撤销管理员", () => changeRole(user), true));
+      }
+      row.append(person, element("span", roles[user.role], "role " + user.role), state(user.enabled), actions);
+      rows.append(row);
+    }
+    byId("members").replaceChildren(rows);
+  }
+
+  function updateTenantCount(tenant, index) {
+    const count = tenant.pending_count || 0;
+    const badge = byId("tenantList").children[index].querySelector(".pendingBadge");
+    badge.hidden = !count;
+    badge.textContent = count ? count + " 待审" : "";
+    byId("tenantSelect").options[index].textContent = tenant.name + " · " + tenant.id +
+      (tenant.enabled ? "" : "（已停用）") + (count ? " · " + count + " 待审核" : "");
+  }
+
+  async function selectTenant(id, preserveFilter = false) {
+    const version = ++requestId;
+    selected = tenants.find(item => item.id === id);
+    if (!selected) return;
+    byId("tenantSelect").value = id;
+    for (const item of byId("tenantList").children) {
+      if (item.dataset.id === id) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    }
+    byId("tenantTitle").textContent = selected.name;
+    byId("tenantId").textContent = selected.id;
+    byId("tenantBadge").hidden = !superAdmin || id !== currentId;
+    byId("tenantState").replaceChildren(state(selected.enabled));
+    byId("toggleRegistration").setAttribute("aria-checked", String(selected.registration_open));
+    const toggle = byId("toggleTenant");
+    toggle.hidden = !superAdmin || id === currentId;
+    toggle.textContent = selected.enabled ? "停用租户" : "启用租户";
+    toggle.classList.toggle("danger", selected.enabled);
+    if (!preserveFilter) byId("memberFilter").value = "";
+    members = [];
+    byId("members").replaceChildren();
+    byId("memberFilter").disabled = byId("refreshMembers").disabled = true;
+    byId("memberHead").hidden = byId("reviewHead").hidden = true;
+    for (const tab of byId("memberViews").children) {
+      tab.disabled = true;
+      tab.removeAttribute("aria-pressed");
+      byId(views[tab.dataset.view].count).textContent = "";
+    }
+    byId("pendingCount").classList.remove("pendingBadge");
+    showStatus("memberStatus", "正在加载成员…");
+    try {
+      const result = await api(endpoint(selected) + "/members");
+      if (version !== requestId) return;
+      members = result.members;
+      const counts = {pending:0, approved:0, rejected:0};
+      for (const user of members) counts[reviewStatus(user)]++;
+      if (!preserveFilter) view = counts.pending ? "pending" : "approved";
+      selected.pending_count = counts.pending;
+      updateTenantCount(selected, tenants.indexOf(selected));
+      for (const tab of byId("memberViews").children) {
+        tab.disabled = false;
+        byId(views[tab.dataset.view].count).textContent = counts[tab.dataset.view];
+      }
+      byId("pendingCount").classList.toggle("pendingBadge", counts.pending > 0);
+      byId("memberFilter").disabled = byId("refreshMembers").disabled = false;
+      showMembers();
+    } catch (err) {
+      if (version === requestId) showStatus("memberStatus", err.message, () => selectTenant(id));
+    }
+  }
+
+  async function load(preferredId) {
+    ++requestId;
+    byId("layout").hidden = true;
+    byId("createTenant").hidden = true;
+    byId("description").textContent = "";
+    showStatus("pageStatus", "正在读取管理权限…");
+    try {
+      const result = await api("");
+      if (!["super_admin","admin"].includes(result.role)) throw Object.assign(Error(), {status:403});
+      superAdmin = result.role === "super_admin";
+      currentId = result.tenant;
+      tenants = result.tenants.filter(t => superAdmin || t.id === currentId);
+      byId("title").textContent = superAdmin ? "租户管理" : "成员管理";
+      document.title = byId("title").textContent + " · Mercury";
+      byId("description").textContent = superAdmin ? "审核注册申请，管理租户和管理员。" : "审核本租户的注册申请，管理普通成员的账号状态。";
+      byId("createTenant").hidden = byId("tenantNav").hidden = byId("settings").hidden = byId("renameTenant").hidden = !superAdmin;
+      document.querySelector("main").classList.toggle("narrow", !superAdmin);
+      byId("layout").classList.toggle("single", !superAdmin);
+      byId("tenantCount").textContent = tenants.length;
+      const list = byId("tenantList"), picker = byId("tenantSelect");
+      list.replaceChildren();
+      picker.replaceChildren();
+      for (const tenant of tenants) {
+        const item = button("", () => selectTenant(tenant.id));
+        item.dataset.id = tenant.id;
+        const label = element("span");
+        label.append(element("strong", tenant.name), element("small", tenant.id));
+        item.append(label, element("span", "", "pendingBadge"), element("span", undefined, tenant.enabled ? "dot" : "dot off"));
+        item.title = tenant.enabled ? tenant.name : tenant.name + "（已停用）";
+        list.append(item);
+        picker.append(new Option(tenant.name, tenant.id));
+        updateTenantCount(tenant, picker.length - 1);
+      }
+      if (!tenants.length) {
+        showStatus("pageStatus", "暂无可管理的租户。");
+        return;
+      }
+      const tenant = tenants.find(t => t.id === preferredId) || tenants.find(t => t.id === currentId) || tenants[0];
+      showStatus("pageStatus", "");
+      byId("layout").hidden = false;
+      await selectTenant(tenant.id, selected?.id === tenant.id);
+    } catch (err) {
+      if (err.status === 403) showStatus("pageStatus", "你的账号没有管理权限。可返回对话页或切换账号。");
+      else showStatus("pageStatus", err.message, () => load(preferredId));
+    }
+  }
+
+  function edit({title, message, submit, danger, action, success, create = false, rename = false}) {
+    if (dialog.open || saving) return;
+    form.reset();
+    byId("dialogTitle").textContent = title;
+    byId("dialogMessage").textContent = message;
+    byId("dialogError").textContent = "";
+    byId("tenantNameField").hidden = byId("tenantName").disabled = !create && !rename;
+    byId("tenantSlugField").hidden = byId("tenantSlug").disabled = byId("registrationField").hidden = !create;
+    if (rename) byId("tenantName").value = selected.name;
+    const save = byId("saveChange"), cancel = byId("cancelChange");
+    save.classList.toggle("danger", Boolean(danger));
+    save.textContent = submit;
+    form.onsubmit = async event => {
+      event.preventDefault();
+      if (saving) return;
+      const name = byId("tenantName").value.trim();
+      if ((create || rename) && !name) {
+        byId("dialogError").textContent = "请输入租户名称。";
+        byId("tenantName").focus();
+        return;
+      }
+      saving = save.disabled = cancel.disabled = true;
+      save.textContent = create ? "正在创建…" : "保存中…";
+      byId("dialogMessage").textContent = create ? "正在初始化租户，通常需要几秒钟。" : message;
+      byId("dialogError").textContent = "";
+      try {
+        const tenantId = await action(name);
+        dialog.close();
+        notice(success || (create ? "租户已创建" : "已保存更改"));
+        await load(tenantId);
+      } catch (err) {
+        byId("dialogError").textContent = err.message;
+        byId("dialogMessage").textContent = message;
+      } finally {
+        saving = save.disabled = cancel.disabled = false;
+        save.textContent = submit;
+      }
+    };
+    dialog.showModal();
+    (create || rename ? byId("tenantName") : cancel).focus();
+  }
+
+  function updateTenant(change, options) {
+    const tenant = selected;
+    edit({...options, action:async name => {
+      await api(endpoint(tenant), "PATCH", change || {name});
+      return tenant.id;
+    }});
+  }
+  function updateMember(user, change, options) {
+    const tenant = selected;
+    edit({...options, action:async () => {
+      await api(endpoint(tenant) + "/members/" + encodeURIComponent(user.id), "PATCH", change);
+      if (change.review === "reopen") view = "pending";
+      if (change.review === "approve" && tenant.pending_count === 1) view = "approved";
+      return tenant.id;
+    }});
+  }
+  function review(user, decision) {
+    const context = "「" + selected.name + "」的 @" + user.username;
+    const prompts = {
+      approve: {
+        title:"通过注册申请？", message:context + " 将成为普通成员，" + (selected.enabled ? "可使用注册时的密码登录。" : "租户恢复后才能登录。"),
+        submit:"确认通过", success:"已通过 @" + user.username + " 的注册申请",
+      },
+      reject: {
+        title:"拒绝注册申请？", message:context + " 将无法登录。你可以从「已拒绝」中重新审核这份申请。",
+        submit:"确认拒绝", danger:true, success:"已拒绝 @" + user.username + " 的注册申请",
+      },
+      reopen: {
+        title:"重新审核注册申请？", message:context + " 的申请将移回「待审核」，通过前仍无法登录。",
+        submit:"移回待审核", success:"已将 @" + user.username + " 的申请移回待审核",
+      },
+    };
+    updateMember(user, {review:decision}, prompts[decision]);
+  }
+  function changeRole(user) {
+    const grant = user.role === "user";
+    updateMember(user, {role:grant ? "admin" : "user"}, {
+      title:grant ? "设为租户管理员？" : "撤销管理员权限？",
+      message:"「" + selected.name + "」的 @" + user.username + (grant ? " 将获得本租户管理权限。" : " 将恢复为普通用户。"),
+      submit:grant ? "确认授权" : "确认撤销", danger:!grant,
+    });
+  }
+  function toggleMember(user) {
+    updateMember(user, {enabled:!user.enabled}, {
+      title:user.enabled ? "停用账号？" : "恢复账号？",
+      message:"「" + selected.name + "」的 @" + user.username + (user.enabled ? " 将无法登录。" : " 将可以重新登录。"),
+      submit:user.enabled ? "确认停用" : "确认恢复", danger:user.enabled,
+    });
+  }
+
+  byId("createTenant").onclick = () => edit({
+    create:true, title:"新建租户", message:"", submit:"创建租户",
+    action:async name => {
+      const id = byId("tenantSlug").value;
+      await api("/tenants", "POST", {id, name, registration_open:byId("registrationOpen").checked});
+      return id;
+    },
+  });
+  byId("renameTenant").onclick = () => updateTenant(null, {rename:true, title:"修改租户名称", message:"", submit:"保存"});
+  byId("toggleRegistration").onclick = () => {
+    const open = selected.registration_open;
+    updateTenant({registration_open:!open}, {
+      title:open ? "暂停注册？" : "开放注册？",
+      message:open ? "「" + selected.name + "」已有成员仍可登录。" : "新用户可申请加入「" + selected.name + "」，管理员审核通过后才能登录。",
+      submit:open ? "暂停注册" : "开放注册", danger:open,
+    });
+  };
+  byId("toggleTenant").onclick = () => {
+    if (selected.id === currentId) return;
+    const off = selected.enabled;
+    updateTenant({enabled:!off}, {
+      title:off ? "停用租户？" : "启用租户？",
+      message:"「" + selected.name + "」的成员" + (off ? "将无法登录，现有资料保留。" : "将可以重新登录。"),
+      submit:off ? "确认停用" : "确认启用", danger:off,
+    });
+  };
+  byId("tenantSelect").onchange = event => selectTenant(event.target.value);
+  for (const tab of byId("memberViews").children) {
+    tab.onclick = () => {
+      if (view === tab.dataset.view) return;
+      view = tab.dataset.view;
+      byId("memberFilter").value = "";
+      showMembers();
+    };
+  }
+  byId("refreshMembers").onclick = () => load(selected.id);
+  byId("memberFilter").oninput = showMembers;
+  byId("cancelChange").onclick = () => dialog.close();
+  dialog.oncancel = event => { if (saving) event.preventDefault(); };
+  load();
+})();
+</script>
+</body>
+</html>

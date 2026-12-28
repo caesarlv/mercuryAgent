@@ -118,7 +118,7 @@ async def test_verbatim_tool_and_receipt(state, engine, stream):
     steps = [call("memory_add", content=text, evidence="请长期保留"), AIMessage("已保存")]
     with graph(state, steps, engine) as (client, model):
         result = chat(client, "请长期保留 " + text, stream=stream)
-        assert MEMORY_TOOLS <= model.tools_seen[-1]
+        assert {"memory_search", "memory_add"} <= model.tools_seen[-1]
         assert result["memory_event"]["type"] == "memory_saved", result
         assert json.loads(model.seen[-1])["changed"]
         if stream:
@@ -156,54 +156,46 @@ async def test_short_reference_and_resume(state, engine, stream, decision):
         assert not (await state.s.dashboard(U, A))["jobs"]
 
 
-@pytest.mark.parametrize("action", ["append", "replace", "delete"])
-@pytest.mark.parametrize("case", ["normal", "edit", "remove", "reject"])
-async def test_version_bound_card_after_reload(state, action, case):
-    await state.db.set_profile(U, {"行程": "早晨坐船"}, source="manual")
-    step = (
-        call("memory_delete", memory_id="latest")
-        if action == "delete"
-        else call("memory_update", memory_id="latest", content="午后爬山", mode=action)
-    )
-    steps = [call("memory_search", query="行程"), step, AIMessage("已核对执行结果")]
-    saver = InMemorySaver()
-    with graph(state, steps, saver=saver) as (client, model):
-        pending = chat(client, "调整一下之前的行程", stream=True)
-        assert pending["memory_event"] is None
-        events = pending["events"]
-        assert not any(e["data"].get("status") == "failed" for e in events), events
-        assert "早晨坐船" not in str([e for e in events if e["type"].startswith("tool_")])
-        req = pending["approval"]["request"]
-        assert req["before"] == "早晨坐船"
-        after = {"append": "早晨坐船\n午后爬山", "replace": "午后爬山", "delete": ""}[action]
-        assert req["after"] == after
-        assert (await state.db.profile_fields(U))["行程"]["value"] == "早晨坐船"
-    if case in ("edit", "remove"):
-        await state.db.set_profile(
-            U, {"行程": "已经调整" if case == "edit" else ""}, source="manual"
+@pytest.mark.parametrize("scope", ["user", "project", "agent"])
+async def test_scope_and_search(state, scope):
+    from mercury_agent.application.memory_store import put
+
+    await state.s.bind(U, A, "甲", scope)
+    await state.db.set_profile(state.other, {"答案": "其他账号"}, source="manual")
+    for kind, target in [("agent", "other"), ("project", "乙")]:
+        await state.s.run(
+            put,
+            U,
+            scope=kind,
+            target=target,
+            kind="fact",
+            topic="计划",
+            agent=A,
+            content="不可见",
+            write=True,
         )
-    with graph(state, [AIMessage("操作结束")], saver=saver) as (client, model):
-        resumed = client.get(
-            API + "pending-approval", params={"thread_id": pending["thread_id"], "agent_name": A}
-        ).json()
-        assert resumed["approval"] == pending["approval"]
-        result = decide(client, resumed, decision="reject" if case == "reject" else "approve")
-        outcome = result["memory_event"]
-        assert (
-            outcome["data"]["status"]
-            == {"edit": "failed", "remove": "failed", "normal": "saved", "reject": "rejected"}[case]
-        )
-        assert json.loads(model.seen[-1])["ok"] == (case == "normal")
-        decide(client, resumed, code=404)
-        fields = await state.db.profile_fields(U)
-        assert (
-            fields.get("行程", {}).get("value", "")
-            == {"edit": "已经调整", "remove": "", "normal": after, "reject": "早晨坐船"}[case]
-        )
-        history = await state.db.list_messages(resumed["thread_id"], user_id=U)
-        assert len(history) == 2 and history[-1]["metadata"]["activity"][-1] == outcome
-        assert not await state.w.schedule_sessions(user=U, agent=A)
+    steps = [
+        call("memory_add", content="每季度更新路线图", evidence="存一下"),
+        AIMessage("保存"),
+        call("memory_search", query=""),
+        AIMessage("查询"),
+        call("memory_add", content="增加进度表", evidence="再加个"),
+        AIMessage("修改"),
+    ]
+    with graph(state, steps) as (client, model):
+        first = chat(client, "存一下 每季度更新路线图")
+        assert first["memory_event"]["type"] == "memory_saved"
+        await state.s.bind(U, A, "乙", "user")
+        second = chat(client, "看看记录", first["thread_id"])
+        matches = json.loads(model.seen[-1])["results"]
+        assert len(matches) == 1
+        assert matches[0]["scope"] == scope and matches[0]["content"] == "每季度更新路线图"
+        pending = chat(client, "再加个进度表", second["thread_id"])
+        assert pending["approval"]["request"]["scope"] == scope
+        done = decide(client, pending)
+        assert done["memory_event"]["type"] == "memory_saved"
         assert not (await state.s.dashboard(U, A))["jobs"]
+        assert not state.sdk.add.called
 
 
 @pytest.mark.parametrize("engine", ["react", "deepagents"])
@@ -213,7 +205,8 @@ async def test_version_bound_card_after_reload(state, action, case):
         ("off", set()),
         ("write", {"memory_add"}),
         ("read", {"memory_search"}),
-        ("read_write", MEMORY_TOOLS),
+        # update/delete 函数保留给管理页，但不注册给 Agent（模型只可查与插入）。
+        ("read_write", {"memory_search", "memory_add"}),
     ],
 )
 def test_grants(state, mode, expected, engine):
@@ -225,16 +218,13 @@ def test_grants(state, mode, expected, engine):
 
 @pytest.mark.parametrize(
     "case",
-    ["missing", "foreign", "sensitive", "optout", "failure", "oversize", "parallel", "duplicate"],
+    ["missing", "sensitive", "optout", "failure", "oversize", "parallel", "duplicate"],
 )
 async def test_no_implicit_save_on_failure(state, case, monkeypatch):
     text = "乘船选择靠窗"
     user_msg = "请存下 " + text
     step = call("memory_add", content=text, evidence="请存下")
-    if case == "foreign":
-        await state.db.set_profile(state.other, {"行程": text}, source="manual")
-        step = call("memory_delete", memory_id="untrusted")
-    elif case == "missing":
+    if case == "missing":
         step = call("memory_add", content=text, scope="project")
     elif case == "sensitive":
         user_msg = "请存下 我的密码和出行安排"
@@ -263,49 +253,6 @@ async def test_no_implicit_save_on_failure(state, case, monkeypatch):
             assert not json.loads(model.seen[-1])["ok"]
             assert not await state.db.profile_fields(U)
             assert not (await state.s.dashboard(U, A))["jobs"]
-
-
-@pytest.mark.parametrize("scope", ["user", "project", "agent"])
-async def test_scope_and_search(state, scope):
-    from mercury_agent.application.memory_store import put
-
-    await state.s.bind(U, A, "甲", scope)
-    await state.db.set_profile(state.other, {"答案": "其他账号"}, source="manual")
-    for kind, target in [("agent", "other"), ("project", "乙")]:
-        await state.s.run(
-            put,
-            U,
-            scope=kind,
-            target=target,
-            kind="fact",
-            topic="计划",
-            agent=A,
-            content="不可见",
-            write=True,
-        )
-    steps = [
-        call("memory_add", content="每季度更新路线图", evidence="存一下"),
-        AIMessage("保存"),
-        call("memory_search", query=""),
-        AIMessage("查询"),
-        call("memory_update", memory_id="latest", content="增加进度表"),
-        AIMessage("修改"),
-    ]
-    with graph(state, steps) as (client, model):
-        first = chat(client, "存一下 每季度更新路线图")
-        assert first["memory_event"]["type"] == "memory_saved"
-        await state.s.bind(U, A, "乙", "user")
-        second = chat(client, "看看记录", first["thread_id"])
-        matches = json.loads(model.seen[-1])["results"]
-        assert len(matches) == 1
-        assert matches[0]["scope"] == scope and matches[0]["content"] == "每季度更新路线图"
-        model.steps[0].tool_calls[0]["args"]["memory_id"] = matches[0]["memory_id"]
-        pending = chat(client, "再加个进度表", second["thread_id"])
-        assert pending["approval"]["request"]["scope"] == scope
-        done = decide(client, pending)
-        assert done["memory_event"]["type"] == "memory_saved"
-        assert not (await state.s.dashboard(U, A))["jobs"]
-        assert not state.sdk.add.called
 
 
 @pytest.mark.parametrize(
@@ -355,40 +302,6 @@ async def test_no_second_attempt_in_model_loop(state, decision):
         assert receipt["memory_event"]["data"]["status"] == (
             "saved" if decision == "approve" else "rejected"
         )
-
-
-@pytest.mark.parametrize("action", ["update", "delete"])
-async def test_extracted_fact_becomes_managed(state, action):
-    from mercury_agent.application.memory_store import put
-
-    uid = await state.s.run(
-        put,
-        U,
-        scope="user",
-        target="",
-        kind="fact",
-        topic="阅读计划",
-        content="每周读书",
-        agent=A,
-        source="extraction",
-        write=True,
-    )
-    step = (
-        call("memory_delete", memory_id="latest")
-        if action == "delete"
-        else call("memory_update", memory_id="latest", mode="replace", content="每天读书")
-    )
-    steps = [call("memory_search", query="读书"), step, AIMessage("执行完成")]
-    with graph(state, steps) as (client, _):
-        pending = chat(client, "改一下阅读计划")
-        result = decide(client, pending)
-        assert result["memory_event"]["data"]["action"] == action
-        rows = (await state.s.dashboard(U, A))["cards"]
-        if action == "delete":
-            assert not rows
-        else:
-            assert rows[0]["kind"] == "preference" and rows[0]["content"] == "每天读书"
-            assert rows[1]["id"] == uid and rows[1]["state"] == "superseded"
 
 
 def test_injected_runtime_hidden_from_model():

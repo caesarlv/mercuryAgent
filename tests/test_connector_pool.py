@@ -82,16 +82,30 @@ def invoke(pool, user="u1", revision="1", server="weather"):
     return pool.invoke(server, user, revision, {}, "echo", {"text": user})
 
 
-def test_local_mcp_config_is_portable_and_optional(tmp_path, monkeypatch):
-    monkeypatch.setenv("PATH", str(tmp_path))
-    monkeypatch.setenv("HOME", str(tmp_path))
+def test_builtin_http_services_never_spawn_commands_or_forward_search_key(tmp_path):
     servers = mcp_server_config(tmp_path)["mcpServers"]
-    assert all(s["command"] == "npx" for s in servers.values())
+    assert set(servers) == {"weather", "local_filesystem"}
     assert servers["local_filesystem"]["args"][-1] == str(tmp_path)
-    assert servers["weather"]["args"] == ["-y", "@dangahagan/weather-mcp@1.100.10"]
-    assert "volcengine_search" not in servers
-    optional = mcp_server_config(tmp_path, SecretStr("example"))["mcpServers"]
-    assert optional["volcengine_search"]["command"] == "uvx"
+    servers = mcp_server_config(
+        tmp_path,
+        SecretStr("provider"),
+        token=SecretStr("x" * 40),
+        base_url="https://mcp.example.org/v1/",
+    )["mcpServers"]
+    for name in ("weather", "volcengine_search"):
+        assert servers[name] == {
+            "url": f"https://mcp.example.org/v1/{name}",
+            "transport": "streamable-http",
+            "headers": {"Authorization": "Bearer " + "x" * 40},
+        }
+
+
+@pytest.mark.parametrize("base", ["http://public.example", "https://a:b@host", "https://host/?q=a"])
+def test_invalid_mcp_service_url(base):
+    from mercury_agent.connectors.config import ConnectorSettings
+
+    with pytest.raises(ValueError):
+        ConnectorSettings(mcp_http_base_url=base)
 
 
 async def test_same_principal_reuses_connection_and_preserves_artifact():

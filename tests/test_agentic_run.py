@@ -69,6 +69,57 @@ def library(tmp_path):
     vectors.upsert.assert_not_called()
 
 
+async def test_graph_evidence_is_merged_into_agentic_sources(tmp_path):
+    """图谱命中关系对应的原文切片进入证据池，普通检索没有命中时仍可被引用。"""
+    from test_knowledge_graph import FakeGraphiti
+
+    vectors = Mock(spec=KnowledgeVectors, fingerprint="local", configured=False)
+    vectors.available.return_value = False
+    graph = FakeGraphiti()
+    invoke = AsyncMock()
+    service = KnowledgeService(
+        tmp_path / "kb.sqlite3", vectors, SimpleNamespace(ainvoke=invoke), graph
+    )
+    service.db.initialize()
+    kb = service.db.create_base(USER, "临时样例")["id"]
+    job = service.upload(USER, kb, "值班表.md", "林晓负责维护支付网关。".encode())
+    assert service.indexer._claim() == job["id"]
+    service.indexer._process(job["id"])
+    with service.db.connect() as conn:
+        episodes = [
+            row[0]
+            for row in conn.execute(
+                "SELECT episode_uuid FROM graph_episodes WHERE job_id=?", (job["id"],)
+            )
+        ]
+    graph.results = [
+        {
+            "edges": [
+                {
+                    "fact": "林晓维护支付网关",
+                    "relation": "维护",
+                    "source": "林晓",
+                    "target": "支付网关",
+                    "episodes": episodes,
+                }
+            ],
+            "nodes": ["林晓", "支付网关"],
+        }
+    ]
+    invoke.side_effect = lambda messages: (
+        response("supported")
+        if "draft" in payload(messages)
+        else draft(messages, "林晓负责维护支付网关。")
+    )
+    try:
+        reply = await AgenticRun(service, USER, kb, "接口故障找谁", [], "").run()
+    finally:
+        service.close()
+    assert reply["status"] == "answered"
+    data = payload(invoke.await_args.args[0])
+    assert any(s["filename"] == "值班表.md" for s in data["sources"])
+
+
 async def test_clarify_then_day_then_clock_keeps_topic_and_only_applicable_sources(library):
     lib = library
     lib.add(EDITIONS)
@@ -133,10 +184,15 @@ async def test_pdf_verification_receives_verbatim_extracted_text(library):
     with lib.service.db.scope(USER, lib.kb, write=True) as db:
         db.execute("UPDATE documents SET filename='经验.pdf' WHERE kb_id=?", (lib.kb,))
     lib.invoke.side_effect = [
-        response("answer", claims=[{
-            "text": "团队有 AI 应用工程经验。",
-            "citations": [{"source": 1, "quote": "AI 应用工程和模型评审。"}],
-        }]),
+        response(
+            "answer",
+            claims=[
+                {
+                    "text": "团队有 AI 应用工程经验。",
+                    "citations": [{"source": 1, "quote": "AI 应用工程和模型评审。"}],
+                }
+            ],
+        ),
         response("supported"),
     ]
     result = await lib.turn("团队模型评审经验").run()

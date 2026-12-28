@@ -74,9 +74,9 @@ def load_agent_definitions(directory: Path) -> dict[str, AgentDefinition]:
         definitions[definition.name] = definition
         files_by_name[definition.name] = definition_file
 
-    if DEFAULT_AGENT_NAME not in definitions:
+    if DEFAULT_AGENT_NAME not in definitions and "web-search-agent" not in definitions:
         raise AgentDefinitionLoadError(
-            f"Agent 定义中必须包含默认 Agent {DEFAULT_AGENT_NAME!r}: {directory}"
+            f"Agent 定义中必须包含 web-search-agent 或 {DEFAULT_AGENT_NAME!r}: {directory}"
         )
 
     return definitions

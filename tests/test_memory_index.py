@@ -182,7 +182,7 @@ async def test_discard_stale_task(worker, case):
         if case == "expired":
             db.execute("UPDATE memory_cards SET expires='2001'")
         elif case == "changed":
-            add(db, "new", topic="fact", content="用户在学德语", queue=False)
+            add(db, "new", topic="fact", content="用户在学德语", queue=False, previous_id="fact")
         elif case == "deleted":
             db.execute("DELETE FROM memory_cards")
         elif case == "permission":

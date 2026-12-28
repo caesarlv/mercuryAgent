@@ -16,7 +16,14 @@ _SECRET = re.compile(
 
 def clean(value: Any, limit: int = 800) -> str:
     if isinstance(value, (dict, list)):
-        value = json.dumps(value, ensure_ascii=False, default=str)
+        parts = []
+        remaining = limit + 256
+        for part in json.JSONEncoder(ensure_ascii=False, default=str).iterencode(value):
+            parts.append(part[:remaining])
+            remaining -= len(part)
+            if remaining <= 0:
+                break
+        value = "".join(parts)
     text = _SECRET.sub("[已隐藏]", str(value or "")[: limit + 256])
     return text[:limit] + ("…（已截断）" if len(text) > limit else "")
 
@@ -47,9 +54,10 @@ class Activity:
             common["sources"] = data["sources"]
         if event["event"] == "on_tool_start":
             self.started[key] = monotonic()
-            # 飞书链接和查询词可能指向私有数据，不复制到工具活动记录。
             args = (
-                {} if name.startswith(("feishu_", "memory_")) else display_input(data.get("input"))
+                {}
+                if name.startswith("memory_") or name == "read_result"
+                else display_input(data.get("input"))
             )
             if "filesystem" in name or name in {"read_file", "write_file", "edit_file"}:
                 args = (
@@ -76,10 +84,10 @@ class Activity:
                 "error": clean(error or "工具未返回有效结果，请检查参数、访问权限或服务连接。"),
             }
         result = getattr(output, "content", output)
+        if name == "read_result":
+            result = "已读取分页，正文不写入活动记录"
         if name.startswith("memory_"):
-            result = "记忆操作完成，内容不写入工具活动记录。"
-        if name.startswith("feishu_"):
-            result = "飞书查询完成，内容不写入执行记录。"
+            result = "已完成 · 正文不写入活动记录"
         if "filesystem" in name or name in {"read_file", "write_file", "edit_file"}:
-            result = "文件操作已完成，文件内容不写入执行记录。"
+            result = "已完成 · 文件内容不写入活动记录"
         return "tool_finished", {**common, "status": "completed", "output": clean(result, 1400)}

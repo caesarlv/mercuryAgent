@@ -1,6 +1,7 @@
 """知识库 API。检索、评测和工作台问答都使用同一组当前版本。"""
 
 import json
+from datetime import date, datetime
 from typing import Annotated, Literal
 from urllib.parse import quote
 
@@ -10,8 +11,19 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.api.dependencies import ApplicationServicesDep, while_connected
+from mercury_agent.connectors.context import active_member
 
-from . import discovery, documents, extraction, field_schema, metadata, sections
+from . import (
+    discovery,
+    documents,
+    extraction,
+    field_schema,
+    graph_facts,
+    graph_insights,
+    graph_view,
+    metadata,
+    sections,
+)
 from .agent import KnowledgeAgent
 from .config import Identity, Problem
 from .database import audit
@@ -120,6 +132,26 @@ def enable_semantic(kb: str, service: Service, actor: Actor):
     return service.enable_semantic(actor, kb)
 
 
+@router.get("/bases/{kb}/graph")
+def browse_graph(
+    kb: str,
+    service: Service,
+    actor: Actor,
+    response: Response,
+    document_id: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    q: Annotated[str, Query(max_length=200)] = "",
+) -> graph_view.GraphView:
+    """浏览当前生效文档的建图状态、实体和关系，可按来源文档及关键词筛选。"""
+    response.headers["Cache-Control"] = "no-store"
+    return graph_view.read(service, actor, kb, document_id, q)
+
+
+@router.post("/bases/{kb}/versions/{job}/graph", status_code=202)
+def enqueue_graph(kb: str, job: str, service: Service, actor: Actor):
+    """提交当前文档版本的建图任务。"""
+    return service.enqueue_graph(actor, kb, job)
+
+
 @router.get("/bases/{kb}/documents")
 def documents_in_base(kb: str, service: Service, actor: Actor):
     return {
@@ -144,8 +176,7 @@ def upload(
 
 @router.delete("/bases/{kb}/documents/{doc_id}")
 def remove(kb: str, doc_id: str, service: Service, actor: Actor):
-    documents.remove(service.db, actor, kb, doc_id)
-    service.indexer.wake()
+    service.remove(actor, kb, doc_id)
     return {"deleted": True}
 
 
@@ -156,7 +187,7 @@ def retry(kb: str, job: str, service: Service, actor: Actor):
 
 @router.post("/bases/{kb}/versions/{job}/activate")
 def activate(kb: str, job: str, service: Service, actor: Actor):
-    documents.activate(service.db, actor, kb, job)
+    documents.activate(service.db, actor, kb, job, graph_enabled=service.graph is not None)
     return {"active_version_id": job}
 
 
@@ -248,7 +279,7 @@ def audit_history(
         rows = conn.execute(
             """SELECT id,actor,action,target,created_at FROM audit
             WHERE tenant_id=? AND kb_id=? AND (? IS NULL OR id<?) ORDER BY id DESC LIMIT 100""",
-            (actor.tenant_id, kb, before, before),
+            (service.db.tenant or actor.tenant_id, kb, before, before),
         )
         return {"events": [dict(row) for row in rows]}
 
@@ -310,6 +341,7 @@ def set_metadata(kb: str, doc_id: str, body: MetadataEdit, service: Service, act
         item,
         schema_revision=body.schema_revision,
         version_id=body.version_id,
+        graph_enabled=service.graph is not None,
     )
 
 
@@ -364,3 +396,110 @@ async def suggest_section_scopes(
 ):
     response.headers["Cache-Control"] = "no-store"
     return await while_connected(request, extraction.suggest_sections(service, actor, kb, job))
+
+
+class SavePolicy(Strict):
+    revision: int = Field(ge=0)
+    policy: graph_facts.Policy
+
+
+class Review(Strict):
+    job: Name
+    chunk: Name
+    key: Name
+    decision: graph_facts.Decision
+
+
+class Access(Strict):
+    member: Name
+    permission: Literal["read", "write", "remove"]
+
+
+@router.get("/bases/{kb}/graph/insights")
+def insights(
+    kb: str,
+    service: Service,
+    actor: Actor,
+    as_of: date | None = None,
+    known_at: datetime | None = None,
+    history: bool = False,
+    q: Annotated[str, Query(max_length=160)] = "",
+    source: str = "",
+    target: str = "",
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    hops: Annotated[int, Query(ge=1, le=10)] = 3,
+):
+    """查看证据、变更历史、冲突和路径分析。历史仅限资料管理员。"""
+    return graph_insights.inspect(
+        service.db,
+        actor,
+        kb,
+        as_of=as_of,
+        known_at=known_at,
+        history=history,
+        q=q,
+        source=source,
+        target=target,
+        offset=offset,
+        limit=limit,
+        hops=hops,
+    )
+
+
+@router.put("/bases/{kb}/graph/policy")
+def policy(kb: str, service: Service, actor: Actor, body: SavePolicy):
+    return {"revision": graph_facts.save_policy(service, actor, kb, body.revision, body.policy)}
+
+
+@router.put("/bases/{kb}/graph/reviews")
+def review(kb: str, service: Service, actor: Actor, body: Review):
+    graph_facts.decide(service, actor, kb, body.job, body.chunk, body.key, body.decision)
+    return {"status": "saved"}
+
+
+@router.get("/bases/{kb}/members")
+def members(kb: str, service: Service, actor: Actor, request: Request):
+    with service.db.scope(actor, kb, manage=True) as conn:
+        labels = {}
+        if service.db.tenant:
+            records = request.app.state.services.records
+            keys = request.app.state.connector_settings.connector_access_keys
+            labels = {
+                u["id"]: u["username"]
+                for u in records.accounts.members(keys)
+                if u["enabled"] and u["id"] != actor.user_id
+            }
+        return {
+            "tenant": service.db.tenant,
+            "available": sorted(labels, key=labels.get),
+            "labels": labels,
+            "members": dict(
+                conn.execute("SELECT user_id,access FROM members WHERE kb_id=?", (kb,))
+            ),
+        }
+
+
+@router.put("/bases/{kb}/members")
+def share(kb: str, service: Service, actor: Actor, body: Access, request: Request):
+    with service.db.scope(actor, kb, manage=True) as conn:
+        if not service.db.tenant or (
+            body.permission != "remove"
+            and not active_member(
+                request.app.state.connector_settings,
+                request.app.state.services.records,
+                body.member,
+            )
+        ):
+            raise Problem(422, "unknown_member", "请从当前租户选择有效成员。")
+        if (
+            body.member == actor.user_id
+            or conn.execute("SELECT 1 FROM agent_libraries WHERE kb_id=?", (kb,)).fetchone()
+        ):
+            raise Problem(422, "invalid_grant", "不能更改自己的权限或共享专属库。")
+        conn.execute("DELETE FROM members WHERE kb_id=? AND user_id=?", (kb, body.member))
+        if body.permission != "remove":
+            conn.execute("INSERT INTO members VALUES(?,?,?)", (kb, body.member, body.permission))
+        graph_facts.rebuild(conn, kb, actor, "member_" + body.permission, body.member)
+    service.indexer.wake()
+    return {"status": "saved"}

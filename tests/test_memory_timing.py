@@ -42,15 +42,15 @@ async def test_one_explicit_and_one_independent_fact(state, stream, action):
 
 
 @pytest.mark.parametrize(
-    "spoken,phrase,expected",
+    "spoken,phrase,period,expected",
     [
-        ("2026-12-31T15:57:00+00:00", "本月准备考试", "2026-12-31T16:00:00.000+00:00"),
-        ("2026-12-27T15:57:00+00:00", "这周准备考试", "2026-12-27T16:00:00.000+00:00"),
-        ("2026-12-27T16:00:00+00:00", "这个星期备考", "2027-01-03T16:00:00.000+00:00"),
+        ("2026-12-31T15:57:00+00:00", "本月准备考试", "month", "2026-12-31T16:00:00.000+00:00"),
+        ("2026-12-27T15:57:00+00:00", "这周准备考试", "week", "2026-12-27T16:00:00.000+00:00"),
+        ("2026-12-27T16:00:00+00:00", "这个星期备考", "week", "2027-01-03T16:00:00.000+00:00"),
     ],
 )
-def test_period_ends_at_china_midnight(spoken, phrase, expected):
-    fact = SessionFact(**(JAVA | {"evidence": phrase, "days": 30}))
+def test_period_ends_at_china_midnight(spoken, phrase, period, expected):
+    fact = SessionFact(**(JAVA | {"evidence": phrase, "period": period}))
     assert _expires_at(fact, spoken) == expected
 
 
@@ -58,7 +58,7 @@ async def test_expired_before_worker_claims(state):
     thread = await record_pair(state, "我这个月在学法语")
     with state.db._connection() as db:
         db.execute("UPDATE conversation_messages SET created_at='2020-01-01T00:00:00+00:00'")
-    stats = await process(state, thread, FRENCH | {"evidence": "这个月在学法语"})
+    stats = await process(state, thread, FRENCH | {"evidence": "这个月在学法语", "period": "month"})
     assert not await active(state)
     assert stats["reason"] == "已过期"
 
@@ -100,6 +100,8 @@ async def test_shared_context_stays_usable_after_a_correction(state):
     await process(state, thread, FRENCH)
     await record_pair(state, "这门语言我每天练半小时", thread)
     plan = FRENCH | dict(
+        action="update",
+        target_ref="k1",
         turn=2,
         context_turn=1,
         context_evidence="学法语",
@@ -108,9 +110,17 @@ async def test_shared_context_stays_usable_after_a_correction(state):
     )
     assert (await process(state, thread, plan))["updated"] == 1
     await record_pair(state, "以后我每天练法语一小时", thread)
-    updated = FRENCH | dict(turn=3, evidence="每天练法语一小时", text="用户每天练法语一小时")
+    updated = FRENCH | dict(
+        action="update",
+        target_ref="k1",
+        turn=3,
+        evidence="每天练法语一小时",
+        text="用户每天练法语一小时",
+    )
     assert (await process(state, thread, updated))["updated"] == 1
-    assert snapshot(state)["known"] == [{"topic": plan["topic"], "content": plan["text"]}]
+    assert snapshot(state)["known"] == [
+        {"ref": "k1", "topic": plan["topic"], "content": plan["text"]}
+    ]
     assert (await active(state))[FRENCH["topic"]]["content"] == updated["text"]
 
 

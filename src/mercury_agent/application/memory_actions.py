@@ -3,17 +3,17 @@
 import hashlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 
 from mercury_agent.application import memory_decisions
 from mercury_agent.application.memory_policy import safe_text
-from mercury_agent.application.memory_ranking import bm25
+from mercury_agent.application.memory_ranking import match_scores
 from mercury_agent.application.memory_store import MemoryStore, binding, candidates, put, target_for
 from mercury_agent.application.profile import INSTRUCTIONS, NOTE, note_key, valid_field
 from mercury_agent.connectors.context import current_user
 from mercury_agent.connectors.weather import known_cities
-from mercury_agent.core.errors import ResourceConflictError
+from mercury_agent.core.errors import MemoryUnavailableError, ResourceConflictError
 
 CITY = "weather_city"
 LABELS = {INSTRUCTIONS: "个人指令", CITY: "默认天气城市"}
@@ -81,6 +81,8 @@ class MemoryTurn:
     mode: Callable[[], str]
     review: dict | None = None
     event: dict | None = None
+    matches: Callable[[str], Awaitable[tuple[dict, list]]] | None = None
+    graph_search: Callable[["MemoryTurn", str], Awaitable[dict]] | None = None
 
     def receipt_on_error(self):
         """最终模型调用失败时仍可报告已经提交的结果，其他错误照常上报。"""
@@ -143,13 +145,26 @@ class MemoryTurn:
 
     async def search(self, query):
         self.guard(read=True)
+        scores = {}
+        if self.matches and safe_text(query):
+            try:
+                scores, _ = await self.matches(query)
+            except MemoryUnavailableError:
+                pass
+        # 检索期间可能撤权或修改条目，复核当前权限后再读可编辑版本。
+        self.guard(read=True)
 
         def find(db):
             self.check_conversation(db)
             rows = sorted(self.entries(db), key=lambda row: row.version, reverse=True)
             items = [row.public(self.user) for row in rows]
-            scores = bm25(query, [i["title"] + " " + i["content"] for i in items])
-            ranked = sorted(zip(scores, items, strict=True), key=lambda pair: -pair[0])
+            weights = match_scores(
+                query,
+                [row.card_id if row.kind == "fact" else None for row in rows],
+                [i["title"] + " " + i["content"] for i in items],
+                scores,
+            )
+            ranked = sorted(zip(weights, items, strict=True), key=lambda pair: -pair[0])
             return [item for score, item in ranked if score or not query.strip()][:10]
 
         return await self.store.run(find)
@@ -195,7 +210,7 @@ class MemoryTurn:
                 ):
                     if old.content == content:
                         return Change(action, entry, content, unchanged=True)
-                    raise MemoryActionError("已有该条目，不能覆盖。请先查询再更新。")
+                    raise MemoryActionError("已有该条目，未覆盖。如需修改，请在记忆管理页调整。")
             # 原文与保存指示必须分别取自本轮输入。整理、引用前文及变更默认范围都需确认。
             quote = evidence.strip()
             direct = (
@@ -268,14 +283,19 @@ class MemoryTurn:
             self.store.review_card(db, self.user, row.card_id, "delete")
         else:
             # 自动提取的事实经本人确认修改后转为显式记忆，旧索引随旧版本失效。
+            key = row.key
             if row.kind == "fact":
+                # 事实主题可重复。转成独立笔记，避免把同主题的其他人当成被修改对象。
+                key = note_key(text)
                 if db.execute(
                     """SELECT 1 FROM memory_cards WHERE user_id=? AND scope=? AND target=?
                     AND kind='preference' AND topic=? AND state='active'""",
-                    (self.user, row.scope, row.target, row.key),
+                    (self.user, row.scope, row.target, key),
                 ).fetchone():
-                    raise MemoryActionError("已有同主题的显式记忆，请先核对。")
-                memory_decisions.exclude_sources(db, row.card_id)
+                    raise MemoryActionError("已有相同的显式记忆，请先核对。")
+                memory_decisions.withdraw_fact(
+                    db, self.user, row.scope, row.target, row.key, row.content, row.card_id
+                )
                 db.execute("UPDATE memory_cards SET state='superseded' WHERE id=?", (row.card_id,))
             put(
                 db,
@@ -283,7 +303,7 @@ class MemoryTurn:
                 scope=row.scope,
                 target=row.target,
                 kind="preference",
-                topic=row.key,
+                topic=key,
                 content=text,
                 agent=self.agent,
                 thread=self.thread,

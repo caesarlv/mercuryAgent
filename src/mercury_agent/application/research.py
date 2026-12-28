@@ -33,6 +33,11 @@ class SearchRun:
     successes: int = 0
     answer: str = ""
 
+    def remaining(self) -> float:
+        # uvloop 的 loop.time() 和 time.monotonic() 在 macOS 上可能有不同的时间原点。
+        # 跨时钟只传剩余秒数，所有模型和工具共享同一轮预算。
+        return max(0.0, self.deadline - monotonic())
+
     def register(self, title: str, url: str) -> str:
         for key, source in self.sources.items():
             if source.url.rstrip("/") == url.rstrip("/"):

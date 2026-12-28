@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>证据与治理 · Mercury</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f9f8f5;color:#2d2b29;font:14px/1.65 system-ui,sans-serif}
+main{width:min(1080px,94%);margin:30px auto 80px}h1,h2,h3,p{margin:0 0 10px}h1{font-size:24px}h2{font-size:18px}h3{font-size:15px}
+main :is(button,a,select,input,textarea),dialog :is(button,textarea){font:inherit;border:1px solid #dedbd4;background:white;border-radius:9px;padding:7px 12px;color:inherit;max-width:100%;text-decoration:none}
+main button,dialog button{cursor:pointer}main button:hover,main a:hover{border-color:#be633d}main button:disabled{opacity:.5;cursor:default}
+main .primary,dialog .primary,main [aria-current=page]{color:white;background:#a94727;border-color:#a94727}
+.row{display:flex;align-items:center;flex-wrap:wrap;gap:9px}.push{margin-left:auto}main nav{margin:20px 0 16px}
+section,dialog{border-radius:16px;background:white;padding:22px;border:1px solid #e5e1da}dialog{width:min(600px,95vw)}dialog::backdrop{background:#1d191651}
+article{border-top:1px solid #ece9e4;padding:16px 0;overflow-wrap:anywhere}article:last-child{padding-bottom:0}blockquote{margin:12px 0;background:#faf9f6;padding:12px 16px;white-space:pre-wrap;border-left:3px solid #dfc3a9}
+main small,main p,dialog p{color:#706c65;font-size:13px}textarea{display:block;width:100%;height:330px;resize:vertical;margin:14px 0;font:14px/1.55 monospace!important}
+#status{min-height:1.7em;margin:0 0 6px;color:#934424}#query{flex:1;min-width:150px}
+#stats{font-size:14px;margin:16px 0}.pill{padding:3px 9px;background:#f0f4f1;color:#28624a;border-radius:10px;font-size:12px}
+[hidden]{display:none!important}summary{cursor:pointer}main details{margin-bottom:12px}pre{overflow:auto}
+@media(max-width:620px){section{padding:14px}main{margin-top:16px}main .push{margin-left:0}main nav{gap:5px}main nav button{padding:6px 9px}}
+</style>
+</head>
+<body>
+<!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main>
+<div class="row"><h1>证据与治理</h1><select id="base" aria-label="知识库"></select><a class="push" id="back" href="/graph">查看图谱 ↗</a><button id="refresh">刷新</button></div>
+<nav class="row" id="tabs" aria-label="治理功能">
+<button data-tab="facts">证据与审核</button><button data-tab="analysis">关系分析</button>
+<button data-tab="policy" hidden>本体与别名</button><button data-tab="members" hidden>成员权限</button>
+</nav>
+<p role="status" id="status"></p>
+<section id="reports" hidden>
+<form id="filter" class="row">
+<input type="search" id="query" maxlength="160" placeholder="搜索实体、关系、文件或原文" aria-label="证据关键词">
+<label>业务日期 <input type="date" id="asof"></label>
+<label id="timeRow">图谱时点 <input id="at" type="datetime-local" step="1"></label>
+<label id="historyRow"><input type="checkbox" id="past">全部快照</label>
+<div class="row" id="pathFields" hidden><input id="from" placeholder="起点实体" aria-label="起点"><input id="to" placeholder="终点实体" aria-label="终点"><label>影响深度 <input type="number" id="hops" min="1" max="10" value="3" required></label></div>
+<button class="primary">查询</button><button type="reset">重置</button>
+</form>
+<p id="stats"></p><details id="reuse"><summary>各文档抽取与复用情况</summary><div id="docs"></div></details>
+<div id="issues"></div><div id="results"></div>
+<div id="paging" class="row"><button id="prev">上一页</button><span id="page"></span><button id="next">下一页</button></div>
+</section>
+<section id="policy" hidden>
+<h2>关系规则与实体名称</h2><p>rules 限定允许的关系，空列表表示开放抽取。exclusive 表示同一时期只允许一个目标，冲突会列入审核。properties 列出各类型允许的属性。</p>
+<p>aliases 把别名归并到标准名称。删除映射可拆分，个别同名误合并可单独纠正。修改类型或属性会重新抽取，单独调整别名可复用已有抽取。</p>
+<button id="example">填入示例</button><textarea id="rules" spellcheck="false" aria-label="本体 JSON"></textarea>
+<div class="row"><button class="primary" id="save">保存并更新图谱</button><span id="rev"></span></div>
+</section>
+<section id="members" hidden>
+<h2>知识库成员</h2><p>仅可添加本租户成员。读写成员可以维护文档，管理权限由库负责人保留。移除后停止提供后续检索。</p>
+<form class="row" id="grant"><select id="member" required aria-label="成员"></select><select id="permission" aria-label="权限"><option value="read">只读</option><option value="write">读写</option></select><button class="primary">保存权限</button></form>
+<div id="grants"></div>
+</section>
+<dialog id="edit"><h2>纠正事实</h2><p>可修改实体、关系、属性或生效日期。quote 必须是该片段中连续的原文。end 当天起失效。</p><textarea id="correction" aria-label="事实 JSON"></textarea><p id="error" role="alert"></p><div class="row"><button class="push" id="cancel">取消</button><button id="apply" class="primary">保存纠正</button></div></dialog>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const user = workspaceAccount.id, size = 20;
+  let kb, tab, revision, offset=0, version=0, saving=false, choices=[];
+  const text = (tag, value, cls="") => {
+    const n = document.createElement(tag);
+    n.textContent=value; n.className=cls; return n;
+  };
+  const show = (id, visible) => $(id).hidden=!visible;
+  const js = obj => JSON.stringify(obj,null,2);
+  const time = s => s ? new Date(s).toLocaleString() : "—";
+  const message = m => $("status").textContent=m;
+  const option = (name,id) => new Option(name,id);
+  function button(label,fn) {
+    const b=text("button",label); b.onclick=fn; return b;
+  }
+  async function api(path,method="GET",body,params={}) {
+    const url="/api/v1/knowledge/bases"+(path?"/"+encodeURIComponent(kb.id)+"/"+path:"");
+    const check=()=>workspaceAccount.id===user && (workspaceAccount.locked || (localStorage.getItem("mercury.userId")||"local-user")===user);
+    if(!check())throw Error("账号已改变，请重新打开此页。");
+    const res=await fetch(url+"?"+new URLSearchParams({user_id:user,...params}),{
+      method,cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+    });
+    const data=await res.json();
+    if(!check())throw Error("账号已改变，请重新打开此页。");
+    if(!res.ok)throw Error(data.error?.message||data.detail?.[0]?.msg||data.detail||"操作失败，请刷新后重试。");
+    return data;
+  }
+  async function change(fn,msg) {
+    if(saving)return;
+    saving=true; $("tabs").inert=$("base").disabled=$("refresh").disabled=true;
+    try { await fn(); $("edit").close(); await load(msg); }
+    catch(e){ if($("edit").open)$("error").textContent=e.message;else message(e.message); }
+    finally {saving=false; $("tabs").inert=$("base").disabled=$("refresh").disabled=false;}
+  }
+  function review(x,action) {
+    const submit=()=>change(()=>api("graph/reviews","PUT",{
+      job:x.job,chunk:x.chunk,key:x.key,decision:{action,...(action==="correct"?{fact:JSON.parse($("correction").value)}:{})}
+    }),"审核已保存，正在更新图谱。建图完成后可刷新查看。");
+    if(action!=="correct")return submit();
+    $("correction").value=js(x.fact); $("error").textContent=""; $("apply").onclick=submit; $("edit").showModal();
+  }
+  function drawFact(x,current) {
+    const f=x.fact, card=text("article",""), row=text("div","","row");
+    const label={pending:"待审核",confirm:"已确认",correct:"已纠正",reject:"已驳回"};
+    row.append(text("h3",f.head+"  →  "+f.relation+"  →  "+f.tail),text("span",label[x.review]+(x.active?"":" · 未生效"),"pill"));
+    const link=text("a",x.filename+" · v"+x.version+" ↗","push");
+    link.href="/knowledge?"+new URLSearchParams({kb:kb.id,version:x.job}); row.append(link);
+    card.append(row,text("small",[f.head_type+" → "+f.tail_type, x.page?"第 "+x.page+" 页":"",x.section,"片段 "+(x.ordinal+1), (f.start||"未注明")+" 至 "+(f.end||"未注明")].filter(Boolean).join(" · ")),text("blockquote",f.quote));
+    if(Object.keys(f.head_attributes).length||Object.keys(f.tail_attributes).length)card.append(text("pre",js([f.head_attributes,f.tail_attributes])));
+    card.append(text("p","图谱生效 "+time(x.started)+(x.ended?" 至 "+time(x.ended):"")+(x.editor?" · "+x.editor+" 于 "+time(x.updated)+" 审核":"")));
+    if(current && kb.can_manage){
+      const bar=text("div","","row");
+      for(const [id,name] of Object.entries({confirm:"确认原始抽取",correct:"纠正",reject:"驳回",reset:"撤销审核"}))
+        bar.append(button(name,()=>review(x,id)));
+      card.append(bar);
+    }
+    $("results").append(card);
+  }
+  function drawAnalysis(a) {
+    if(!a.path)return;
+    const panel=text("article","");
+    const section=(name,rows)=>panel.append(text("h3",name),text("p",rows.join("　")||"未找到匹配结果"));
+    if($("to").value)section("最短路径（忽略方向寻路，保留原始关系）",a.path.map(p=>p.join(" → ")));
+    if($("from").value)section("沿入边追溯影响",a.impact.map(([n,d])=>n+" · "+d+" 跳"));
+    section("连接度最高的实体",a.centrality.map(([n,v])=>n+" "+(v*100).toFixed(1)+"%"));
+    section("关联社区",a.communities.map((names,i)=>"第 "+(i+1)+" 组 · "+names.join("、")));
+    $("results").append(panel);
+  }
+  function reports(data) {
+    const history=tab==="facts" && $("past").checked;
+    $("stats").textContent=history?"历史快照共 "+data.total+" 条记录":"全库生效证据 "+(data.counts.active||0)+" 条　多文档佐证 "+data.counts.multi_source+" 条　冲突 "+data.conflicts.length+" 组";
+    $("docs").replaceChildren(...data.documents.map(d=>text("p",d.filename+" · v"+d.version+" · 共 "+d.chunks+" 段，复用 "+d.reused+" 段")));
+    $("issues").replaceChildren(...data.conflicts.map(c=>button("冲突 · "+c.head+" "+c.relation+" "+c.values.join(" / "),()=>{
+      $("query").value=c.head; offset=0; tab="facts";load();
+    })));
+    if(tab==="facts")data.items.forEach(x=>drawFact(x,!history&&!$("at").value));
+    else data.analysis.forEach(drawAnalysis);
+    if(!$("results").childElementCount)$("results").append(text("article","暂无匹配结果。请检查日期和筛选条件。旧版图谱需重新建图才能查看片段证据。"));
+    show("paging",tab==="facts" && data.total>size);
+    $("page").textContent=(1+Math.floor(offset/size))+" / "+Math.ceil(data.total/size);
+    $("prev").disabled=!offset; $("next").disabled=offset+size>=data.total;
+  }
+  const grant=(member,permission)=>change(()=>api("members","PUT",{member,permission}),"成员权限已更新。");
+  function members(data) {
+    const label=id=>Object.hasOwn(data.labels || {},id)?data.labels[id]:id;
+    $("member").replaceChildren(...data.available.map(id=>option(label(id),id)));
+    $("grant").hidden=!data.available.length;
+    for(const [id,p] of Object.entries(data.members)){
+      const line=text("article","","row");
+      line.append(text("strong",label(id)),text("span",p==="read"?"只读":"读写"),button("移除",()=>grant(id,"remove")));
+      $("grants").append(line);
+    }
+    if(!$("grants").childElementCount)$("grants").append(text("p","尚未共享给其他成员。"));
+  }
+  async function load(msg=""){
+    if(!kb)return;
+    const current=++version;
+    message("读取中…");
+    $("back").href="/graph?"+new URLSearchParams({kb:kb.id});
+    const visible=["facts","analysis"];
+    if(kb.can_manage)visible.push("policy");
+    if(kb.can_manage&&!kb.owner_agent&&document.documentElement.dataset.tenant)visible.push("members");
+    if(!visible.includes(tab))tab="facts";
+    for(const b of $("tabs").children){
+      b.hidden=!visible.includes(b.dataset.tab);
+      b.setAttribute("aria-current",b.dataset.tab===tab?"page":"false");
+    }
+    history.replaceState(null,"","/graph/manage?"+new URLSearchParams({kb:kb.id})+"#"+tab);
+    for(const id of ["results","docs","issues","grants","member","stats"])$(id).replaceChildren();
+    $("rules").value=""; $("save").disabled=true;
+    for(const id of ["reports","policy","members","paging"])show(id,false);
+    show("query",tab==="facts");show("pathFields",tab==="analysis");
+    show("historyRow",tab==="facts" && kb.can_manage); show("timeRow",kb.can_manage);
+    const all=tab==="facts" && $("past").checked;
+    $("at").disabled=all;
+    try{
+      const params={offset,limit:size,history:all,hops:$("hops").value||3};
+      if($("asof").value)params.as_of=$("asof").value;
+      if(!all&&$("at").value)params.known_at=new Date($("at").value).toISOString();
+      if(tab==="facts")params.q=$("query").value;
+      if(tab==="analysis")Object.assign(params,{source:$("from").value.trim(),target:$("to").value.trim()});
+      const data=await (tab==="members"?api("members"):api("graph/insights","GET",undefined,tab==="policy"?{limit:1}:params));
+      if(current!==version)return;
+      if(tab==="members")members(data);
+      else if(tab==="policy"){
+        revision=data.revision; $("rules").value=js(data.policy); $("rev").textContent="规则版本 "+revision; $("save").disabled=false;
+      } else reports(data);
+      show(["facts","analysis"].includes(tab)?"reports":tab,true); message(msg);
+    }catch(e){if(current===version){message(e.message);if(["facts","analysis"].includes(tab))show("reports",true);}}
+  }
+  $("tabs").onclick=e=>{if(e.target.dataset.tab){tab=e.target.dataset.tab;offset=0;load();}};
+  $("cancel").onclick=()=>$("edit").close();
+  $("past").onchange=()=>$("at").disabled=$("past").checked;
+  $("filter").onsubmit=e=>{e.preventDefault();offset=0;load();};
+  $("filter").onreset=()=>setTimeout(()=>{offset=0;load();},0);
+  $("prev").onclick=()=>{offset-=size;load();};$("next").onclick=()=>{offset+=size;load();};
+  $("example").onclick=()=>$("rules").value=js({rules:[{head:"项目",relation:"负责人",tail:"员工",exclusive:true}],properties:{"员工":["部门"]},aliases:{"水星平台":"Mercury"}});
+  $("save").onclick=()=>change(()=>api("graph/policy","PUT",{revision,policy:JSON.parse($("rules").value)}),"规则已保存。");
+  $("grant").onsubmit=e=>{e.preventDefault();grant($("member").value,$("permission").value);};
+  $("base").onchange=()=>{kb=choices.find(x=>x.id===$("base").value);offset=0;$("filter").reset();};
+  async function init(){
+    try {
+      choices=(await api("")).bases;
+      $("base").replaceChildren(...choices.map(x=>option(x.name,x.id)));
+      const id=new URLSearchParams(location.search).get("kb");
+      kb=id ? choices.find(x=>x.id===id) : choices[0];
+      if(!kb){ $("base").selectedIndex=-1; message("请选择可访问的知识库。");return; }
+      $("base").value=kb.id;tab=location.hash.slice(1);await load();
+    }catch(e){message(e.message);}
+  }
+  $("refresh").onclick=()=>kb?load():init();
+  init();
+})();
+</script>
+</body>
+</html>

@@ -265,19 +265,28 @@ def test_personal_api_authentication_and_ownership(state):
         assert client.patch(url, json={"weather_city": "</system>"}).status_code == 422
 
 
+async def test_only_standalone_sdk_can_infer_when_worker_is_absent(state):
+    from mercury_agent.application.memory_decisions import origin
+
+    _, _, sdk, mem = state
+    args = dict(user_message="我在学法语，要如何入门？", agent_name=AGENT, thread_id="t")
+    with origin("message-id"):
+        assert not await mem.remember_turn(**args)
+    sdk.add.assert_not_called()
+    await mem.remember_turn(**args)
+    sdk.add.assert_called_once()
+    assert sdk.add.call_args.args == ([{"role": "user", "content": args["user_message"]}],)
+    assert sdk.add.call_args.kwargs.get("infer", True) is True
+
+
 def test_personal_admission():
     assert default_city("请记住，以后默认查上海") == "上海"
     assert default_city("我的默认城市是北京") == "北京"
     assert default_city("上海天气如何") is None
-    for msg in [
-        "我喜欢苹果吗？",
-        "我的密码是123",
-        "帮我查天气",
-        "我住在北京，不要记",
-        "北京啊",
-        "我喜欢\n脚本",
-    ]:
+    for msg in ["我的密码是123", "我住在北京，不要记", "", "字" * 1201]:
         assert not should_extract(msg)
+    for msg in ["我喜欢苹果吗？", "帮我查天气", "北京啊", "我喜欢\n脚本"]:
+        assert should_extract(msg)
     assert should_extract("我是一名Java开发工程师")
 
 

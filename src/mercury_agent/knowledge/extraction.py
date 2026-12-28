@@ -213,12 +213,7 @@ async def _proposals(model, fields: list, chunks: list[dict], by_section: bool) 
         prompt += "\n按章节分别提取。同值若适用于多个章节，逐节给出对应片段的原句。不可跨章节套用。"
     messages = [SystemMessage(content=prompt), HumanMessage(content=data)]
     if isinstance(model, BaseChatModel):
-        extra = (
-            {"thinking": {"type": "disabled"}}
-            if getattr(model, "model_name", None) == "deepseek-v4-pro"
-            else {}
-        )
-        model = model.bind(max_tokens=2000, **({"extra_body": extra} if extra else {}))
+        model = model.bind(max_tokens=2000)
     async with asyncio.timeout(_MODEL_TIMEOUT):
         answer = await model.ainvoke(messages)
     raw = answer.content

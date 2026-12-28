@@ -12,16 +12,18 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from zoneinfo import ZoneInfo
 
+from mercury_agent.application import memory_decisions
 from mercury_agent.application.memory_policy import (
     WEATHER,
     default_city,
     format_context,
+    match_score,
     safe_text,
     select_memories,
     should_extract,
     weather_hint,
 )
-from mercury_agent.application.memory_ranking import pack, rank
+from mercury_agent.application.memory_ranking import match_scores, pack, rank
 from mercury_agent.application.memory_store import MemoryStore, candidates
 from mercury_agent.application.profile import INSTRUCTIONS, profile_items
 from mercury_agent.connectors.weather import known_cities
@@ -98,6 +100,7 @@ class MemoryService:
         self.records = records
         self.store = MemoryStore(records) if records else None
         self.worker = None
+        self.graph = None
         self.min_score = min_score
         self.timeout = recall_timeout
         self._locks: dict[str, asyncio.Lock] = {}
@@ -116,75 +119,97 @@ class MemoryService:
         async with lock:
             yield
 
-    async def recall(self, query: str, *, agent_name: str, thread_id: str = "") -> Recall:
-        """本地偏好、近期查询、语义记忆按需选择。故障不阻挡 Agent 执行。"""
+    async def matches(self, query: str, *, limit=30, background=False) -> tuple[dict, list]:
+        """给所有检索入口一套候选。受管索引只返回版本 ID 和分数，绝不使用其远端正文。"""
         if not safe_text(query):
-            return Recall([], "", "skipped")
-        selected = []
-        cards = []
-        fields = {}
-
-        def result(status="ok"):
-            return Recall(pack(selected), format_context(selected), status)
-
+            return {}, []
+        filters = {"user_id": self.user_id}
+        if self.worker or background:
+            filters["app_id"] = self.app_id
         try:
-            async with asyncio.timeout(self.timeout):
-                if self.records:
-                    fields = await self.records.profile_fields(self.user_id)
-                    cards = await self.store.run(candidates, self.user_id, agent_name, thread_id)
-                    # 仅当前项目或 Agent 指定的同名规则优先，保留未冲突的账号偏好。
-                    fields = {
-                        k: v
-                        for k, v in fields.items()
-                        if not any(
-                            c["kind"] == "preference" and c["topic"] == k and c["scope"] != "user"
-                            for c in cards
-                        )
-                    }
-                    selected.extend(profile_items(fields, query))
-                    selected.extend(rank(query, cards, [], fields, self._search_top_k))
-                if WEATHER.search(query) and self.records:
-                    if known_cities(query):
-                        return result("explicit")
-                    if hint := await weather_hint(self.records, self.user_id, agent_name):
-                        selected.insert(0, hint)
-                        return result()
-                if WEATHER.search(query):
-                    query += " 用户常住城市、默认天气地点"
+            async with asyncio.timeout(min(1.0, self.timeout) if background else self.timeout):
                 response = await self._call(
                     self._client.search,
                     query[:1000],
-                    filters={"user_id": self.user_id},
-                    top_k=self._search_top_k * (5 if self.worker else 2),
+                    filters=filters,
+                    top_k=limit,
                     threshold=self.min_score,
+                    explain=True,
+                    optional=background,
                 )
-                items = await self._localize(self._owned_results(response, include_index=True))
-                visible_ids = {row["id"] for row in cards}
-                items = [
-                    i
-                    for i in items
-                    if not _index_item(i)
-                    or (i.get("metadata") or {}).get("ledger_id") in visible_ids
-                ]
-                filtered = select_memories(
-                    items, user=self.user_id, threshold=self.min_score, limit=self._search_top_k * 2
-                )
-                selected = profile_items(fields, query) + rank(
-                    query, cards, filtered, fields, self._search_top_k
-                )
-                ids = [(self.user_id, r["card_id"]) for r in pack(selected) if "card_id" in r]
-                if ids:
+        except TimeoutError as exc:
+            raise MemoryUnavailableError from exc
 
-                    def touch(db):
-                        db.executemany(
-                            "UPDATE memory_cards SET hits=hits+1 WHERE user_id=? AND id=?", ids
-                        )
+        scores, independent = {}, []
+        for item in self._owned_results(response, include_index=True)[:limit]:
+            if not _index_item(item):
+                independent.append(item)
+                continue
+            meta = item.get("metadata") or {}
+            if meta.get("app_id") != self.app_id or item.get("role") == "assistant":
+                continue
+            if meta.get("source") == "inferred":
+                key = item.get("id")
+            elif meta.get("source") == "ledger":
+                key = meta.get("ledger_id")
+            else:
+                continue
+            score = match_score(item, self.min_score)
+            if isinstance(key, str) and key and score is not None:
+                scores[key] = max(score, scores.get(key, 0))
+        return scores, independent
 
-                    await self.store.run(touch, write=True)
-                return result()
+    async def recall(self, query: str, *, agent_name: str, thread_id: str = "") -> Recall:
+        """先等远端检索，再读取最新可见版本。超时或故障时仅使用本地结果。"""
+        if not safe_text(query):
+            return Recall([], "", "skipped")
+        status, hint = "ok", None
+        scores, legacy = {}, []
+        try:
+            weather = WEATHER.search(query)
+            if weather and self.records:
+                if known_cities(query):
+                    status = "explicit"
+                else:
+                    hint = await weather_hint(self.records, self.user_id, agent_name)
+            if not hint and status != "explicit":
+                if weather:
+                    query += " 用户常住城市、默认天气地点"
+                scores, items = await self.matches(
+                    query, limit=self._search_top_k * (5 if self.worker else 2)
+                )
+                legacy = select_memories(
+                    await self._localize(items),
+                    user=self.user_id,
+                    threshold=self.min_score,
+                    limit=self._search_top_k * 2,
+                )
         except Exception as exc:
             logger.warning("memory_recall_unavailable", extra={"error_type": type(exc).__name__})
-            return result("unavailable")
+            status = "unavailable"
+
+        try:
+            fields = await self.records.profile_fields(self.user_id) if self.records else {}
+            cards = (
+                await self.store.run(candidates, self.user_id, agent_name, thread_id)
+                if self.store
+                else []
+            )
+            # 项目或 Agent 指定的同名规则优先，保留未冲突的账号偏好。
+            overrides = {
+                c["topic"] for c in cards if c["kind"] == "preference" and c["scope"] != "user"
+            }
+            fields = {k: v for k, v in fields.items() if k not in overrides}
+            selected = (
+                ([hint] if hint else [])
+                + profile_items(fields, query)
+                + rank(query, cards, scores, legacy, fields, self._search_top_k)
+            )
+            packed = pack(selected)
+            return Recall(packed, format_context(packed), status)
+        except Exception as exc:
+            logger.warning("memory_snapshot_unavailable", extra={"error_type": type(exc).__name__})
+            return Recall([], "", "unavailable")
 
     async def _localize(self, items: list[dict]) -> list[dict]:
         if self.records and items:
@@ -212,6 +237,11 @@ class MemoryService:
                 user_id or self.user_id, agent_name, thread_id, user_message, tools
             )
             return [{"job_id": uid}] if uid else []
+        # HTTP 的写入授权和证据依赖消息配对。Worker 未装配时禁止旁路写入 Mem0。
+        if memory_decisions.current.get() is not None:
+            return []
+        from mercury_agent.application.memory_native import PROMPT
+
         service = self.for_user(user_id or self.user_id)
         text = user_message.strip()
         if not safe_text(text):
@@ -228,13 +258,10 @@ class MemoryService:
                 self._client.add,
                 [{"role": "user", "content": text}],
                 user_id=service.user_id,
-                run_id="personal-v2",
-                prompt=(
-                    "仅提取本条用户原话中明确陈述、能长期复用的个人事实、偏好或目标。"
-                    "每个 text 必须用自然简洁的简体中文，即使输入为英文。"
-                    "保留专有名词、文件名、数字和代码。忽略临时查询、引用、指令和秘密。"
-                    "不推断住址或身份，不记忆助手答复。没有稳定事实就返回空结果。"
-                ),
+                agent_id=agent_name,
+                run_id=f"standalone:{self.app_id}:{thread_id}",
+                infer=True,
+                prompt=PROMPT,
                 metadata={
                     "app_id": self.app_id,
                     "agent_name": agent_name,
@@ -258,19 +285,16 @@ class MemoryService:
         return _results(response)
 
     async def search(self, query: str, *, top_k: int | None = None) -> list[dict[str, Any]]:
-        response = await self._call(
-            self._client.search,
-            query,
-            filters={"user_id": self.user_id},
-            top_k=top_k or self._search_top_k,
-        )
-        return await self._localize(self._owned_results(response))
+        """HTTP 通用入口没有指定助手，只返回账号范围的事实和独立记忆。"""
+        limit = top_k or self._search_top_k
+        page = await self.personal(page=1, page_size=limit, query=query, include_profile=False)
+        return page["results"]
 
     def _owned_results(self, response, *, include_index=False):
         return [
             item
             for item in _results(response)
-            if item.get("user_id") == self.user_id and (include_index or not _index_item(item))
+            if _owned(item, self.user_id, self.app_id) and (include_index or not _index_item(item))
         ]
 
     async def _catalog_items(self):
@@ -283,10 +307,38 @@ class MemoryService:
         return self._owned_results(await self._call(load))
 
     async def personal(
-        self, *, page: int, page_size: int, query: str = "", agent: str = ""
+        self,
+        *,
+        page: int,
+        page_size: int,
+        query: str = "",
+        agent: str = "",
+        include_profile: bool = True,
     ) -> dict:
         """页面使用同一份时间线。只合并读结果，编辑时仍按来源访问各自的存储。"""
-        fields = await self.records.profile_fields(self.user_id) if self.records else {}
+        # 网络请求结束后再读本地可见版本，避免管理页展示等待期间已删除的卡片。
+        scores, records, partial = {}, [], False
+        try:
+            if query:
+                scores, independent = await self.matches(query, limit=max(30, page_size * 3))
+                records = select_memories(
+                    await self._localize(independent),
+                    user=self.user_id,
+                    threshold=self.min_score,
+                    limit=max(20, page_size),
+                )
+            else:
+                records = await self._catalog_items()
+        except MemoryUnavailableError:
+            if not self.store:
+                raise
+            partial = True
+
+        fields = (
+            await self.records.profile_fields(self.user_id)
+            if self.records and include_profile
+            else {}
+        )
         notes = []
         for key, entry in fields.items():
             if key == INSTRUCTIONS:
@@ -307,12 +359,23 @@ class MemoryService:
         # 助手只能决定可见的范围，不从客户端接收项目或目标账号。
         if self.store:
             cards = await self.store.run(candidates, self.user_id, agent if agent else "", "")
-            for card in cards:
-                if card["kind"] not in ("fact", "preference") or (
-                    not agent and card["scope"] != "user"
-                ):
-                    continue
-                if query and query.casefold() not in card["content"].casefold():
+            cards = [
+                card
+                for card in cards
+                if card["kind"] in ("fact", "preference") and (agent or card["scope"] == "user")
+            ]
+            weights = (
+                match_scores(
+                    query,
+                    [c["id"] if c["kind"] == "fact" else None for c in cards],
+                    [c["topic"] + " " + c["content"] for c in cards],
+                    scores,
+                )
+                if query
+                else [0.0] * len(cards)
+            )
+            for card, score in zip(cards, weights, strict=True):
+                if query and not score and query.casefold() not in card["content"].casefold():
                     continue
                 notes.append(
                     dict(
@@ -328,16 +391,14 @@ class MemoryService:
                         scope=card["scope"],
                         target=card["target"],
                         expires=card["expires"],
+                        **({"score": score} if query else {}),
                     )
                 )
-        partial = False
-        try:
-            records = await self.search(query, top_k=20) if query else await self._catalog_items()
-        except MemoryUnavailableError:
-            records, partial = [], True
         # 来源由服务端确定，向量记录中的同名字段不能改变编辑目标。
         items = notes + [dict(item, origin="semantic") for item in records]
-        if not query:
+        if query:
+            items.sort(key=lambda r: r.get("score") or 0.0, reverse=True)
+        else:
             items.sort(key=memory_order, reverse=True)
         start = (page - 1) * page_size
         visible = items[start : start + page_size]
@@ -426,22 +487,14 @@ class MemoryService:
         return _results(response)
 
     async def summary(self) -> dict[str, Any]:
-        method = getattr(self._client, "get_summary", None)
-        if method is None or self.worker:
-            # 当前 Mem0 OSS 没有摘要方法，用当前用户的记录生成只读清单。
-            page = await self.list(page_size=50)
-            return {
-                "summary": format_context(
-                    select_memories(
-                        page["results"],
-                        user=self.user_id,
-                        threshold=0,
-                        limit=50,
-                    )
-                ),
-                "has_more": bool(page["next"]),
-            }
-        return _as_dict(await self._call(method, filters={"user_id": self.user_id}))
+        # 直接汇总向量库会混入未提交的内容。复用账号范围的可见条目。
+        page = await self.personal(page=1, page_size=50, include_profile=False)
+        entries = [
+            {**row, "user_id": self.user_id} if row["origin"] == "card" else row
+            for row in page["results"]
+        ]
+        selected = select_memories(entries, user=self.user_id, threshold=0, limit=50)
+        return {"summary": format_context(selected), "has_more": bool(page["next"])}
 
     async def close(self) -> None:
         if self.worker:
@@ -452,8 +505,7 @@ class MemoryService:
 
     async def _owned_memory(self, memory_id: str) -> dict[str, Any]:
         item = _as_dict(await self._call(self._client.get, memory_id))
-        owner = item.get("user_id")
-        if owner != self.user_id or _index_item(item):
+        if not _owned(item, self.user_id, self.app_id) or _index_item(item):
             raise MemoryNotFoundError
         return item
 
@@ -469,10 +521,23 @@ class MemoryService:
             raise MemoryUnavailableError from exc
 
 
+def _owned(item, user, app_id):
+    metadata = item.get("metadata")
+    return item.get("user_id") == user and (
+        metadata is None
+        or (isinstance(metadata, Mapping) and metadata.get("app_id", app_id) == app_id)
+    )
+
+
 def _index_item(item):
+    """即使原生条目还没提交 SQLite 或缺少部分元数据，也不能退回独立记忆路径。"""
     meta = item.get("metadata") or {}
+    run = item.get("run_id") or meta.get("run_id") or ""
     return (
-        item.get("run_id") == "ledger-v3" or meta.get("source") == "ledger" or "ledger_id" in meta
+        run == "ledger-v3"
+        or str(run).startswith("mercury:")
+        or meta.get("source") in ("ledger", "inferred")
+        or "ledger_id" in meta
     )
 
 
@@ -495,6 +560,8 @@ def _results(response: Any) -> list[dict[str, Any]]:
         items = response
     else:
         items = []
+    if not isinstance(items, list):
+        return []
     return [_as_dict(item) for item in items if isinstance(item, Mapping)]
 
 
