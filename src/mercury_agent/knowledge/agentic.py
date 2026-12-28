@@ -10,6 +10,8 @@ from itertools import zip_longest
 from time import perf_counter
 from typing import TYPE_CHECKING
 
+from mercury_agent.application.run_policy import DEFAULT_POLICY, RunPolicy
+
 from . import evidence, self_query
 from .config import Identity, Problem
 from .context import expand
@@ -24,10 +26,6 @@ if TYPE_CHECKING:
     from .service import KnowledgeService
 
 _log = logging.getLogger(__name__)
-MAX_ROUNDS = 3
-MAX_CALLS = 5
-MAX_SEARCHES = 5
-MAX_SECONDS = 75
 MAX_EVIDENCE = 16
 MAX_CHARACTERS = 14000
 _MESSAGES = {
@@ -118,9 +116,11 @@ class AgenticRun:
         prior: list[str],
         clarification: str = "",
         *,
+        policy: RunPolicy = DEFAULT_POLICY,
         scope: QueryScope | None = None,
         on_step: Callable[[dict], None] | None = None,
     ):
+        self.policy = policy
         self.service = service
         self.requested = scope
         self.pending_scope = False
@@ -205,7 +205,11 @@ class AgenticRun:
         for q in proposed:
             q = _search_text(q)
             key = _key(q)
-            if key and key not in seen and len(queries) + len(self.queries) < MAX_SEARCHES:
+            if (
+                key
+                and key not in seen
+                and len(queries) + len(self.queries) < self.policy.rag_searches
+            ):
                 queries.append(q)
                 seen.add(key)
         if not queries:
@@ -317,7 +321,7 @@ class AgenticRun:
 
     async def _loop(self) -> dict:
         queries = [self.search_question or self.query]
-        while self.turns < MAX_ROUNDS and self.calls < MAX_CALLS:
+        while self.turns < self.policy.rag_rounds and self.calls < self.policy.rag_calls:
             if not await self._retrieve(queries):
                 break
             candidates = _pack(self.groups)
@@ -336,9 +340,9 @@ class AgenticRun:
                 candidates = [c for c in candidates if c["chunk_id"] not in skip]
                 self.event("review", "按业务时间排除不适用的条款", start)
             can_search = (
-                self.turns < MAX_ROUNDS
-                and len(self.queries) < MAX_SEARCHES
-                and self.calls + 2 < MAX_CALLS
+                self.turns < self.policy.rag_rounds
+                and len(self.queries) < self.policy.rag_searches
+                and self.calls + 2 < self.policy.rag_calls
             )
             if not candidates and not can_search:
                 break
@@ -353,13 +357,13 @@ class AgenticRun:
             }
             action = await self._decide(payload)
             if isinstance(action, evidence.Answer):
-                if self.calls >= MAX_CALLS:
+                if self.calls >= self.policy.rag_calls:
                     break
                 action = evidence.with_scopes(action, candidates, temporal=bool(scope["excluded"]))
                 text, sources = evidence.render(action, candidates)
                 draft = action
                 payload["draft"] = draft.model_dump()
-                payload["can_search"] = can_search and self.calls + 2 < MAX_CALLS
+                payload["can_search"] = can_search and self.calls + 2 < self.policy.rag_calls
                 action = await self._decide(payload, verify=True)
                 if isinstance(action, evidence.Supported):
                     evidence.check_quantities(draft, self.query)
@@ -379,7 +383,7 @@ class AgenticRun:
         start = perf_counter()
         if selected.allowed and not selected.ambiguous:
             unresolved = compiled.pending(selected.active_fields())
-            if unresolved and self.calls + 2 < MAX_CALLS:
+            if unresolved and self.calls + 2 < self.policy.rag_calls:
                 question = self.filter_question or self.query
                 revision, _ = await asyncio.to_thread(self._snapshot)
                 self._check(revision)
@@ -412,7 +416,7 @@ class AgenticRun:
         )
         self.generation = self.selected.generation
         try:
-            async with asyncio.timeout(MAX_SECONDS):
+            async with asyncio.timeout(self.policy.rag_seconds):
                 await self._interpret()
                 if self.selected.ambiguous:
                     self.pending_scope = True

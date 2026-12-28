@@ -6,7 +6,8 @@ from typing import Any
 
 from langchain_core.messages import AIMessage
 
-from mercury_agent.application.research import RESEARCH_TOOLS, SearchRun
+from mercury_agent.application.research import AGENT_NAME, RESEARCH_TOOLS, SearchRun
+from mercury_agent.application.run_policy import DEFAULT_POLICY, RunPolicies
 from mercury_agent.runtime.contracts import AgentRuntime
 
 
@@ -26,29 +27,42 @@ def public_reason(tool: str, problem: str) -> str:
 class ResearchRuntime:
     """保留工具进度，但只把校验后的最终报告作为 SSE 回复及会话内容。"""
 
-    def __init__(self, runtime: AgentRuntime) -> None:
+    def __init__(
+        self,
+        runtime: AgentRuntime,
+        policies: RunPolicies | None = None,
+        *,
+        policy_key: str = AGENT_NAME,
+    ) -> None:
         self.runtime = runtime
+        self.policies = policies
+        self.policy_key = policy_key
+
+    def _start(self):
+        policy = self.policies.effective(self.policy_key) if self.policies else DEFAULT_POLICY
+        return SearchRun.start(policy)
 
     async def aget_state(self, config):
         return await self.runtime.aget_state(config)
 
     async def ainvoke(self, input, *, config, context=None):
+        run = self._start()
         return await self.runtime.ainvoke(
             input,
-            config={**config, "recursion_limit": 128},
-            context={**(context or {}), "research": SearchRun()},
+            config={**config, "recursion_limit": run.policy.graph_steps},
+            context={**(context or {}), "research": run, "run_policy": run.policy},
         )
 
     async def astream_events(
         self, input, *, config, version="v2", context=None
     ) -> AsyncIterator[dict[str, Any]]:
-        run = SearchRun()
+        run = self._start()
         calls = {}
         async for event in self.runtime.astream_events(
             input,
-            config={**config, "recursion_limit": 128},
+            config={**config, "recursion_limit": run.policy.graph_steps},
             version=version,
-            context={**(context or {}), "research": run},
+            context={**(context or {}), "research": run, "run_policy": run.policy},
         ):
             if event.get("name") not in RESEARCH_TOOLS:
                 continue

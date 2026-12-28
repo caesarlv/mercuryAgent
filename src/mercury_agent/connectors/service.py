@@ -4,6 +4,8 @@ import asyncio
 import hashlib
 import json
 import logging
+import re
+import secrets
 import sqlite3
 from collections.abc import Callable, Sequence
 from contextlib import suppress
@@ -15,6 +17,7 @@ from typing import Self
 
 from jsonschema import Draft202012Validator
 from langchain_core.tools import BaseTool, StructuredTool, ToolException
+from pydantic import SecretStr
 from referencing import Registry
 
 from mercury_agent.application.research import AGENT_NAME
@@ -22,16 +25,26 @@ from mercury_agent.core.request_context import request_id_context
 from mercury_agent.infra.sql_store import MySQLDatabase
 
 from .budget import ToolResultBudget
-from .config import ConnectorSettings
+from .config import BUILTINS, ConnectorSettings, WorkspaceEndpoint
 from .context import active_member, authentication_enabled, current_user
 from .credentials import CredentialError, CredentialVault
 from .pool import ConnectionManager, ConnectorError
 from .registry import Catalog, ConnectorRegistry, ToolSpec, now, parse, snapshot
 from .results import ResultStore
-from .selection import ToolSelectorMiddleware, describe_tool, preview_tools, schema_chars
+from .selection import (
+    DIRECT_TOOLS,
+    ToolSelectorMiddleware,
+    describe_tool,
+    preview_tools,
+    schema_chars,
+)
 from .weather import weather_arguments
 
 logger = logging.getLogger(__name__)
+_AUTH_ERRORS = {
+    "amap_key_invalid": "高德拒绝了该 Key。请使用应用下的「Web 服务」Key，勿填安全密钥。",
+    "remote_auth_failed": "服务拒绝了凭据，请核对认证方式和访问权限。",
+}
 
 
 class ConnectorToolTimeout(ToolException):
@@ -53,8 +66,9 @@ class ConnectorService:
         self.enabled = enabled
         self.records = records
         self.settings = settings
+        self.workspace = getattr(settings, "workspace_id", "")
         self.local = local
-        self.remotes = settings.connector_remotes
+        self.remotes = settings.connector_remotes.copy()
         self.oauth_configs = {s: r.oauth for s, r in self.remotes.items() if r.oauth}
         sources = {
             s: json.dumps([c["transport"], c["url"]])
@@ -69,6 +83,7 @@ class ConnectorService:
             }
         )
         self.registry = ConnectorRegistry(path, sources)
+        self.remotes.update(self.registry.endpoints)
         self.results = ResultStore(
             self.registry.data_dir,
             settings.tool_result_ttl_seconds,
@@ -153,7 +168,12 @@ class ConnectorService:
         """本地 MCP 随 Agent 配置可用，个人连接仍须有本人的有效凭据。"""
         if not user or not self.enabled():
             return False
-        return server in self.local or (server, user) in self._authorized
+        endpoint = self.registry.endpoints.get(server)
+        return (
+            server in self.local
+            or (endpoint is not None and not endpoint.bearer)
+            or (server, user) in self._authorized
+        )
 
     def require_server(self, server: str):
         if server not in self.registry.catalogs:
@@ -206,17 +226,246 @@ class ConnectorService:
         if server in self.local:
             return self.registry.ids[server], self._local_config(server, user)
         remote = self.remotes[server]
+        if isinstance(remote, WorkspaceEndpoint) and remote.application:
+            key, revision = await asyncio.to_thread(
+                self.vault.app_key, server, self.workspace, remote.url, remote.application
+            )
+            return revision, self._public_config(remote, key)
+        if isinstance(remote, WorkspaceEndpoint) and not remote.bearer:
+            return self.registry.ids[server], self._public_config(remote, None)
         try:
             token, revision = await self.vault.get(server, user, remote.oauth, audience=remote.url)
         except CredentialError as exc:
             if exc.code == "authorization_required" and not self.vault.has(server, user):
                 self._authorized.discard((server, user))
             raise
+        if isinstance(remote, WorkspaceEndpoint):
+            return revision, self._public_config(remote, token)
         return revision, {
             "url": remote.url,
             "transport": "streamable-http",
             "headers": {"Authorization": f"Bearer {token}"},
         }
+
+    @staticmethod
+    def _public_config(endpoint: WorkspaceEndpoint, token: str | None) -> dict:
+        headers = {}
+        if token and (endpoint.bearer or endpoint.application == "bearer"):
+            headers["Authorization"] = f"Bearer {token}"
+        elif token and endpoint.application == "x-api-key":
+            headers["X-API-Key"] = token
+        return {
+            "transport": "streamable-http",
+            "url": endpoint.url,
+            "public_only": True,
+            "headers": headers,
+            "app_key": SecretStr(token) if endpoint.application == "query" and token else None,
+        }
+
+    async def register_endpoint(
+        self, server: str, user: str, endpoint: WorkspaceEndpoint, token: str | None
+    ) -> Catalog:
+        registry = self.registry
+        if not re.fullmatch(r"[a-z][a-z0-9_]{0,30}", server):
+            raise CredentialError(
+                422, "invalid_name", "服务标识请使用小写字母开头的英文、数字或下划线。"
+            )
+        if (
+            server in BUILTINS
+            or server in registry.ids
+            or server in self._syncing
+            or server == "constructor"
+        ):
+            raise CredentialError(409, "duplicate_server", "该服务标识已被使用，请更换。")
+        if len(registry.endpoints) >= 32:
+            raise CredentialError(409, "endpoint_limit", "工作区最多可接入 32 个远程服务。")
+        if endpoint.amap and endpoint.application != "query":
+            raise CredentialError(
+                422,
+                "amap_key_required",
+                "高德地图需要应用级 Web 服务 Key，请在「应用 Key」中填写。",
+            )
+        if endpoint.application or endpoint.bearer:
+            if not self.vault.enabled:
+                raise CredentialError(409, "vault_disabled", "请先配置连接器凭据加密密钥。")
+            if endpoint.application:
+                self._validate_app_key(token)
+            else:
+                self.vault.validate_token(token or "")
+        elif token is not None:
+            raise CredentialError(422, "unexpected_token", "公开服务无需填写令牌。")
+        self._syncing.add(server)
+        try:
+            async with asyncio.timeout(25):
+                tools = await self.pool.list_tools(
+                    server, user, secrets.token_hex(16), self._public_config(endpoint, token)
+                )
+            if not await self._active(user):
+                raise CredentialError(403, "connector_forbidden", "工作区或账号已停用。")
+            catalog = self._catalog(server, tools, workspace=True)
+            self._publish_endpoint(server, endpoint, catalog, user, token)
+            return catalog
+        except CredentialError:
+            raise
+        except TimeoutError:
+            raise CredentialError(504, "timeout", "连接超时，请检查 MCP 地址后重试。") from None
+        except Exception as exc:
+            code = exc.code if isinstance(exc, ConnectorError) else "catalog_incompatible"
+            message = {
+                **_AUTH_ERRORS,
+                "empty_catalog": "服务没有返回任何工具，请检查访问权限。",
+                "invalid_schema": "工具名称或参数定义不兼容。",
+                "duplicate_tool": "工具名称冲突，请换一个服务标识。",
+                "catalog_incompatible": "工具目录无法载入，请检查工具定义或名称冲突。",
+                "catalog_limit": "工具目录过大，请精简后再接入。",
+            }.get(code, "无法读取工具目录。请核对公网 HTTPS 地址、令牌和 Streamable HTTP 支持。")
+            raise CredentialError(502, code, message) from None
+        finally:
+            try:
+                await self.pool.invalidate(server, user)
+            finally:
+                self._syncing.discard(server)
+
+    def _validate_app_key(self, key: str | None):
+        if not key or not re.fullmatch(r"[a-zA-Z0-9._~+/-]{1,4096}=*", key):
+            raise CredentialError(
+                422, "invalid_app_key", "请只填写应用 Key，不含网址或 key= 前缀。"
+            )
+        if any(
+            secrets.compare_digest(key, k.get_secret_value())
+            for k in self.settings.connector_access_keys.values()
+        ):
+            raise CredentialError(422, "invalid_app_key", "请勿使用本站访问密钥。")
+
+    async def rotate_app_key(self, server: str, user: str, key: str):
+        endpoint = self.registry.endpoints.get(server)
+        if not endpoint or not endpoint.application:
+            raise CredentialError(404, "unknown_app", "该服务未使用应用 Key。")
+        if server in self._syncing:
+            raise CredentialError(409, "sync_in_progress", "服务正在同步，请稍后重试。")
+        self._validate_app_key(key)
+        self._syncing.add(server)
+        probe = "probe:" + secrets.token_hex(16)
+        replaced = False
+        try:
+            async with asyncio.timeout(25):
+                tools = await self.pool.list_tools(
+                    server, probe, secrets.token_hex(16), self._public_config(endpoint, key)
+                )
+            if not await self._active(user):
+                raise CredentialError(403, "connector_forbidden", "工作区或账号已停用。")
+            catalog = self._catalog(server, tools, workspace=True)
+            if not {t.name for t in self.registry.catalogs[server].tools} <= {
+                t.name for t in catalog.tools
+            }:
+                raise CredentialError(
+                    409, "missing_tools", "新 Key 缺少现有工具的访问权限，已保留原 Key。"
+                )
+            with self.registry.db() as db:
+                self.vault.save_app_key(
+                    db, server, self.workspace, endpoint.url, endpoint.application, key
+                )
+            replaced = True
+        except CredentialError:
+            raise
+        except Exception as exc:
+            code = exc.code if isinstance(exc, ConnectorError) else "key_check_failed"
+            raise CredentialError(
+                502, code, _AUTH_ERRORS.get(code, "未能验证新 Key。") + " 已保留原 Key。"
+            ) from None
+        finally:
+            try:
+                await self.pool.invalidate(server, None if replaced else probe)
+            finally:
+                self._syncing.discard(server)
+
+    def _catalog(self, server, tools, *, workspace=False):
+        if not workspace:
+            return Catalog(parse(server, snapshot(tools)), self.registry.source, now())
+        if len(tools) > 512:
+            raise ConnectorError("catalog_limit")
+        data = snapshot(tools)
+        if len(json.dumps(data)) > 2_000_000:
+            raise ConnectorError("catalog_limit")
+        specs = parse(server, data)
+        reserved = DIRECT_TOOLS | {
+            "search_tools",
+            "read_result",
+            "read_source",
+            "memory_add",
+            "memory_search",
+            "read_file",
+            "delegate_private_agent",
+        }
+        if any(t.name in reserved for t in specs):
+            raise ConnectorError("duplicate_tool")
+        return Catalog(specs, self.registry.source, now())
+
+    def _publish_endpoint(self, server, endpoint, catalog, user, token):
+        """在单进程事件循环内同步发布。任一步失败都恢复原目录，不留下半注册服务。"""
+        r = self.registry
+        old = r.catalogs, r.tools
+        catalogs = dict(r.catalogs)
+        if endpoint:
+            catalogs[server] = catalog
+        else:
+            catalogs.pop(server)
+        tools = r.index(catalogs)
+        refreshed = False
+        try:
+            with r.db() as db:
+                db.execute("BEGIN IMMEDIATE")
+                if endpoint:
+                    db.execute(
+                        "INSERT INTO connector_endpoints VALUES (?,?,?)",
+                        (server, endpoint.url, int(endpoint.bearer)),
+                    )
+                    r.write_catalog(db, server, r.endpoint_id(endpoint), catalog)
+                    if endpoint.application:
+                        self.vault.save_app_key(
+                            db, server, self.workspace, endpoint.url, endpoint.application, token
+                        )
+                    elif token:
+                        self.vault.bind(db, server, user, token, endpoint.url)
+                else:
+                    for table in (
+                        "connector_endpoints",
+                        "connector_app_keys",
+                        "connector_catalog",
+                        "connector_credentials",
+                        "connector_grants",
+                        "connector_oauth_states",
+                    ):
+                        db.execute(f"DELETE FROM {table} WHERE server=?", (server,))
+                r.catalogs, r.tools = catalogs, tools
+                if self.on_change:
+                    self.on_change(server)
+                    refreshed = True
+        except Exception:
+            r.catalogs, r.tools = old
+            if refreshed:
+                self.on_change(server)
+            raise
+        if endpoint:
+            r.endpoints[server] = self.remotes[server] = endpoint
+            r.ids[server] = r.endpoint_id(endpoint)
+            if endpoint.bearer:
+                self._authorized.add((server, user))
+        else:
+            del r.endpoints[server], self.remotes[server], r.ids[server]
+            self._authorized = {pair for pair in self._authorized if pair[0] != server}
+
+    async def remove_endpoint(self, server: str):
+        if server not in self.registry.endpoints:
+            raise CredentialError(404, "unknown_endpoint", "只能移除本工作区接入的 MCP。")
+        if server in self._syncing:
+            raise CredentialError(409, "sync_in_progress", "服务正在同步，请稍后重试。")
+        self._syncing.add(server)
+        try:
+            self._publish_endpoint(server, None, None, None, None)
+            await self.pool.invalidate(server)
+        finally:
+            self._syncing.discard(server)
 
     async def sync(self, server: str, user: str) -> Catalog:
         """显式刷新单个目录。发现或重新装配失败时，保留上一次成功的版本。"""
@@ -234,7 +483,7 @@ class ConnectorService:
             tools = await self.pool.list_tools(server, user, revision, config)
             if not self.authorized(server, user) or (interactive and not await self._active(user)):
                 raise CredentialError(403, "authorization_required", "个人凭据已解绑。")
-            catalog = Catalog(parse(server, snapshot(tools)), self.registry.source, now())
+            catalog = self._catalog(server, tools, workspace=server in self.registry.endpoints)
             self.registry.save(server, catalog)
             if self.on_change and catalog.tools != old.tools:
                 self.on_change(server)
@@ -245,7 +494,10 @@ class ConnectorService:
             code = exc.code if isinstance(exc, ConnectorError) else "catalog_incompatible"
             self.registry.save(server, replace(old, last_error=code))
             raise CredentialError(
-                502, code, "工具同步失败，请检查连接、工具名称和已绑定的 Agent。已保留原目录。"
+                502,
+                code,
+                _AUTH_ERRORS.get(code, "工具同步失败，请检查连接、工具名称和已绑定的 Agent。")
+                + "已保留原目录。",
             ) from None
         finally:
             self._syncing.discard(server)

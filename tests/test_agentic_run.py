@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from mercury_agent.knowledge import agentic
 from mercury_agent.knowledge.agentic import AgenticRun
 from mercury_agent.knowledge.config import Identity, Problem
 from mercury_agent.knowledge.service import KnowledgeService
@@ -252,19 +251,21 @@ async def test_verifier_can_retrieve_then_require_another_review_and_verificatio
     assert response_data["usage"]["rounds"] == 2
 
 
-async def test_call_budget_never_publishes_unverified_draft(library, monkeypatch):
+async def test_call_budget_never_publishes_unverified_draft(library):
     library.add(RULE)
-    monkeypatch.setattr(agentic, "MAX_CALLS", 1)
+    turn = library.turn()
+    turn.policy = turn.policy.model_copy(update={"rag_calls": 1})
     library.invoke.side_effect = lambda messages: draft(messages, RULE)
-    result = await library.turn().run()
+    result = await turn.run()
     assert result["usage"]["model_calls"] == 1
     assert not result["grounded"] and not result["sources"] and RULE not in result["answer"]
 
 
-async def test_wall_clock_budget_returns_degraded_not_partial_answer(library, monkeypatch):
+async def test_wall_clock_budget_returns_degraded_not_partial_answer(library):
     library.add(RULE)
-    monkeypatch.setattr(agentic, "MAX_SECONDS", 0)
-    result = await library.turn().run()
+    turn = library.turn()
+    turn.policy = turn.policy.model_copy(update={"rag_seconds": 0})
+    result = await turn.run()
     assert result["status"] == "degraded" and not result["sources"]
     assert "时限" in result["warning"]
     library.invoke.assert_not_awaited()

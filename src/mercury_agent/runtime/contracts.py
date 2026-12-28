@@ -50,5 +50,6 @@ class RuntimeFactory(Protocol):
         approval_required_tools: Sequence[str],
         checkpointer: Any,
         skills_root: Path,
+        policy_key: str | None = None,
     ) -> AgentRuntime:
         """构造并返回统一接口下的运行时。"""

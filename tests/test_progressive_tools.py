@@ -11,14 +11,18 @@ from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.errors import GraphRecursionError
 
 from mercury_agent.agent_definitions import AgentDefinition
+from mercury_agent.application.run_policy import RunPolicies
+from mercury_agent.application.services import AgentRuntimeService
 from mercury_agent.connectors.budget import ToolResultBudget, budget_messages
 from mercury_agent.connectors.config import ConnectorSettings
 from mercury_agent.connectors.context import as_user
 from mercury_agent.connectors.results import RESULT_KEY, ResultStore
 from mercury_agent.connectors.selection import ToolSelectorMiddleware
 from mercury_agent.connectors.service import ConnectorService
+from mercury_agent.core.errors import AgentStepLimitError
 from mercury_agent.infra.runtime_factories import DeepAgentsRuntimeFactory, ReActRuntimeFactory
 
 FILE = "local_filesystem_read_text_file"
@@ -48,7 +52,7 @@ class Model(BaseChatModel):
         elif step == 3:
             ref = re.search(r"result_id=(\w+) offset=0 next_offset=(\d+)", last.text)
             assert ref, last
-            name, args = "read_result", {"result_id": ref[1], "offset": int(ref[2]), "limit": 25}
+            name, args = "read_result", {"result_id": ref[1], "offset": int(ref[2]), "limit": 6000}
         else:
             return ChatResult(generations=[ChatGeneration(message=AIMessage("完成"))])
         msg = AIMessage("", tool_calls=[{"id": f"t{step}", "name": name, "args": args}])
@@ -107,6 +111,9 @@ async def test_discover_call_page_and_reset(tmp_path, factory):
             assert model.seen[1] == {"search_tools", FILE}
             assert "read_result" in model.seen[2]
             assert "分页成功" in model.turns[3][-1].text
+            assert (
+                len(model.turns[3][-1].text.split("\n", 1)[1]) == settings.tool_inline_chars - 160
+            )
             assert calls == [("local_filesystem", "alice", "read_text_file", {"path": "sample"})]
             for record in saver.list(cfg):
                 assert "secret-tail" not in repr(record)
@@ -118,6 +125,73 @@ async def test_discover_call_page_and_reset(tmp_path, factory):
                 {"messages": [HumanMessage("天气预报")]}, config=cfg, context={"user_id": "alice"}
             )
             assert model.seen[-1] == {"search_tools"}
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("threshold", [3, 9])
+async def test_managed_agent_finishes_at_its_tool_threshold(tmp_path, stream, threshold):
+    from langchain_core.tools import tool
+
+    @tool
+    def lookup(page: int) -> str:
+        """Read one test page."""
+        return f"page {page}"
+
+    class PagingModel(Model):
+        def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+            used = sum(isinstance(m, ToolMessage) for m in messages)
+            if "本轮工具调用已达上限" in messages[0].text:
+                assert not used and isinstance(messages[-1], HumanMessage)
+                assert all(f"page {i}" in messages[-1].text for i in range(threshold))
+                assert f"page {threshold}" not in messages[-1].text
+                msg = AIMessage("已根据资料汇总")
+            else:
+                msg = AIMessage(
+                    "", tool_calls=[{"id": f"p{used}", "name": "lookup", "args": {"page": used}}]
+                )
+            return ChatResult(generations=[ChatGeneration(message=msg)])
+
+    policies = RunPolicies(tmp_path / "limits.json", 12000, 5840)
+    runtime = DeepAgentsRuntimeFactory(policies=policies).create(
+        definition=AgentDefinition(
+            name="general",
+            version="1",
+            model="fake",
+            runtime_type="deepagents",
+            managed=True,
+            system_prompt="test",
+            tool_names=["lookup"],
+            skill_names=[],
+        ),
+        model=PagingModel(),
+        tools=[lookup],
+        skill_sources=[],
+        approval_required_tools=[],
+        checkpointer=InMemorySaver(),
+        skills_root=tmp_path,
+    )
+    if threshold != 9:
+        policies.save("general", 0, {"tool_calls": threshold})
+    service = AgentRuntimeService(runtime)
+    if stream:
+        events = [event async for event in service.stream_events("读取多页资料", "chat")]
+        assert any(d.get("delta") == "已根据资料汇总" for _, d in events)
+    else:
+        assert (await service.chat("读取多页资料", "chat")).answer == "已根据资料汇总"
+
+
+async def test_graph_limit_is_reported_separately_from_model_failure():
+    class Exhausted:
+        async def aget_state(self, config):
+            return None
+
+        async def astream_events(self, *args, **kwargs):
+            yield {"event": "on_chain_start"}
+            raise GraphRecursionError("out of steps")
+
+    with pytest.raises(AgentStepLimitError):
+        async for _ in AgentRuntimeService(Exhausted()).stream_events("测试", "thread"):
+            pass
 
 
 def test_page_boundaries_expiry_quota_and_scope(tmp_path):
@@ -274,7 +348,10 @@ async def test_reader_rechecks_access_and_limits_page_size(tmp_path):
     )
     read = guard.tools[0].coroutine
     with as_user("alice"):
-        assert len((await read(ref, runtime, limit=10**9)).split("\n", 1)[1]) == 2000
+        assert (
+            len((await read(ref, runtime, limit=10**9)).split("\n", 1)[1])
+            == guard.inline_limit - 160
+        )
         granted.clear()
         assert "不可用" in await read(ref, runtime)
         granted.add(FILE)

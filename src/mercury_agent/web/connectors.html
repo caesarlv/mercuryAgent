@@ -62,6 +62,16 @@ dialog{width:min(420px,92vw);color:var(--ink)}
 dialog::backdrop{background:#00000026;backdrop-filter:blur(5px)}
 dialog p,dialog input{margin:13px 0}
 dialog input{width:100%}
+#remote{width:min(460px,94vw);max-height:92dvh}
+#remote label{display:block;margin-top:16px}
+#remote input,#remote select{display:block;margin:6px 0;width:100%;font-weight:400}
+#remote .actions{justify-content:flex-end;margin-top:22px}
+#remoteStatus:not(:empty){margin-top:12px;padding:10px 12px;background:var(--soft);border-radius:10px}
+#addRemote{padding:5px 9px;font-size:13px}
+#remoteFields>small{line-height:1.6}
+#remoteIntro{margin:6px 0 16px}
+#remoteOutcome{padding:14px 0;line-height:1.8;overflow-wrap:anywhere}
+#remoteOutcome strong{display:block;margin-bottom:6px}
 
 .head,.panelhead,.tool,.agentbar,.tabs,.titleline,.blocktitle{display:flex;align-items:center;gap:12px;min-width:0}
 .head {margin-bottom:22px;flex-wrap:wrap}
@@ -232,7 +242,7 @@ section+section{margin-top:18px}
         <div id="draftbar" class="row draftbar" hidden><small id="draftState"></small><button class="push" id="discard">放弃</button><button class="primary" id="save">保存配置</button></div>
       </section>
       <div class="side">
-        <section><div class="panelhead"><h2>服务与凭据</h2><small id="count"></small></div><div id="services"></div></section>
+        <section><div class="panelhead"><h2>服务与凭据</h2><button id="addRemote" type="button" hidden>＋ 接入 MCP</button></div><small id="count"></small><div id="services"></div></section>
         <section><div class="panelhead"><h2>调用与上下文预算</h2><span class="badge">当前环境</span></div>
           <div id="budget"></div>
           <details><summary>大结果如何处理？</summary><p id="storageInfo"></p></details>
@@ -263,15 +273,39 @@ section+section{margin-top:18px}
     <small>使用 DeepAgents，初始关闭个人记忆。<span id="libraryHint"></span></small>
     <div class="actions"><button type="button" id="cancelPublish">取消</button><button type="submit" class="primary">创建并启用</button></div>
   </form></dialog>
+  <dialog id="remote" aria-labelledby="remoteTitle">
+    <form id="remoteForm" autocomplete="off">
+      <h2 id="remoteTitle">接入 MCP 服务</h2>
+      <p id="remoteIntro">接入后，工作区成员可查看工具目录。选择工具并保存到 Agent 后，才可按需调用。</p>
+      <fieldset id="remoteFields">
+        <label>服务地址<input type="url" id="remoteURL" placeholder="https://mcp.example.com/mcp" maxlength="1024" spellcheck="false" required></label>
+        <small>使用公网 HTTPS 的 Streamable HTTP 地址，请勿附带密钥。</small>
+        <label>服务标识<input id="remoteName" placeholder="例如，docs" maxlength="31" pattern="[a-z][a-z0-9_]{0,30}" title="以小写英文字母开头，只能包含小写字母、数字和下划线" required></label>
+        <small id="prefixHint">用作工具名前缀，保存后无法修改。</small>
+        <label>凭据归属<select id="remoteAuth"><option value="public">无需认证</option><option value="application">应用共享 · 当前工作区</option><option value="bearer">个人授权 · Bearer</option></select></label>
+        <label id="deliveryField" hidden>发送方式<select id="delivery"><option value="bearer">请求头 · Authorization Bearer</option><option value="x-api-key">请求头 · X-API-Key</option><option value="query">查询参数 · key</option></select></label>
+        <label id="remoteSecret" hidden><span id="remoteSecretLabel">个人令牌</span><input type="password" id="remoteToken" autocomplete="new-password" maxlength="16384"></label>
+        <small id="remoteHelp"></small>
+        <small id="amapHelp" hidden><a href="https://lbs.amap.com/api/mcp-server/create-project-and-key" target="_blank" rel="noopener noreferrer">如何创建高德 Web 服务 Key ↗</a></small>
+      </fieldset>
+      <div id="remoteOutcome" hidden></div>
+      <small id="remoteStatus" role="status" aria-live="polite"></small>
+      <div class="actions">
+        <button type="button" id="cancelRemote">取消</button>
+        <button type="submit" class="primary" id="submitRemote">连接并发现工具</button>
+        <button type="button" class="primary" id="pickRemote" hidden>选择工具</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="credential" aria-labelledby="tokenTitle">
     <form id="credentialForm" autocomplete="off">
       <h2 id="tokenTitle">绑定第三方令牌</h2>
       <p id="tokenHelp"></p>
-      <label for="token">连接器的 Bearer 令牌</label>
+      <label for="token" id="bindingLabel">连接器的 Bearer 令牌</label>
       <input type="password" id="token" autocomplete="off" required placeholder="输入服务商提供的令牌">
       <div class="row">
         <button class="push" type="button" id="cancelToken">取消</button>
-        <button type="submit" class="primary">绑定</button>
+        <button type="submit" class="primary" id="bindingSubmit">绑定</button>
       </div>
     </form>
   </dialog>
@@ -354,11 +388,12 @@ function renderService(item, own) {
   }
   const card = node("article", null, "service");
   const title = node("div", null, "titleline");
-  const auth = {oauth:"OAuth",bearer:"个人令牌",service:"内置"}[item.auth];
-  const status = item.auth === "service" ? "已配置" : item.authorized ? "已绑定" : "待绑定";
+  const auth = {oauth:"OAuth",bearer:"个人令牌",application:"应用共享",service:"内置",public:"无需认证"}[item.auth];
+  const status = ["service","public","application"].includes(item.auth) ? "已配置" : item.authorized ? "已绑定" : "待绑定";
   const info = node("div");
   info.append(node("strong", label[name] || name),node("small",[item.tool_count+" 个工具", item.transport === "stdio" ? "stdio" : "HTTP",auth].join(" · ")));
   title.append(icon(name),info,node("span",status,"badge "+(item.authorized?"good":"warn")));
+  if(item.host)info.append(node("small",item.host));
   card.append(title);
   if (item.last_error) card.append(node("small", "上次同步失败 · " + item.last_error, "error"));
   const actions = node("div", null, "actions");
@@ -367,7 +402,17 @@ function renderService(item, own) {
   if (view.admin) {
     if (own && item.authorized) button(actions, "同步目录", () => update("/sync", "POST", null, "目录已同步。"));
   }
-  if (own && item.auth !== "service") {
+  if(own && view.admin && item.auth==="application")button(actions,"更换应用 Key",()=>{
+    if(!discardOK())return;
+    binding=endpoint+"/servers/"+encodeURIComponent(name)+"/app-key";
+    el("tokenTitle").textContent="更换应用 Key";
+    el("tokenHelp").textContent="新 Key 将发送至 "+item.host+" 验证。成功后，本工作区所有使用该服务的 Agent 将切换到新 Key。";
+    el("bindingLabel").textContent="新的应用 Key";
+    el("token").placeholder="验证失败会保留原 Key";
+    el("bindingSubmit").textContent="验证并更换";
+    el("credential").showModal();
+  });
+  if (own && ["bearer","oauth"].includes(item.auth)) {
     if (!view.authenticated) card.append(node("small", "请先在服务端启用账号登录。"));
     else {
       if (item.auth === "oauth") button(actions, item.authorized ? "重新授权" : "开始授权", () => run(async () => {
@@ -384,8 +429,12 @@ function renderService(item, own) {
       }, "正在获取授权地址…"), "primary");
       else button(actions, item.authorized ? "更换令牌" : "绑定令牌", () => {
         if (!discardOK()) return;
-        binding = path;
-        el("tokenHelp").textContent = "仅为 " + view.actor + " 绑定 " + name + "。令牌由服务端保存，请勿填写 Mercury 密码。";
+        binding = path+"/credential";
+        el("tokenTitle").textContent="绑定个人令牌";
+        el("bindingLabel").textContent="连接器的 Bearer 令牌";
+        el("bindingSubmit").textContent="绑定";
+        el("token").placeholder="输入服务商提供的令牌";
+        el("tokenHelp").textContent = "仅为当前账号绑定 " + name + "。" + (item.host?"令牌会发送到 "+item.host+"。":"") + "请勿填写 Mercury 密码。";
         el("credential").showModal();
       }, "primary");
       if (item.authorized) button(actions, "解除绑定", () => {
@@ -393,6 +442,14 @@ function renderService(item, own) {
       }, "danger");
     }
   }
+  if(item.managed && own && view.admin) button(actions,"移除",()=>{
+    if(!discardOK()||!confirm("从本工作区移除 "+name+"？该服务的工具目录和关联凭据都会被清除。"))return;
+    run(async()=>{
+      await api(endpoint+"/servers/"+encodeURIComponent(name),"DELETE");
+      await refresh();
+      return "已移除 "+name+"。";
+    },"正在移除服务…");
+  },"danger");
   if (actions.childElementCount) card.append(actions);
   return card;
 }
@@ -452,6 +509,7 @@ async function refresh(userId=view?.user_id || workspaceAccount.id) {
     (data.authenticated ? "已登录工作区" : "本地学习模式") + (data.admin && own ? " · 管理员" : "") :
     "查看其他账号的连接状态和调用记录，不会切换当前用户。";
   el("inspect").hidden = !data.admin;
+  el("addRemote").hidden=!(own && myself && data.admin && data.authenticated);
   el("switchUser").hidden = !data.admin || myself;
   el("logTitle").textContent=workspaceAccount.label(data.user_id)+" · 最近 50 条";
   renderBudget(data.limits);
@@ -480,13 +538,119 @@ el("credentialForm").onsubmit = event => {
   if (!token) return;
   el("token").value = "";
   el("credential").close();
+  const shared=binding.endsWith("/app-key");
   run(async () => {
-    await api(binding + "/credential", "PUT", {token});
+    await api(binding, "PUT", shared?{app_key:token}:{token});
     await refresh();
-    return "已绑定凭据。";
-  }, "正在绑定…");
+    return shared?"已更新当前工作区的应用 Key。":"已绑定凭据。";
+  }, shared?"正在验证新 Key…":"正在绑定…");
 };
 /* MERCURY_CONNECTOR_CONFIG */
+const remoteDialog=el("remote"), remoteForm=el("remoteForm");
+let suggested="",connecting=false,amap=false;
+remoteForm.addEventListener("input",()=>{
+  if(!connecting)el("remoteStatus").textContent="";
+});
+function updateRemoteHelp(){
+  const shared=el("remoteAuth").value==="application",secret=el("remoteAuth").value!=="public";
+  el("remoteAuth").disabled=amap;
+  el("deliveryField").hidden=!shared||amap;
+  el("remoteSecret").hidden=!secret || !view.vault_enabled;
+  el("remoteToken").required=secret && view.vault_enabled;
+  el("remoteSecretLabel").textContent=amap?"高德 Web 服务 Key":shared?"应用 Key":"个人 Bearer 令牌";
+  el("remoteToken").placeholder=amap?"填写 Key，请勿填写安全密钥":shared?"填写应用凭据":"只填令牌，不含 Bearer 前缀";
+  el("amapHelp").hidden=!amap;
+  el("submitRemote").disabled=secret && !view.vault_enabled;
+  el("remoteHelp").textContent=!secret?"仅接入你信任的服务。连接时只读取工具目录。":
+    !view.vault_enabled?"此环境尚未启用凭据加密，请联系部署管理员。":
+    shared?(amap?"已识别高德地图，自动使用 key 参数。":"")+"当前工作区共用应用额度，成员无需单独绑定。":
+    "令牌加密保存，仅供当前账号使用。其他成员需要各自绑定。";
+  const key=el("remoteName").value.trim();
+  el("prefixHint").textContent=key ? "工具命名示例  "+key+"_search，保存后标识不可修改。":"用作工具名前缀，保存后无法修改。";
+}
+el("remoteURL").oninput=()=>{
+  const name=el("remoteName");
+  let parsed;
+  try{parsed=new URL(el("remoteURL").value)}catch{}
+  const host=parsed?.hostname||"";
+  el("remoteToken").value="";
+  if(amap){el("remoteAuth").value="public";el("delivery").value="bearer"}
+  amap=parsed?.origin==="https://mcp.amap.com"&&!parsed.username&&!parsed.password;
+  if(amap){
+    el("remoteAuth").value="application";
+    el("delivery").value="query";
+    if(parsed.searchParams.has("key")){
+      el("remoteToken").value=parsed.searchParams.get("key");
+      parsed.searchParams.delete("key");
+      el("remoteURL").value=parsed.href;
+    }
+  }
+  if(!name.value || name.value===suggested){
+    suggested=(host.split(".").find(part=>!["www","mcp","api"].includes(part))||"")
+      .replace(/[^a-z0-9_]/g,"_").replace(/^[^a-z]+/,"").slice(0,31);
+    name.value=suggested;
+  }
+  updateRemoteHelp();
+};
+el("remoteName").oninput=updateRemoteHelp;
+el("remoteAuth").onchange=()=>{el("remoteToken").value="";updateRemoteHelp()};
+el("addRemote").onclick=()=>{
+  if(!discardOK())return;
+  remoteForm.reset();
+  amap=false;
+  suggested="";
+  el("remoteStatus").textContent="";
+  el("remoteTitle").textContent="接入 MCP 服务";
+  el("remoteIntro").hidden=el("remoteFields").hidden=el("submitRemote").hidden=false;
+  el("remoteOutcome").hidden=el("pickRemote").hidden=true;
+  el("cancelRemote").textContent="取消";
+  updateRemoteHelp();
+  remoteDialog.showModal();
+  el("remoteURL").focus();
+};
+el("cancelRemote").onclick=()=>remoteDialog.close();
+remoteDialog.oncancel=event=>{if(connecting)event.preventDefault()};
+remoteDialog.onclose=()=>remoteForm.reset();
+remoteForm.onsubmit=async event=>{
+  event.preventDefault();
+  if(connecting||el("remoteFields").hidden)return;
+  const name=el("remoteName").value.trim(), url=el("remoteURL").value.trim();
+  const data={name,url}, status=el("remoteStatus");
+  const bearer=el("remoteAuth").value==="bearer";
+  const shared=el("remoteAuth").value==="application";
+  if(shared){
+    data.app_key=el("remoteToken").value.trim();
+    data.delivery=el("delivery").value;
+  }
+  if(bearer)data.token=el("remoteToken").value.trim().replace(/^Bearer\s+/i,"");
+  el("remoteToken").value="";
+  connecting=el("remoteFields").disabled=el("submitRemote").disabled=el("cancelRemote").disabled=true;
+  status.className="";
+  status.textContent="正在连接服务并读取工具目录…";
+  let saved=false;
+  try{
+    const result=await api(endpoint+"/servers","POST",data);
+    saved=true;
+    el("remoteTitle").textContent="已接入 "+result.server;
+    el("remoteIntro").hidden=el("remoteFields").hidden=el("submitRemote").hidden=true;
+    el("cancelRemote").textContent="完成";
+    const box=el("remoteOutcome");
+    box.hidden=false;
+    box.replaceChildren(node("strong","发现 "+result.tool_count+" 个工具"),
+      node("small",result.tools.slice(0,4).join(" · ")+(result.tool_count>4?" …":"")));
+    await refresh();
+    status.textContent=editable()?"选择需要的工具加入当前草稿，保存后生效。":"可查看工具，或切换到你能编辑的 Agent 配置。";
+    el("pickRemote").hidden=false;
+    el("pickRemote").textContent=editable()?"选择工具":"查看工具";
+    el("pickRemote").onclick=()=>{remoteDialog.close();picker(name)};
+  }catch(error){
+    status.className="error";
+    status.textContent=saved?"服务已接入，页面未能刷新。请关闭后刷新状态。":
+      (error.message||"连接失败，请重试。")+(bearer?" 重试时请重新填写令牌。":shared?" 重试时请重新填写 Key。":"");
+  }finally{
+    connecting=el("remoteFields").disabled=el("submitRemote").disabled=el("cancelRemote").disabled=false;
+  }
+};
 run(async () => {
   const target = new URLSearchParams(location.search).get("user_id");
   try {

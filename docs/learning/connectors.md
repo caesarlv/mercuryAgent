@@ -104,9 +104,56 @@ CONNECTOR_SYNC_SERVERS='["weather"]'
 - 文件工作目录与天气收藏按租户和用户隔离。天气服务从认证后的服务请求头读取租户与账号哈希，收藏保存在该租户的 `connector-users/<账号 ID 哈希>/weather/.weather-mcp/locations.json`。
 - 连接器页的 `actor_id` 是当前用户，管理员可用 `user_id` 查看另一账号的记录。Agent 预览仍需要本人身份。无密钥模式只适用于可信本机，访问个人远程资料前请配置 `CONNECTOR_ACCESS_KEYS`。
 
-### 远程 MCP 授权
+### 从页面接入远程 MCP
 
-接入个人远程工具请阅读 [OAuth 与个人令牌实操](connector-oauth.md)。管理员固定配置 HTTPS Streamable HTTP 地址，普通请求没有传入命令或任意 URL 的入口。需要同时满足以下条件。
+工作区管理员在「连接器 → 服务与凭据 → ＋ 接入 MCP」粘贴服务商的公网 HTTPS 地址。默认使用 443 端口，仅支持 Streamable HTTP。标识仅用于工具前缀，支持小写字母、数字和下划线，以字母开头。公开服务无需凭据。应用共享使用工作区独立密文，管理员可以验证并更换凭据。个人令牌只绑定当前成员。部署脚本 `deploy/install-mcp.sh` 会在尚未配置时生成 `CONNECTOR_VAULT_KEY`，请保留此密钥以便重启后解密。
+
+```mermaid
+sequenceDiagram
+    actor A as 工作区管理员
+    participant H as Mercury
+    participant M as 远程 MCP
+    participant D as 工作区数据库
+    A->>H: 提交地址、标识、凭据归属和可选凭据
+    H->>H: 核对身份、地址和工具命名空间
+    H->>M: initialize
+    H->>M: tools/list
+    M-->>H: 工具名称、说明、参数定义
+    alt 目录有效
+        H->>D: 保存服务、目录和对应范围的凭据密文
+        H-->>A: 显示已发现工具
+        A->>H: 勾选并保存到目标 Agent
+    else 连接或目录校验失败
+        H-->>A: 提示原因，不保留失败的接入
+    end
+```
+
+工具按需发现，接入本身不会调用业务工具。冷启动只读目录。服务更新后点「同步目录」，同步失败保留原目录。移除前须先从相关 Agent 和子 Agent 解除绑定。移除将删除此工作区内该服务的目录及关联凭据，不影响外部服务本身。
+
+### 以高德地图为例
+在[高德开放平台](https://lbs.amap.com/api/mcp-server/create-project-and-key)的应用下创建 Web 服务 Key。填写 `https://mcp.amap.com/mcp` 后，页面会自动选择应用共享。Key 放在单独的密码框中，Mercury 对高德发起请求时按[官方接入方式](https://lbs.amap.com/api/mcp-server/gettingstarted)加入 `key` 查询参数。其他工作区需要独立配置，操作记录仍归实际发起调用的用户。应用共享也支持 Authorization Bearer 和 X-API-Key 请求头。
+
+```mermaid
+sequenceDiagram
+    actor U as 成员
+    participant A as Agent
+    participant H as Mercury
+    participant M as 高德 MCP
+    U->>A: 查询乘车路线
+    A->>H: search_tools 查找路线工具
+    H->>H: 按 Agent 绑定及当前成员权限筛选
+    H-->>A: 候选工具和参数
+    A->>H: 选择工具，提交起终点
+    H->>H: 检查审批，读取本工作区应用 Key
+    H->>M: tools/call
+    M-->>H: 路线结果
+    H-->>A: 返回预算内的内容，按成员记录调用
+    A-->>U: 说明路线和换乘方式
+```
+
+### 部署配置中的远程 MCP 授权
+
+OAuth 服务和既有静态配置请阅读 [OAuth 与个人令牌实操](connector-oauth.md)。管理员固定配置 HTTPS Streamable HTTP 地址，工具调用请求不能提供命令或改写地址。需要同时满足以下条件。
 
 1. `CONNECTOR_ACCESS_KEYS` 使用用户表的实际 ID 映射到独立登录密钥。开启后 `/api/v1` 需要登录，OAuth 回调使用独立校验。工作台用工作区账号密码换取有效期 7 天的网页登录会话。刷新或跳转时自动恢复，在账号菜单可切换或退出。Swagger 可通过 Authorize 输入密钥。健康检查仍可探测。
 2. 用户自己通过 OAuth 或个人令牌绑定外部身份。凭据与临时 PKCE 校验串使用单独的 Fernet 密钥加密。不要把密钥放入 Agent 配置、聊天、Git 或浏览器存储。

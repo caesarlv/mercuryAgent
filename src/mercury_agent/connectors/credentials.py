@@ -183,6 +183,34 @@ class CredentialVault:
                 is not None
             )
 
+    def save_app_key(
+        self, db, server: str, workspace: str, url: str, delivery: str, key: str
+    ) -> None:
+        """独立于个人授权，其生命周期跟随工作区服务。"""
+        revision = secrets.token_hex(16)
+        sealed = self._seal(
+            server,
+            "workspace:" + workspace,
+            revision,
+            {"url": url, "delivery": delivery, "key": key},
+        )
+        db.execute(
+            "INSERT OR REPLACE INTO connector_app_keys (server,delivery,revision,payload) "
+            "VALUES (?,?,?,?)",
+            (server, delivery, revision, sealed),
+        )
+
+    def app_key(self, server: str, workspace: str, url: str, delivery: str) -> tuple[str, str]:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT server, revision, payload FROM connector_app_keys WHERE server=?", (server,)
+            ).fetchone()
+        if row:
+            data = self._open({**dict(row), "user_id": "workspace:" + workspace}, row["revision"])
+            if data.get("url") == url and data.get("delivery") == delivery and data.get("key"):
+                return data["key"], row["revision"]
+        raise CredentialError(409, "missing_app_key", "请联系工作区管理员检查应用 Key。")
+
     def bindings(self) -> set[tuple[str, str]]:
         """启动时仅恢复已绑定的 (连接器, 账号) 索引，不读取令牌。"""
         if not self.enabled:
@@ -213,15 +241,22 @@ class CredentialVault:
         )
         return revision
 
-    def put(self, server: str, user_id: str, token: str, *, audience: str = "") -> None:
-        """手工录入 Bearer 令牌。不能用于保存浏览器 Cookie 或第三方登录密码。"""
+    @staticmethod
+    def validate_token(token: str) -> None:
         if len(token) > 16384 or not _BEARER.fullmatch(token):
             raise CredentialError(422, "invalid_token", "请提供有效的 Bearer 令牌。")
+
+    def bind(self, db, server: str, user_id: str, token: str, audience: str) -> None:
+        self.validate_token(token)
+        self._save(db, server, user_id, {"access_token": token, "audience": audience})
+        db.execute(
+            "DELETE FROM connector_oauth_states WHERE server=? AND user_id=?", (server, user_id)
+        )
+
+    def put(self, server: str, user_id: str, token: str, *, audience: str = "") -> None:
+        """手工录入 Bearer 令牌。不能用于保存浏览器 Cookie 或第三方登录密码。"""
         with self._db(write=True) as db:
-            self._save(db, server, user_id, {"access_token": token, "audience": audience})
-            db.execute(
-                "DELETE FROM connector_oauth_states WHERE server=? AND user_id=?", (server, user_id)
-            )
+            self.bind(db, server, user_id, token, audience)
 
     def revoke(self, server: str, user_id: str) -> None:
         """清除本地授权及未完成的授权流程，第三方账号的撤权由服务商处理。"""

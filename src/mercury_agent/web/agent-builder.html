@@ -199,7 +199,7 @@ textarea{resize:vertical;line-height:1.7}input[type=checkbox]{accent-color:var(-
 </div>
 <details id="configInspector" class="inspector" open><summary><svg class="builderIcon" aria-hidden="true"><use href="#icon-inspector"/></svg>配置预览<svg class="chevron builderIcon" aria-hidden="true"><use href="#icon-chevron"/></svg></summary>
 <div class="previewHead"><small>运行时 · DeepAgents</small><h2 id="previewName">新 Agent</h2></div>
-<div class="previewBody"><dl><div><dt>个人记忆</dt><dd id="previewMemory"></dd></div><div><dt>模型</dt><dd id="previewModel">待选择</dd></div><div><dt>Skills</dt><dd id="previewSkills">未绑定</dd></div><div><dt>工具</dt><dd id="previewTools">未绑定</dd></div><div><dt>知识库</dt><dd id="previewKb">未绑定</dd></div><div><dt>私有子 Agent</dt><dd id="previewPrivate">未配置</dd></div></dl></div></details>
+<div class="previewBody"><a hidden id="runSettingsLink">运行参数 ↗</a><dl><div><dt>个人记忆</dt><dd id="previewMemory"></dd></div><div><dt>模型</dt><dd id="previewModel">待选择</dd></div><div><dt>Skills</dt><dd id="previewSkills">未绑定</dd></div><div><dt>工具</dt><dd id="previewTools">未绑定</dd></div><div><dt>知识库</dt><dd id="previewKb">未绑定</dd></div><div><dt>私有子 Agent</dt><dd id="previewPrivate">未配置</dd></div></dl></div></details>
 </form></main>
 <dialog id="toolDialog" aria-labelledby="pickerTitle">
   <div class="picker editorSheet">
@@ -641,6 +641,8 @@ $("builderMaterials").addEventListener("buildermaterialschanged",event=>{
  $("privateLibraryDetail").hidden=!$("privateKnowledge").checked&&!ownedBase&&!event.detail.pending;
 });
 function populateEdit(agent){
+ $("runSettingsLink").href="/admin/runtime?"+new URLSearchParams({agent:agent.name});
+ $("runSettingsLink").hidden=false;
  original=agent;privateAgents=[...(agent.private_agents||[])];
  $("name").value=agent.display_name||agent.name;
  $("model").value=agent.model;$("prompt").value=agent.system_prompt;

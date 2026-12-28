@@ -123,3 +123,9 @@ async def management_page(request: Request) -> HTMLResponse:
     """操作权限由管理 API 按当前账号和目标租户独立校验。"""
     page = files("mercury_agent").joinpath("web/management.html").read_text("utf-8")
     return _page(request, page)
+
+
+@router.get("/admin/runtime", response_class=HTMLResponse)
+async def run_settings_page(request: Request) -> HTMLResponse:
+    page = files("mercury_agent").joinpath("web/run-settings.html").read_text("utf-8")
+    return _page(request, page)

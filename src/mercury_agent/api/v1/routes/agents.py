@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 
 from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, ConfigDict, Field
 
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
@@ -259,3 +260,63 @@ async def update_agent(
     return AgentDefinitionView.model_validate(
         services.agent.definition(name, user_id=user_id).model_dump()
     )
+
+
+class RunSettingsUpdate(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    revision: int = Field(ge=0)
+    overrides: dict[str, int]
+
+
+def _run_settings_target(services, user_id, agent, child, *, write):
+    actor = selected_actor(user_id)
+    if services.run_policies is None:
+        raise HTTPException(503, "运行配置尚未就绪")
+    if not agent:
+        if child:
+            raise HTTPException(422, "请选择子 Agent 所属的父 Agent")
+        if write and not services.agent.can_manage_shared(actor):
+            raise HTTPException(403, "仅管理员可修改工作区默认值")
+        return None, services.agent.can_manage_shared(actor)
+    definition = (
+        services.agent.editable_definition(agent, user_id=actor)
+        if write
+        else services.agent.definition(agent, user_id=actor)
+    )
+    editable = definition.owner_id == actor or (
+        definition.owner_id is None and services.agent.can_manage_shared(actor)
+    )
+    if child:
+        if not any(item.name == child for item in definition.private_agents):
+            raise HTTPException(404, "该私有子 Agent 不存在")
+        return agent + "/" + child, editable
+    return agent, editable
+
+
+@router.get("/runtime/settings")
+def get_run_settings(
+    services: ApplicationServicesDep,
+    user_id: str | None = None,
+    agent: str | None = None,
+    child: str | None = None,
+):
+    key, editable = _run_settings_target(services, user_id, agent, child, write=False)
+    return services.run_policies.view(key) | {"editable": editable}
+
+
+@router.put("/runtime/settings")
+def save_run_settings(
+    body: RunSettingsUpdate,
+    request: Request,
+    services: ApplicationServicesDep,
+    user_id: str | None = None,
+    agent: str | None = None,
+    child: str | None = None,
+):
+    if request.headers.get("sec-fetch-site") == "cross-site":
+        raise HTTPException(403, "请从当前工作台保存配置")
+    key, _ = _run_settings_target(services, user_id, agent, child, write=True)
+    try:
+        return services.run_policies.save(key, body.revision, body.overrides) | {"editable": True}
+    except ValueError:
+        raise HTTPException(422, "请检查参数范围和运行时类型") from None

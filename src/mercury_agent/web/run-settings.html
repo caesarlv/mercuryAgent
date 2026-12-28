@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>运行参数 · Mercury</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf9f6;color:#292622;font:15px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(900px,92vw);margin:32px auto 76px}main a{color:#85452f}h1{font-size:32px;letter-spacing:-.04em;margin:12px 0 16px}
+.scope,.field,.bar{display:flex;align-items:center;gap:14px}.scope{margin:18px 0 22px;flex-wrap:wrap}main select,main input,main button{font:inherit;color:inherit;border:1px solid #d7d2ca;border-radius:8px;padding:7px 10px;background:white}
+select{max-width:100%}.fields{background:white;border:1px solid #ddd8d0;border-radius:16px;padding:0 20px}.field{padding:17px 0;display:grid;grid-template-columns:minmax(150px,1fr) 102px 116px;gap:16px}.field+.field{border-top:1px solid #eeeae4}.field small,main p{color:#68635b}.field small{display:block;margin-top:3px}.field input[type=number]{width:100%;font-variant-numeric:tabular-nums}.field input:disabled{background:#f6f5f1;color:#635e57}.mode{font-size:13px;white-space:nowrap}.bar{flex-wrap:wrap;justify-content:flex-end;margin-top:18px}.bar span{margin-right:auto}.bar button{cursor:pointer}.bar button:disabled{opacity:.5;cursor:default}.bar .save{background:#a54930;color:white;border-color:#a54930}#status{font-size:14px}#status.error{color:#a32d23}main :focus-visible{outline:3px solid #c27759;outline-offset:2px}
+@media(max-width:580px){.field{grid-template-columns:1fr auto;gap:8px}.explain{grid-column:1/-1}.field input[type=number]{max-width:120px}.bar{justify-content:flex-start}.bar span{width:100%}}
+</style></head><body><!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
+<main><a href="/admin">管理后台</a><h1>运行参数</h1>
+<div class="scope"><label for="scope">配置对象</label><select id="scope" disabled><option>正在加载…</option></select></div>
+<form id="policy"><div id="fields"></div><div class="bar"><span id="status" role="status" aria-live="polite"></span><button type="button" id="reload" hidden>重新加载</button><button type="button" id="reset" disabled>全部恢复继承</button><button class="save" id="save" disabled>保存参数</button></div></form></main>
+<script>
+const byId=id=>document.getElementById(id);
+const chooser=byId("scope"), form=byId("policy");
+let data=null, selected="", busy=false, controls=new Map();
+const query=new URLSearchParams(location.search);
+const scopeKey=(name,child)=>JSON.stringify([name||"",child||""]);
+function params(key){
+  const [agent,child]=JSON.parse(key), p=new URLSearchParams({user_id:workspaceAccount.id});
+  if(agent)p.set("agent",agent);
+  if(child)p.set("child",child);
+  return p;
+}
+function feedback(text,error=false){byId("status").textContent=text;byId("status").className=error?"error":""}
+async function request(url,options){
+  const response=await fetch(url,{cache:"no-store",...options});
+  const result=await response.json();
+  if(!response.ok)throw Object.assign(new Error(result.error?.message||(typeof result.detail==="string"?result.detail:"请求失败，请重新加载。")),{status:response.status});
+  return result;
+}
+function overrides(){
+  return Object.fromEntries([...controls].filter(([,c])=>c.toggle.checked).map(([key,c])=>[key,c.input.valueAsNumber]));
+}
+function dirty(){
+  if(!data)return false;
+  const values=overrides();
+  return Object.keys(values).length!==Object.keys(data.overrides).length||
+    Object.entries(values).some(([k,v])=>v!==data.overrides[k]);
+}
+function buttons(){
+  byId("save").disabled=busy||!data?.editable||!dirty()||!form.checkValidity();
+  byId("reset").disabled=busy||!data?.editable||!Object.keys(overrides()).length;
+}
+function draw(){
+  controls=new Map();
+  const root=byId("fields");root.replaceChildren();root.className="fields";
+  const [agent,child]=JSON.parse(selected);
+  const from=child?"父 Agent":agent?"工作区":"系统";
+  byId("reset").textContent=agent?"全部恢复继承":"恢复系统默认";
+  for(const [key,spec] of Object.entries(data.fields)){
+    const row=document.createElement("div");row.className="field";
+    const explain=document.createElement("div");explain.className="explain";
+    const label=document.createElement("label");label.htmlFor="field-"+key;label.textContent=spec.title;
+    const help=document.createElement("small");help.id="help-"+key;
+    help.textContent=spec.description+" "+from+"默认 "+data.inherited[key]+"，可设 "+spec.minimum+"–"+spec.maximum+"。";
+    explain.append(label,help);
+    const input=document.createElement("input");input.type="number";input.step="1";input.required=true;input.min=spec.minimum;input.max=spec.maximum;input.id=label.htmlFor;input.setAttribute("aria-describedby",help.id);
+    const mode=document.createElement("label");mode.className="mode";
+    const toggle=document.createElement("input");toggle.type="checkbox";toggle.checked=Object.hasOwn(data.overrides,key);toggle.disabled=!data.editable;
+    const name=document.createElement("span");
+    function sync(){
+      input.disabled=!data.editable||!toggle.checked;
+      name.textContent=toggle.checked?" 自定义":" 跟随"+from;
+      toggle.setAttribute("aria-label",spec.title+"使用自定义值");
+      if(!toggle.checked)input.value=data.inherited[key];
+    }
+    input.value=data.overrides[key]??data.inherited[key];
+    toggle.onchange=()=>{sync();if(toggle.checked)input.focus();buttons()};
+    sync();mode.append(toggle,name);row.append(explain,input,mode);root.append(row);
+    controls.set(key,{input,toggle,sync});
+  }
+  if(!controls.size)root.textContent="当前运行时没有已登记的可调参数。";
+  feedback(data.editable?"保存后从下一次执行生效。":"你可以查看此配置。");
+  buttons();
+}
+async function load(key){
+  selected=key;data=null;controls.clear();byId("fields").replaceChildren();busy=true;chooser.disabled=true;buttons();byId("reload").hidden=true;feedback("正在读取参数…");
+  try{
+    data=await request("/api/v1/agents/runtime/settings?"+params(key));
+    const p=params(key);p.delete("user_id");history.replaceState(null,"",location.pathname+(p.size?"?"+p:""));
+    draw();
+  }catch(e){feedback(e.message,true);byId("reload").hidden=false}
+  finally{busy=false;chooser.disabled=false;buttons()}
+}
+form.oninput=()=>{if(data&&dirty())feedback("有尚未保存的修改。");buttons()};
+chooser.onchange=()=>{if(dirty()&&!confirm("放弃未保存的参数修改？")){chooser.value=selected;return}load(chooser.value)};
+byId("reset").onclick=()=>{for(const c of controls.values()){c.toggle.checked=false;c.sync()}feedback("保存后应用默认值。");buttons()};
+byId("reload").onclick=()=>{if(!data||!dirty()||confirm("重新加载会放弃未保存的修改，继续吗？"))start()};
+form.onsubmit=async event=>{
+  event.preventDefault();if(busy||!data?.editable||!dirty()||!form.reportValidity())return;
+  const body={revision:data.revision,overrides:overrides()};
+  busy=true;chooser.disabled=true;form.inert=true;buttons();
+  try{
+    data=await request("/api/v1/agents/runtime/settings?"+params(selected),{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    draw();byId("reload").hidden=true;feedback("已保存，下一次执行生效。");
+  }catch(e){feedback(e.message,true);byId("reload").hidden=false}
+  finally{busy=false;form.inert=false;chooser.disabled=false;buttons()}
+};
+async function start(){
+  try{
+    await workspaceAccount.ready;
+    const catalog=await request("/api/v1/agents?"+new URLSearchParams({user_id:workspaceAccount.id}));
+    chooser.replaceChildren(new Option("工作区默认值",scopeKey()));
+    for(const a of catalog.definitions){
+      const title=a.display_name||({"web-search-agent":"联网搜索","knowledge-agent":"知识库问答"})[a.name]||a.name;
+      chooser.add(new Option(title,scopeKey(a.name)));
+      for(const child of a.private_agents||[])chooser.add(new Option(title+" / "+child.name,scopeKey(a.name,child.name)));
+    }
+    const key=selected||scopeKey(query.get("agent"),query.get("child"));
+    if(![...chooser.options].some(o=>o.value===key))throw Error("此 Agent 不可用或无权访问。");
+    chooser.value=key;await load(key);
+  }catch(e){feedback(e.message,true);byId("reload").hidden=false}
+}
+start();
+</script></body></html>

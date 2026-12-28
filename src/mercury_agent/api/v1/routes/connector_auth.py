@@ -46,6 +46,12 @@ async def _account(request: Request, server: str):
         raise CredentialError(401, "unauthorized", "请先登录。")
     if server not in service.remotes:
         raise CredentialError(404, "unknown_connector", "远程连接器不存在。")
+    if getattr(service.remotes[server], "application", False):
+        raise CredentialError(
+            409, "application_auth", "应用 Key 由工作区管理员维护，无需个人绑定。"
+        )
+    if not getattr(service.remotes[server], "bearer", True):
+        raise CredentialError(409, "public_endpoint", "公开服务无需个人授权。")
     return service, user, service.remotes[server]
 
 

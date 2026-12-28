@@ -30,7 +30,10 @@ def workspace(tmp_path):
     directory = tmp_path / "definitions"
     shutil.copytree(Path(__file__).resolve().parents[1] / "agent_definitions", directory)
     settings = Settings(
-        _env_file=None, openai_api_key="offline", agent_definitions_dir=str(directory)
+        _env_file=None,
+        openai_api_key="offline",
+        agent_definitions_dir=str(directory),
+        sqlite_db_path=str(tmp_path / "records.db"),
     )
     records = LocalDataService(tmp_path / "records.db")
     asyncio.run(records.initialize())
@@ -224,3 +227,57 @@ def test_detach_deleted_library_and_protect_existing_binding(workspace):
             c.put(f"{SKILLS}/python-coach?user_id=outsider", json={"skill_names": []}).status_code
             == 404
         )
+
+
+def test_run_settings_follow_components_and_support_scoped_overrides(workspace):
+    app, _, _, _ = workspace
+    c, _ = app()
+    path = AGENTS + "/runtime/settings"
+
+    def publish(c, name):
+        b = {
+            "name": name,
+            "version": "1",
+            "model": "offline",
+            "runtime_type": "deepagents",
+            "system_prompt": "测试",
+            "tool_names": [],
+            "skill_names": [],
+            "private_agents": [{"name": "reader", "description": "阅读", "system_prompt": "阅读"}],
+        }
+        r = c.post(AGENTS, json=b)
+        assert r.status_code == 201, r.text
+
+    with c:
+        publish(c, "travel-desk")
+        publish(c, "service-desk")
+        root = c.get(path).json()
+
+        def save(query, values, revision=None):
+            rev = c.get(path + query).json()["revision"] if revision is None else revision
+            return c.put(path + query, json={"revision": rev, "overrides": values})
+
+        assert save("", {"tool_calls": 7}).status_code == 200
+        target = "?agent=travel-desk"
+        other = "?agent=service-desk"
+        assert c.get(path + target).json()["fields"] == c.get(path + other).json()["fields"]
+        assert "search_calls" not in c.get(path + target).json()["fields"]
+        assert save(target, {"search_calls": 2}).status_code == 422
+        assert save(target, {"tool_calls": 0}).status_code == 422
+        assert save(target, {"tool_calls": 5}, root["revision"]).status_code == 409
+        assert save(target, {"tool_calls": 5}).status_code == 200
+        child = target + "&child=reader"
+        assert c.get(path + child).json()["inherited"]["tool_calls"] == 5
+        assert save(child, {"tool_calls": 3}).status_code == 200
+        assert c.get(path + other + "&child=reader").json()["inherited"]["tool_calls"] == 7
+        assert save(target + "&user_id=other", {"tool_calls": 4}, 0).status_code in (403, 404)
+        assert c.get("/admin/runtime").status_code == 200
+    reopened, _ = app()
+    with reopened:
+        assert reopened.get(path + target).json()["overrides"] == {"tool_calls": 5}
+        result = reopened.get(path + child).json()
+        assert result["overrides"] == {"tool_calls": 3}
+        response = reopened.put(
+            path + child, json={"revision": result["revision"], "overrides": {}}
+        )
+        assert response.json()["inherited"]["tool_calls"] == 5 and not response.json()["overrides"]

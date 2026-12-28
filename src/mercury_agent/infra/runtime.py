@@ -16,6 +16,7 @@ from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT, AgentDefinit
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.memory import MemoryService
 from mercury_agent.application.research import AGENT_NAME, RESEARCH_TOOLS
+from mercury_agent.application.run_policy import RunPolicies
 from mercury_agent.application.services import (
     AgentRuntimeService,
     AgentService,
@@ -135,17 +136,28 @@ def build_application_services(
     has_search = any(item.name == MCP_NAME for item in tool_registry.describe())
 
     memory_enabled = bool(getattr(memory_service, "store", None))
+    policies = RunPolicies(
+        settings.runtime_root / "agent-run-settings.json",
+        settings.tool_context_chars - 160,
+        settings.tool_inline_chars - 160,
+    )
     runtime_factories = RuntimeFactoryRegistry(
         {
-            "deepagents": DeepAgentsRuntimeFactory(connectors, memory_enabled=memory_enabled),
-            "react": ReActRuntimeFactory(connectors, memory_enabled=memory_enabled),
+            "deepagents": DeepAgentsRuntimeFactory(
+                connectors, memory_enabled=memory_enabled, policies=policies
+            ),
+            "react": ReActRuntimeFactory(
+                connectors, memory_enabled=memory_enabled, policies=policies
+            ),
         }
     )
     agent_services: dict[str, AgentRuntimeService | KnowledgeAgent] = {}
     effective_definitions: dict[str, Any] = {}
-    child = KnowledgeAgent(knowledge, records) if knowledge and records else None
+    child = KnowledgeAgent(knowledge, records, policies) if knowledge and records else None
 
-    def make_runtime(current: AgentDefinition, *, saver=checkpointer, registry=None):
+    def make_runtime(
+        current: AgentDefinition, *, saver=checkpointer, registry=None, policy_key=None
+    ):
         registry = registry or tool_registry
         if current.name == AGENT_NAME and not has_search:
             skill_registry.resolve_sources(current.skill_names, agent_name=current.name)
@@ -182,7 +194,12 @@ def build_application_services(
                     managed=True,
                     approval_required_tools=spec.approval_required_tools,
                 )
-                workers[spec.name] = make_runtime(child_definition, saver=None, registry=registry)
+                workers[spec.name] = make_runtime(
+                    child_definition,
+                    saver=None,
+                    registry=registry,
+                    policy_key=f"{current.name}/{spec.name}",
+                )
             tools.append(private_delegation(workers, current.private_agents))
         if current.knowledge_base_ids:
             if child is None:
@@ -201,6 +218,7 @@ def build_application_services(
                 tools.append(agent_library_tool(current.name, child))
         return runtime_factories.create(
             runtime_type=current.runtime_type,
+            policy_key=policy_key or current.name,
             definition=current,
             model=_create_chat_model(settings, current.model),
             tools=tools,
@@ -285,6 +303,7 @@ def build_application_services(
             tenant=settings.workspace_id,
         )
     services = ApplicationServices(
+        run_policies=policies,
         images=images,
         langchain=LangChainService(chain),
         records=records,

@@ -15,7 +15,7 @@ from langchain_core.tools import BaseTool
 
 from mercury_agent.infra.sql_store import MySQLDatabase, connect, is_mysql
 
-from .config import BUILTINS
+from .config import BUILTINS, WorkspaceEndpoint
 from .pool import ConnectorError
 
 
@@ -89,6 +89,7 @@ class ConnectorRegistry:
         self.source = "mysql" if isinstance(path, MySQLDatabase) else "sqlite"
         self.ids = {k: hashlib.sha256(v.encode()).hexdigest() for k, v in sources.items()}
         self.catalogs: dict[str, Catalog] = {}
+        self.endpoints: dict[str, WorkspaceEndpoint] = {}
         with self.db() as db:
             if is_mysql(db):
                 from .mysql_schema import CATALOG
@@ -96,6 +97,11 @@ class ConnectorRegistry:
                 db.executescript(CATALOG)
             else:
                 db.executescript("""
+                    CREATE TABLE IF NOT EXISTS connector_app_keys (
+                        server TEXT PRIMARY KEY, delivery TEXT NOT NULL,
+                        revision TEXT NOT NULL, payload BLOB NOT NULL);
+                    CREATE TABLE IF NOT EXISTS connector_endpoints (
+                        server TEXT PRIMARY KEY, url TEXT NOT NULL, bearer INTEGER NOT NULL);
                     CREATE TABLE IF NOT EXISTS connector_catalog (
                         server TEXT PRIMARY KEY, source_id TEXT, payload TEXT,
                         last_sync TEXT, last_error TEXT);
@@ -107,6 +113,20 @@ class ConnectorRegistry:
                         user_id TEXT, server TEXT, tool TEXT, status TEXT, elapsed_ms INTEGER);
                     CREATE INDEX IF NOT EXISTS connector_by_user ON connector_calls(user_id,id);
                 """)
+            for row in db.execute(
+                "SELECT e.server,e.url,e.bearer,k.delivery FROM connector_endpoints e "
+                "LEFT JOIN connector_app_keys k ON e.server=k.server"
+            ):
+                name = row["server"]
+                if name in self.ids or name in BUILTINS:
+                    raise ConnectorError("endpoint_name_conflict")
+                endpoint = WorkspaceEndpoint(
+                    url=row["url"],
+                    bearer=bool(row["bearer"]),
+                    application=row["delivery"],
+                )
+                self.endpoints[name] = endpoint
+                self.ids[name] = self.endpoint_id(endpoint)
             for server, source_id in self.ids.items():
                 row = db.execute(
                     "SELECT * FROM connector_catalog WHERE server=? AND source_id=?",
@@ -146,19 +166,27 @@ class ConnectorRegistry:
                 result[spec.name] = spec
         return result
 
-    def save(self, server: str, catalog: Catalog) -> None:
+    @staticmethod
+    def endpoint_id(endpoint: WorkspaceEndpoint) -> str:
+        mode = endpoint.application or endpoint.bearer
+        return hashlib.sha256(json.dumps(["workspace", endpoint.url, mode]).encode()).hexdigest()
+
+    def write_catalog(self, db, server: str, source_id: str, catalog: Catalog) -> None:
         data = {
             spec.upstream: {"description": spec.description, "parameters": spec.parameters}
             for spec in catalog.tools
         }
         payload = json.dumps(data, ensure_ascii=False) if catalog.source == self.source else None
+        db.execute(
+            "INSERT OR REPLACE INTO connector_catalog VALUES (?,?,?,?,?)",
+            (server, source_id, payload, catalog.last_sync, catalog.last_error),
+        )
+
+    def save(self, server: str, catalog: Catalog) -> None:
         catalogs = {**self.catalogs, server: catalog}
         tools = self.index(catalogs)
         with self.db() as db:
-            db.execute(
-                "INSERT OR REPLACE INTO connector_catalog VALUES (?,?,?,?,?)",
-                (server, self.ids[server], payload, catalog.last_sync, catalog.last_error),
-            )
+            self.write_catalog(db, server, self.ids[server], catalog)
         self.catalogs, self.tools = catalogs, tools
 
     def remove_user(self, user: str) -> None:

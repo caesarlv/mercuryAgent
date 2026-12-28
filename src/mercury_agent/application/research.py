@@ -5,10 +5,12 @@ from datetime import date, datetime
 from time import monotonic
 from zoneinfo import ZoneInfo
 
+from .run_policy import DEFAULT_POLICY, RunPolicy
+
 BEIJING = ZoneInfo("Asia/Shanghai")
 AGENT_NAME = "web-search-agent"
-LIMITS = {"search_web": 4, "read_source": 4}
-RESEARCH_TOOLS = frozenset(LIMITS)
+RESEARCH_TOOLS = frozenset({"search_web", "read_source"})
+MAX_TOOL_CALLS = DEFAULT_POLICY.search_calls
 
 
 @dataclass
@@ -22,9 +24,10 @@ class Source:
 
 @dataclass
 class SearchRun:
-    deadline: float = field(default_factory=lambda: monotonic() + 90)
+    deadline: float = field(default_factory=lambda: monotonic() + DEFAULT_POLICY.search_seconds)
+    policy: RunPolicy = DEFAULT_POLICY
     today: date = field(default_factory=lambda: datetime.now(BEIJING).date())
-    retried_writing: bool = False
+    writing_feedback: str = ""
     sources: dict[str, Source] = field(default_factory=dict)
     queries: set[tuple[str, int]] = field(default_factory=set)
     counts: dict[str, int] = field(default_factory=dict)
@@ -32,6 +35,10 @@ class SearchRun:
     model_calls: int = 0
     successes: int = 0
     answer: str = ""
+
+    @classmethod
+    def start(cls, policy: RunPolicy):
+        return cls(deadline=monotonic() + policy.search_seconds, policy=policy)
 
     def remaining(self) -> float:
         # uvloop 的 loop.time() 和 time.monotonic() 在 macOS 上可能有不同的时间原点。
@@ -46,10 +53,12 @@ class SearchRun:
         self.sources[key] = Source(title, url)
         return key
 
+    def tools_left(self) -> int:
+        return self.policy.search_calls - sum(self.counts.values())
+
     def reserve(self, name: str) -> bool:
-        limit = LIMITS.get(name, 0)
-        if self.counts.get(name, 0) >= limit:
-            self.issues.add(f"{name} 已达到调用上限")
+        if self.tools_left() <= 0:
+            self.issues.add("已达到工具调用总上限")
             return False
         self.counts[name] = self.counts.get(name, 0) + 1
         return True

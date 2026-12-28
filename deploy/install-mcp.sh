@@ -9,7 +9,10 @@ npm ci --prefix deploy/mcp --prefer-offline --ignore-scripts --no-fund --no-audi
 .venv/bin/python - <<'PY'
 import secrets
 from dotenv import dotenv_values, set_key
+from cryptography.fernet import Fernet
 values = dotenv_values(".env")
+if not values.get("CONNECTOR_VAULT_KEY"):
+    set_key(".env", "CONNECTOR_VAULT_KEY", Fernet.generate_key().decode(), quote_mode="never")
 if not values.get("MCP_HTTP_TOKEN"):
     set_key(".env", "MCP_HTTP_TOKEN", secrets.token_urlsafe(40), quote_mode="never")
 if not values.get("MCP_HTTP_BASE_URL"):

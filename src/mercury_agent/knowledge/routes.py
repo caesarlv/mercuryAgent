@@ -295,7 +295,7 @@ async def ask(
     response: Response,
 ):
     response.headers["Cache-Control"] = "no-store"
-    runtime = KnowledgeAgent(service, services.records)
+    runtime = KnowledgeAgent(service, services.records, services.run_policies)
     return await while_connected(
         request,
         runtime.ask(

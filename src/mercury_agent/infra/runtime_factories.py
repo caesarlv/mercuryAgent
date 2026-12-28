@@ -16,6 +16,7 @@ from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.application.research import AGENT_NAME, SearchRun
+from mercury_agent.application.run_policy import GraphBudget, RunPolicies, RunPolicy
 from mercury_agent.connectors.selection import ToolSelectorMiddleware
 from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.infra.middleware.configured_tools import ConfiguredTools
@@ -34,12 +35,43 @@ from mercury_agent.tools.memory import MEMORY_TOOLS, MemoryTools
 class CompiledGraphRuntime:
     """把 LangGraph 编译图适配到项目的 AgentRuntime 接口。"""
 
-    def __init__(self, graph: Any, *, has_skills: bool = False, middleware=()) -> None:
+    def __init__(
+        self,
+        graph: Any,
+        *,
+        has_skills: bool = False,
+        middleware=(),
+        name: str = "",
+        policies: RunPolicies | None = None,
+    ) -> None:
         self.tool_selector = next(
             (layer for layer in middleware if isinstance(layer, ToolSelectorMiddleware)), None
         )
+        self.name, self.policies = name, policies
+        if policies:
+            policies.register(
+                name,
+                [
+                    GraphBudget,
+                    *(
+                        layer.policy_component
+                        for layer in middleware
+                        if hasattr(layer, "policy_component")
+                    ),
+                ],
+            )
         self._graph = graph
         self._has_skills = has_skills
+
+    def _run_options(self, config, context):
+        context = dict(context or {})
+        policy = context.get("run_policy")
+        if policy is None and self.policies:
+            policy = self.policies.effective(self.name)
+        if policy:
+            context["run_policy"] = policy
+            config = {**config, "recursion_limit": policy.graph_steps}
+        return config, context
 
     def _payload(self, value: Any) -> Any:
         if not isinstance(value, Mapping):
@@ -57,6 +89,7 @@ class CompiledGraphRuntime:
         config: RunnableConfig,
         context: Mapping[str, Any] | None = None,
     ) -> Mapping[str, Any]:
+        config, context = self._run_options(config, context)
         return await self._graph.ainvoke(self._payload(input), config=config, context=context)
 
     def astream_events(
@@ -68,6 +101,7 @@ class CompiledGraphRuntime:
         context: Mapping[str, Any] | None = None,
     ) -> AsyncIterator[dict[str, Any]]:
         """将编译图的标准事件流暴露给应用层。"""
+        config, context = self._run_options(config, context)
         return self._graph.astream_events(
             self._payload(input), config=config, version=version, context=context
         )
@@ -83,6 +117,7 @@ class AgentRunContext(TypedDict, total=False):
     user_id: str
     delegations: list[str]
     graph_scopes: list[tuple[str, str]]
+    run_policy: RunPolicy
     research: SearchRun
     memory_context: str
     memory_turn: Any
@@ -101,7 +136,14 @@ def _approval_middleware(tool_names: Sequence[str]) -> HumanInTheLoopMiddleware:
 
 
 class _ConnectorFactory:
-    def __init__(self, connectors: ConnectorService | None = None, *, memory_enabled=False):
+    def __init__(
+        self,
+        connectors: ConnectorService | None = None,
+        *,
+        memory_enabled=False,
+        policies: RunPolicies | None = None,
+    ):
+        self.policies = policies
         self.connectors = connectors
         self.memory_enabled = memory_enabled
 
@@ -113,18 +155,25 @@ class _ConnectorFactory:
         enabled = self.memory_enabled and definition.name not in {AGENT_NAME, KNOWLEDGE_AGENT}
         mode = definition.memory_mode if enabled else "off"
         memory = MemoryTools(mode)
+        # 联网问答逐轮生成检索、引用与重写指令，只能有一个中间件负责系统提示。
+        prompt = (
+            ResearchGuard()
+            if definition.name == AGENT_NAME
+            else memory_prompt_middleware(definition.system_prompt, mode)
+        )
         layers = [
             VisionModelMiddleware(),
-            memory_prompt_middleware(definition.system_prompt, mode),
+            prompt,
             DsmlLeakGuard(),
             TokenUsageMiddleware(),
-            RecursionGuardMiddleware(),
         ]
         if memory.tools:
             layers.append(memory)
         return layers, memory.tools
 
-    def connector_middleware(self, tools, approval_required_tools, definition, memory_tools):
+    def connector_middleware(
+        self, tools, approval_required_tools, definition, memory_tools, middleware
+    ):
         support = {t.name for t in memory_tools}
         if definition.skill_names:
             support.add("read_file")
@@ -140,6 +189,9 @@ class _ConnectorFactory:
         )
         if approval_required_tools:
             layers.insert(1, _approval_middleware(approval_required_tools))
+        # 收尾使用已经过权限筛选与上下文裁剪的工具正文。
+        if not any(getattr(layer, "manages_tool_budget", False) for layer in middleware):
+            layers.append(RecursionGuardMiddleware())
         return layers
 
 
@@ -156,6 +208,7 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
         approval_required_tools: Sequence[str],
         checkpointer: Any,
         skills_root: Path,
+        policy_key: str | None = None,
     ) -> AgentRuntime:
         skills = SkillFiles(skills_root, skill_sources)
         backend = CompositeBackend(
@@ -165,10 +218,10 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
         middleware, memory_tools = self.base_middleware(definition, tools)
         if definition.managed:
             middleware.insert(1, ConfiguredTools([*tools, *memory_tools], skill_sources))
-        if definition.name == AGENT_NAME:
-            middleware.insert(1, ResearchGuard())
         middleware.extend(
-            self.connector_middleware(tools, approval_required_tools, definition, memory_tools)
+            self.connector_middleware(
+                tools, approval_required_tools, definition, memory_tools, middleware
+            )
         )
 
         graph = create_deep_agent(
@@ -189,9 +242,15 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
             checkpointer=checkpointer,
             name=definition.name,
         )
-        runtime = CompiledGraphRuntime(graph, has_skills=bool(skill_sources), middleware=middleware)
+        runtime = CompiledGraphRuntime(
+            graph,
+            has_skills=bool(skill_sources),
+            middleware=middleware,
+            name=policy_key or definition.name,
+            policies=self.policies,
+        )
         if definition.name == AGENT_NAME:
-            return ResearchRuntime(runtime)
+            return ResearchRuntime(runtime, self.policies, policy_key=runtime.name)
         return runtime
 
 
@@ -208,6 +267,7 @@ class ReActRuntimeFactory(_ConnectorFactory):
         approval_required_tools: Sequence[str],
         checkpointer: Any,
         skills_root: Path,
+        policy_key: str | None = None,
     ) -> AgentRuntime:
         if skill_sources:
             raise AgentDefinitionLoadError(
@@ -217,7 +277,9 @@ class ReActRuntimeFactory(_ConnectorFactory):
 
         middleware, memory_tools = self.base_middleware(definition, tools)
         middleware.extend(
-            self.connector_middleware(tools, approval_required_tools, definition, memory_tools)
+            self.connector_middleware(
+                tools, approval_required_tools, definition, memory_tools, middleware
+            )
         )
 
         graph = create_agent(
@@ -229,7 +291,9 @@ class ReActRuntimeFactory(_ConnectorFactory):
             checkpointer=checkpointer,
             name=definition.name,
         )
-        return CompiledGraphRuntime(graph, middleware=middleware)
+        return CompiledGraphRuntime(
+            graph, middleware=middleware, name=policy_key or definition.name, policies=self.policies
+        )
 
 
 class RuntimeFactoryRegistry:
@@ -249,6 +313,7 @@ class RuntimeFactoryRegistry:
         approval_required_tools: Sequence[str],
         checkpointer: Any,
         skills_root: Path,
+        policy_key: str | None = None,
     ) -> AgentRuntime:
         factory = self._factories.get(runtime_type)
         if factory is None:
@@ -265,4 +330,5 @@ class RuntimeFactoryRegistry:
             approval_required_tools=approval_required_tools,
             checkpointer=checkpointer,
             skills_root=skills_root,
+            **({"policy_key": policy_key} if policy_key else {}),
         )

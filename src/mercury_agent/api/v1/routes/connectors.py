@@ -1,6 +1,7 @@
-"""目录、同步、个人凭据和检索预览。没有允许任意远程 URL、命令或直接执行的入口。"""
+"""工作区 MCP 接入、目录同步、个人凭据和检索预览。"""
 
 import asyncio
+import secrets
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request
@@ -11,6 +12,7 @@ from mercury_agent.api.dependencies import ApplicationServicesDep
 from mercury_agent.api.identity import selected_actor
 from mercury_agent.api.v1.routes.connector_auth import router as auth_router
 from mercury_agent.application.research import AGENT_NAME, RESEARCH_TOOLS
+from mercury_agent.connectors.config import WorkspaceEndpoint
 from mercury_agent.connectors.context import authentication_enabled, current_user, is_admin
 from mercury_agent.connectors.credentials import CredentialError
 from mercury_agent.connectors.selection import (
@@ -72,11 +74,20 @@ async def overview(
     items = []
     for server, catalog in service.registry.catalogs.items():
         remote = service.remotes.get(server)
+        endpoint = service.registry.endpoints.get(server)
+        auth = ("oauth" if remote.oauth else "bearer") if remote else "service"
+        if endpoint:
+            auth = (
+                "application" if endpoint.application else "bearer" if endpoint.bearer else "public"
+            )
         items.append(
             {
                 "name": server,
                 "transport": "http" if remote or "url" in service.local[server] else "stdio",
-                "auth": ("oauth" if remote.oauth else "bearer") if remote else "service",
+                "auth": auth,
+                "managed": bool(endpoint),
+                "delivery": endpoint.application if endpoint else None,
+                "host": endpoint.url.split("/")[2] if endpoint else None,
                 "authorized": service.authorized(server, user),
                 "source": catalog.source,
                 "last_sync": catalog.last_sync,
@@ -91,6 +102,7 @@ async def overview(
         "actor": current_user(),
         "user_id": user,
         "admin": admin,
+        "vault_enabled": service.vault.enabled,
         "authenticated": authentication_enabled(service.settings),
         "items": items,
         "pool": service.pool.stats(),
@@ -108,6 +120,87 @@ async def overview(
             "quota": service.settings.tool_result_quota_mb,
         },
     }
+
+
+def _manager(service: ConnectorService) -> str:
+    _admin(service)
+    if not authentication_enabled(service.settings) or not current_user():
+        raise CredentialError(403, "auth_disabled", "接入远程 MCP 需要登录工作区管理员账号。")
+    return current_user()
+
+
+@router.post("/servers", status_code=201, summary="接入工作区 MCP 并自动发现工具")
+async def register(request: Request, service: Connectors):
+    user = _manager(service)
+    # 手动解析，避免校验失败时将用户提交的凭据包含在错误详情中。
+    try:
+        data = await request.json()
+        if not isinstance(data, dict) or set(data) - {
+            "name",
+            "url",
+            "token",
+            "app_key",
+            "delivery",
+        }:
+            raise ValueError
+        application = "app_key" in data
+        if (application and "token" in data) or ("delivery" in data and not application):
+            raise ValueError
+        name, token = data["name"], data.get("app_key" if application else "token")
+        if not isinstance(name, str) or (token is not None and not isinstance(token, str)):
+            raise ValueError
+        if application and data.get("delivery", "query") not in ("query", "bearer", "x-api-key"):
+            raise ValueError
+        endpoint = WorkspaceEndpoint(
+            url=data["url"],
+            bearer="token" in data,
+            application=data.get("delivery", "query") if application else None,
+        )
+    except (ValueError, KeyError, RecursionError):
+        raise CredentialError(
+            422, "invalid_endpoint", "请填写服务标识和公网 HTTPS 地址，不含账号、查询参数或片段。"
+        ) from None
+    if token and any(
+        secrets.compare_digest(token.encode(), k.get_secret_value().encode())
+        for k in service.settings.connector_access_keys.values()
+    ):
+        raise CredentialError(422, "invalid_token", "请使用第三方令牌，勿使用本站访问密钥。")
+    catalog = await service.register_endpoint(name, user, endpoint, token)
+    return {
+        "server": name,
+        "tools": [spec.name for spec in catalog.tools],
+        "tool_count": len(catalog.tools),
+    }
+
+
+@router.put("/servers/{server}/app-key", summary="验证并更换当前工作区的 MCP 应用 Key")
+async def replace_key(server: str, request: Request, service: Connectors):
+    user = _manager(service)
+    try:
+        data = await request.json()
+        if (
+            not isinstance(data, dict)
+            or set(data) != {"app_key"}
+            or not isinstance(data["app_key"], str)
+        ):
+            raise ValueError
+    except (ValueError, RecursionError):
+        raise CredentialError(422, "invalid_app_key", "请填写应用 Key。") from None
+    await service.rotate_app_key(server, user, data["app_key"])
+    return {"server": server, "updated": True}
+
+
+@router.delete("/servers/{server}", summary="移除工作区接入的 MCP 和关联授权")
+async def remove(server: str, service: Connectors, services: ApplicationServicesDep):
+    _manager(service)
+    if server in service.registry.endpoints:
+        names = {spec.name for spec in service.registry.catalogs[server].tools}
+        if services.agent.uses_tools(names):
+            raise CredentialError(
+                409, "endpoint_in_use", "仍有 Agent 使用该服务，请先解除工具绑定。"
+            )
+    await service.remove_endpoint(server)
+    return {"server": server, "removed": True}
 
 
 @router.post("/{server}/sync", summary="以管理员自己的连接更新共享工具目录")

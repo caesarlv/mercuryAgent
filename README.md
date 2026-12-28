@@ -540,7 +540,7 @@ PromptTemplate → ChatOpenAI → StrOutputParser → answer
 
 联网搜索可在 Agent 编辑页启用。连接器页用于配置工具和模拟按需发现，例如勾选天气预报后输入“查询预报”。首轮只给普通 Agent 提供已授权的联网搜索、知识库、知识图谱和 `search_tools`。其他工具须先搜索再调用。大结果暂存到本地，模型用 `read_result` 按页续读。详见[工具发现时序与上下文预算](docs/learning/connectors.md#工具发现和大结果分页)。可用「最近调用」确认实际执行情况。
 
-远程 MCP 需要启用本地 API 密钥和凭据加密，访问地址由部署配置确定。手动同步和授权即时生效。定时同步与外部工具向量模型默认关闭。
+**接入远程 MCP**。管理员在[连接器](http://127.0.0.1:8000/connectors)的「服务与凭据」选择「＋ 接入 MCP」，粘贴公网 HTTPS Streamable HTTP 端点，核对自动生成的标识，选择无需认证、应用共享或个人授权。点击「连接并发现工具」，成功后选择工具并保存到目标 Agent。无需改代码或重启。应用 Key 由工作区管理员维护，个人令牌由成员单独绑定。高德地图填写 `https://mcp.amap.com/mcp`，在单独的输入框中填写 [Web 服务 Key](https://lbs.amap.com/api/mcp-server/create-project-and-key)。工具变更后点「同步目录」。OAuth 与本地命令继续通过部署配置管理。
 
 ### 本机 MCP 服务
 

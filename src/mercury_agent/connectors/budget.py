@@ -9,6 +9,7 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 from mercury_agent.application.research import AGENT_NAME
+from mercury_agent.application.run_policy import PageBudget
 
 from .context import current_user
 from .results import RESULT_KEY, ResultStore
@@ -83,6 +84,8 @@ def budget_messages(messages, budget, history_limit=32000):
 
 
 class ToolResultBudget(AgentMiddleware):
+    policy_component = PageBudget
+
     def __init__(self, store: ResultStore, agent: str, allowed: Callable, settings, active):
         self.store = store
         self.agent = agent
@@ -101,7 +104,7 @@ class ToolResultBudget(AgentMiddleware):
         async def read_result(
             result_id: str, runtime: ToolRuntime[dict], offset: int = 0, limit: int = 1500
         ) -> str:
-            """按需读取当前对话中的工具结果。offset 传上页 next_offset，limit 为字符数。"""
+            """offset 传上页 next_offset，limit 为字符数。资料够用时直接作答。"""
             unavailable = "结果不可用、已过期或无权访问，请核对编号和偏移量。"
             source = next(
                 (name for rid, name in self._refs(runtime.state["messages"]) if rid == result_id),
@@ -112,12 +115,14 @@ class ToolResultBudget(AgentMiddleware):
             if not scope or not self.allowed(user, source) or not await self.active(user):
                 return unavailable
             try:
+                policy = (getattr(runtime, "context", None) or {}).get("run_policy")
+                page_limit = policy.page_chars if policy else self.inline_limit - 160
                 page = await asyncio.to_thread(
                     self.store.page,
                     scope,
                     result_id,
                     offset,
-                    min(2000, limit, self.inline_limit - 160),
+                    min(limit, self.context_limit - 160, page_limit),
                 )
             except (ValueError, OSError):
                 return unavailable

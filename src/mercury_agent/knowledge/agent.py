@@ -6,6 +6,7 @@ from time import perf_counter
 
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.application.local_data import LocalDataService
+from mercury_agent.application.run_policy import DEFAULT_POLICY, KnowledgeBudget, RunPolicies
 
 from .agentic import AgenticRun
 from .answer import grounded_answer
@@ -16,7 +17,15 @@ from .service import KnowledgeService
 
 
 class KnowledgeAgent:
-    def __init__(self, service: KnowledgeService, records: LocalDataService):
+    def __init__(
+        self,
+        service: KnowledgeService,
+        records: LocalDataService,
+        policies: RunPolicies | None = None,
+    ):
+        self.policies = policies
+        if policies:
+            policies.register(KNOWLEDGE_AGENT, [KnowledgeBudget])
         self.service, self.records = service, records
 
     async def ask(
@@ -60,6 +69,9 @@ class KnowledgeAgent:
                     message,
                     history,
                     clarification,
+                    policy=self.policies.effective(KNOWLEDGE_AGENT)
+                    if self.policies
+                    else DEFAULT_POLICY,
                     scope=scope,
                     on_step=on_step,
                 )

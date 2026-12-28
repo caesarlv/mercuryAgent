@@ -1,7 +1,7 @@
-"""连接地址、调用身份和调度策略都由部署方维护。"""
+"""部署配置和工作区管理员登记的远程 MCP 地址。"""
 
 import re
-from typing import Self
+from typing import Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
@@ -34,6 +34,37 @@ class RemoteConfig(BaseModel):
             raise ValueError("远程 MCP 需要固定 HTTPS 地址，不能携带账号或查询参数")
         if self.oauth and self.oauth.resource and self.oauth.resource != self.url:
             raise ValueError("OAuth resource 必须与 MCP 地址匹配")
+        return self
+
+
+class WorkspaceEndpoint(RemoteConfig):
+    """仅用于页面登记的公开 HTTPS 服务。授权模式一经登记不可切换。"""
+
+    bearer: bool
+    application: Literal["query", "bearer", "x-api-key"] | None = None
+    oauth: None = None
+
+    @property
+    def amap(self) -> bool:
+        return urlsplit(self.url).hostname == "mcp.amap.com"
+
+    @model_validator(mode="after")
+    def validate_public_url(self) -> Self:
+        parts = urlsplit(self.url)
+        host = parts.hostname or ""
+        if self.application and self.bearer:
+            raise ValueError("应用 Key 和个人令牌不能同时使用")
+        if (
+            not self.url.startswith("https://")
+            or len(self.url) > 1024
+            or parts.port not in (None, 443)
+            or not re.fullmatch(r"(?:[a-z0-9][a-z0-9-]{0,62}\.)+[a-z]{2,63}", host)
+            or host.endswith((".local", ".localhost", ".internal"))
+            or parts.netloc.lower() not in (host, host + ":443")
+            or "?" in self.url
+            or "#" in self.url
+        ):
+            raise ValueError("请使用公网 HTTPS 域名和标准端口")
         return self
 
 

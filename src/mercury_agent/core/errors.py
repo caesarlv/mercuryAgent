@@ -38,6 +38,12 @@ class UpstreamModelError(ApplicationError):
     status_code = 502
 
 
+class AgentStepLimitError(ApplicationError):
+    code = "agent_step_limit"
+    message = "本次任务达到执行步数上限，未能生成完整回答。"
+    status_code = 503
+
+
 class AgentNotFoundError(ApplicationError):
     """请求引用了当前服务未加载的 Agent。"""
 

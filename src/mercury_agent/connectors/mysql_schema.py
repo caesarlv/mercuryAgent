@@ -1,6 +1,13 @@
 """连接器目录、审计与密文表。仅密文列使用二进制存储。"""
 
 CATALOG = """
+CREATE TABLE IF NOT EXISTS connector_app_keys (
+    delivery VARCHAR(24) NOT NULL,
+    server VARCHAR(128) PRIMARY KEY, revision VARCHAR(64) NOT NULL, payload LONGBLOB NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+CREATE TABLE IF NOT EXISTS connector_endpoints (
+    server VARCHAR(128) PRIMARY KEY, url VARCHAR(1024) NOT NULL, bearer TINYINT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 CREATE TABLE IF NOT EXISTS connector_catalog (
     server VARCHAR(128) PRIMARY KEY, source_id VARCHAR(64), payload LONGTEXT,
     last_sync VARCHAR(40), last_error TEXT

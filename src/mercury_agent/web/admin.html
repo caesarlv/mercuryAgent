@@ -32,7 +32,7 @@ h2{font-size:16px}article p{margin-top:7px}.error{color:#cc6b4a}a:hover,summary:
 <!-- MERCURY_HEADER --><!-- /MERCURY_HEADER -->
 <main><div class="heading"><h1>管理后台</h1><a class="primary" href="/agents/new">创建个人 Agent</a></div>
 <p id="ownerNote">个人 Agent 仅创建者可用，共享 Agent 仅在当前工作区内可用。技能在对应 Agent 上配置。</p>
-<nav class="tabs" aria-label="管理内容"><a href="#agents" id="agentsTab">Agent 列表</a><a href="/knowledge">管理知识库 ↗</a></nav>
+<nav class="tabs" aria-label="管理内容"><a href="#agents" id="agentsTab">Agent 列表</a><a href="/admin/runtime">运行参数</a><a href="/knowledge">管理知识库 ↗</a></nav>
 <div role="status" id="status"></div><section id="content" aria-label="管理内容列表"></section></main>
 <script>
 const content=document.getElementById("content"), statusLine=document.getElementById("status");
@@ -175,6 +175,7 @@ function agentCard(agent,skills,bases,available,user,canManageShared){
  else field(dl,"Skill",agent.skill_names.join("、"));
  if(canEdit&&canManageShared&&available&&agent.runtime_type==="deepagents"&&agent.name!=="web-search-agent")
   body.append(skillUpload(agent,user,skills));
+ body.append(actionLink("运行参数", "/admin/runtime?"+new URLSearchParams({agent:agent.name})));
  if(available){
   const actions=node("div",undefined,"actions");
   actions.append(actionLink("用此 Agent 对话","/?"+new URLSearchParams({agent:agent.name})));

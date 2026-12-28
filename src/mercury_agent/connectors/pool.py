@@ -27,6 +27,11 @@ def _adapter(config: dict):
     # 连 SDK 也等第一次使用时再导入。单服务器模式保留上游工具原名。
     from langchain.mcp import MCPAdapter
 
+    target = next(iter(config["mcpServers"].values()))
+    if target.get("public_only"):
+        from .remote_http import public_transport
+
+        return MCPAdapter(public_transport(target))
     return MCPAdapter(config)
 
 
@@ -98,7 +103,7 @@ class ConnectionManager:
             session.error = "timeout"
             self._metrics["timeouts"] += 1
         except Exception:
-            session.error = "disconnected"
+            session.error = config.get("connection_error", "disconnected")
             self._metrics["failures"] += 1
         finally:
             session.ready.set()
@@ -208,7 +213,7 @@ class ConnectionManager:
                 raise
             # 显式撤销授权只取消内部任务，不取消调用方的整个 HTTP 请求。
             self._retire(session)
-            raise ConnectorError("disconnected") from None
+            raise ConnectorError(config.get("connection_error", "disconnected")) from None
         except (ConnectorError, GraphBubbleUp):
             raise
         except TimeoutError:
@@ -218,7 +223,7 @@ class ConnectionManager:
         except Exception:
             self._metrics["failures"] += 1
             self._retire(session)
-            raise ConnectorError("disconnected") from None
+            raise ConnectorError(config.get("connection_error", "disconnected")) from None
         finally:
             session.calls.discard(call)
             if not session.calls:

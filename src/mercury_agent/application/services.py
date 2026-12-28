@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
 
 from mercury_agent.agent_definitions import DEFAULT_AGENT_NAME
@@ -23,10 +24,12 @@ from mercury_agent.application.local_data import LocalDataService, checkpoint_ke
 from mercury_agent.application.memory import MemoryService
 from mercury_agent.application.memory_actions import MemoryTurn
 from mercury_agent.application.research import AGENT_NAME
+from mercury_agent.application.run_policy import RunPolicies
 from mercury_agent.connectors.context import as_user, current_user, is_admin
 from mercury_agent.core.errors import (
     AgentEditConflict,
     AgentNotFoundError,
+    AgentStepLimitError,
     ApplicationError,
     ApprovalNotFoundError,
     ConfigurationError,
@@ -116,6 +119,7 @@ class ApplicationServices:
     skill_registry: SkillRegistry | None = None
     knowledge: "KnowledgeService | None" = None
     images: uploads.ImageStore = field(default_factory=uploads.ImageStore)
+    run_policies: RunPolicies | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -190,6 +194,17 @@ def memory_outcome(saved: list | None) -> dict | None:
     return {"type": "memory_saved" if saved else "memory_unchanged", "data": {"count": len(saved)}}
 
 
+def _agent_run_config(thread_id: str) -> dict:
+    # 图步数包括模型、工具及中间件节点；九次工具调用后还要运行一次模型来收尾。
+    return {"configurable": {"thread_id": thread_id}, "recursion_limit": 128}
+
+
+def _runtime_error(exc: Exception) -> ApplicationError:
+    if isinstance(exc, GraphRecursionError):
+        return AgentStepLimitError()
+    return UpstreamModelError()
+
+
 class AgentRuntimeService:
     """封装统一 AgentRuntime 的一轮对话用例和框架事件映射。"""
 
@@ -209,7 +224,7 @@ class AgentRuntimeService:
         file_ids: list[str] | None = None,
     ) -> AgentResult:
         """执行一轮图调用，并返回最终回答。"""
-        config = {"configurable": {"thread_id": thread_id}}
+        config = _agent_run_config(thread_id)
         token_usage = _empty_token_usage()
         existing_approvals = await self.pending_approvals(config)
         if existing_approvals:
@@ -239,7 +254,7 @@ class AgentRuntimeService:
                 extra={"thread_id": thread_id, "error_type": type(exc).__name__},
                 exc_info=content is None,
             )
-            raise UpstreamModelError from exc
+            raise _runtime_error(exc) from exc
 
         messages = result.get("messages", [])
         approvals = await self.pending_approvals(config)
@@ -278,7 +293,7 @@ class AgentRuntimeService:
         file_ids: list[str] | None = None,
     ) -> AsyncIterator[tuple[str, dict[str, Any]]]:
         """把 LangGraph 生命周期事件整理成应用层稳定的事件名和数据。"""
-        config = {"configurable": {"thread_id": thread_id}}
+        config = _agent_run_config(thread_id)
         token_usage = _empty_token_usage()
         context = {
             **(delegation or {}),
@@ -364,7 +379,7 @@ class AgentRuntimeService:
                 extra={"thread_id": thread_id, "error_type": type(exc).__name__},
                 exc_info=content is None,
             )
-            raise UpstreamModelError from exc
+            raise _runtime_error(exc) from exc
 
     async def pending_approvals(self, config: Mapping[str, Any]) -> list[dict[str, Any]]:
         """从 checkpoint 快照读取 LangGraph 暂停时留下的审批请求。"""
@@ -403,7 +418,7 @@ class AgentRuntimeService:
         attachment_loader: Callable[..., Awaitable[PreparedAttachments]] | None = None,
     ) -> AgentApprovalResult:
         """把审批决定交给 LangGraph，并从原 checkpoint 继续执行。"""
-        config = {"configurable": {"thread_id": thread_id}}
+        config = _agent_run_config(thread_id)
         token_usage = _empty_token_usage()
         context = {
             **(delegation or {}),
@@ -447,7 +462,7 @@ class AgentRuntimeService:
                 extra={"thread_id": thread_id, "error_type": type(exc).__name__},
                 exc_info="vision_content" not in context,
             )
-            raise UpstreamModelError from exc
+            raise _runtime_error(exc) from exc
 
         messages = result.get("messages", [])
         user_message = next(
@@ -874,6 +889,14 @@ class AgentService:
                     current.model_copy(update={"skill_names": skill_names}), user_id=user_id
                 )
             return self.definition(agent_name, user_id=user_id)
+
+    def uses_tools(self, names: set[str]) -> bool:
+        with self._definition_lock:
+            return any(
+                names.intersection(d.tool_names)
+                or any(names.intersection(child.tool_names) for child in d.private_agents)
+                for d in self._definitions.values()
+            )
 
     def refresh_connector(self, server: str, build) -> None:
         """在锁内先构造全部受影响的图，再统一替换，失败时继续使用原运行时。"""

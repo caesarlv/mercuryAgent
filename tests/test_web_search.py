@@ -19,7 +19,7 @@ from mercury_agent.application import web_answer
 from mercury_agent.application.local_data import LocalDataService
 from mercury_agent.application.research import (
     AGENT_NAME,
-    RESEARCH_TOOLS,
+    MAX_TOOL_CALLS,
     SearchRun,
 )
 from mercury_agent.connectors.service import ConnectorToolTimeout
@@ -47,6 +47,7 @@ def call(name, **args):
 class ScriptModel(BaseChatModel):
     steps: list[AIMessage]
     seen: list[str] = []
+    system_prompts: list[str] = []
     tools_seen: list[set[str]] = []
 
     @property
@@ -59,6 +60,7 @@ class ScriptModel(BaseChatModel):
 
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.seen.append(messages[-1].text)
+        self.system_prompts.append(messages[0].text)
         return ChatResult(generations=[ChatGeneration(message=self.steps.pop(0))])
 
 
@@ -70,7 +72,8 @@ def build(monkeypatch, steps, *, public_rows):
         assert "Sites" not in args and args["NeedContent"]
         queries.append(args["Query"])
         assert "TimeRange" not in args
-        return "搜索结果", {"structured_content": {"Result": {"WebResults": public_rows}}}
+        rows = public_rows[args["Query"]] if isinstance(public_rows, dict) else public_rows
+        return "搜索结果", {"structured_content": {"Result": {"WebResults": rows}}}
 
     monkeypatch.setattr(runtime, "_create_chat_model", lambda *args: model)
     tools = [
@@ -179,10 +182,59 @@ def test_ordinary_search_uses_provider_body(monkeypatch, stream):
     assert model.tools_seen[0] == {"search_web"}
     assert all(tools <= {"search_web", "read_source"} for tools in model.tools_seen)
     assert queries == ["绿湾线 客运 开通"]
+    assert len(model.seen) == 2
+
+
+def test_follow_up_search_after_reading_uses_new_evidence(monkeypatch):
+    missing = "绿湾线 正式运营日期公告"
+    new = dict(
+        _PAGE, Url=N2, Title="补充公告", Content="运营方发布最新公告，正式运营日定为9月12日。"
+    )
+    pages = [dict(_PAGE, Url=_PAGE["Url"] + str(i)) for i in range(4)]
+    client, model, queries = build(
+        monkeypatch,
+        [
+            call("search_web", query="绿湾线 开通"),
+            call("read_source", source_id="S4"),
+            call("search_web", query=missing),
+            web_reply("正式运营日定为9月12日。", source="S5"),
+        ],
+        public_rows={"绿湾线 开通": pages, missing: [new]},
+    )
+    with client:
+        answer = client.post(
+            "/api/v1/agent/chat",
+            json={"agent_name": AGENT_NAME, "message": "绿湾线正式运营日期定了吗？"},
+        ).json()["answer"]
+    assert queries == ["绿湾线 开通", missing]
+    assert "search_web" in model.tools_seen[2]
+    assert "9月12日" in answer and N2 in answer
+
+
+def test_rejected_finding_can_search_for_missing_evidence(monkeypatch):
+    missing = "绿湾线 班次"
+    timetable = dict(_PAGE, Url=N2, Content="最新时刻表公布了发车间隔，试运行期间每3分钟发一班车。")
+    client, model, queries = build(
+        monkeypatch,
+        [
+            call("search_web", query="绿湾线"),
+            web_reply("试运行期间每3分钟发一班车。"),
+            call("search_web", query=missing),
+            web_reply("试运行期间每3分钟发一班车。", source="S2"),
+        ],
+        public_rows={"绿湾线": [_PAGE], missing: [timetable]},
+    )
+    with client:
+        answer = client.post(
+            "/api/v1/agent/chat",
+            json={"agent_name": AGENT_NAME, "message": "绿湾线试运行期间多久一班？"},
+        ).json()["answer"]
+    assert queries == ["绿湾线", missing] and "数字3" in model.system_prompts[-1]
+    assert "每3分钟" in answer and N2 in answer
 
 
 def test_public_answer_rejects_unsupported_claim_and_retries(monkeypatch):
-    client, _, _ = build(
+    client, model, _ = build(
         monkeypatch,
         [call("search_web", query="绿湾线"), web_reply(text="每3分钟就有一班车"), web_reply()],
         public_rows=[_PAGE],
@@ -192,6 +244,9 @@ def test_public_answer_rejects_unsupported_claim_and_retries(monkeypatch):
             "/api/v1/agent/chat", json={"agent_name": AGENT_NAME, "message": _TRAVEL}
         ).json()["answer"]
     assert "尚未对外载客" in answer and "每3分钟" not in answer
+    assert all('"citations"' in prompt for prompt in model.system_prompts)
+    assert "上次答复未通过校验" in model.system_prompts[-1]
+    assert "数字3缺少本条引文支持" in model.system_prompts[-1]
 
 
 def test_numbered_citations_only_accept_exposed_passages():
@@ -547,10 +602,24 @@ def test_limits_duplicate_and_forbidden_tools(monkeypatch):
     assert response.status_code == 200
     assert "未授权" in model.seen[1] and "未授权" in model.seen[2]
     assert queries == ["绿湾线"]
+
+
+def test_parallel_calls_share_one_budget_and_leave_a_final_answer(monkeypatch):
+    searches = [call("search_web", query=f"公告{i}") for i in range(MAX_TOOL_CALLS + 1)]
+    batch = AIMessage(content="", tool_calls=[m.tool_calls[0] for m in searches])
+    client, model, queries = build(monkeypatch, [batch, web_reply()], public_rows=[_PAGE])
+    with client:
+        answer = client.post(
+            "/api/v1/agent/chat", json={"agent_name": AGENT_NAME, "message": "整理运营公告"}
+        ).json()["answer"]
+    assert len(queries) == MAX_TOOL_CALLS
+    assert "不能继续检索" in model.system_prompts[-1]
+    assert _PAGE["Url"] in answer
+
     run = SearchRun()
-    for tool in RESEARCH_TOOLS:
-        assert all(run.reserve(tool) for _ in range(4))
-        assert not run.reserve(tool)
+    for name in ["read_source", "read_result"] + ["search_web"] * (MAX_TOOL_CALLS - 2):
+        assert run.reserve(name)
+    assert run.tools_left() == 0 and not run.reserve("read_result")
 
 
 def test_repeated_or_sensitive_queries_not_sent(monkeypatch):
@@ -560,6 +629,7 @@ def test_repeated_or_sensitive_queries_not_sent(monkeypatch):
             call("search_web", query="绿湾  线"),
             call("search_web", query="绿湾 线"),
             call("search_web", query="密钥"),
+            AIMessage(content='{"items":[]}'),
         ],
         public_rows=[],
     )
