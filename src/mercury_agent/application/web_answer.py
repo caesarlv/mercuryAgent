@@ -1,7 +1,7 @@
 """普通联网问答只引用本轮搜索得到的正文。站点、链接、日期由服务器填写。"""
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -178,6 +178,35 @@ def render(run: SearchRun, raw: str, *, route: bool = False, station: str = "") 
     if errors:
         raise EvidenceMismatch("。".join(errors[:2]), result)
     return result
+
+
+def station_excerpt(run: SearchRun, station: str) -> str:
+    """只摘录政府网站已读的完整原句，不由站名推断载客状态或换乘方案。"""
+    if not station.endswith("站") or len(station) < 3:
+        return ""
+    sources = sorted(run.sources.values(), key=lambda s: s.published or date.min, reverse=True)
+    for src in sources:
+        if not (urlsplit(src.url).hostname or "").endswith(".gov.cn"):
+            continue
+        if src.published and src.published > run.today:
+            continue
+        for passage in src.passages.values():
+            if station not in passage or passage not in src.text:
+                continue
+            for sentence in re.findall(r"[^。！？\n]+。", passage):
+                if station not in sentence or len(sentence) > 120:
+                    continue
+                if not re.search(r"\d+号线", sentence) or re.search(r"https?://|www\.", sentence):
+                    continue
+                start = src.text.find(sentence)
+                if start and src.text[:start].rstrip()[-1:] not in ("。", "！", "？"):
+                    continue
+                when = f" · {src.published}" if src.published else ""
+                return (
+                    f"关于目的站，官方原文写道“{_plain(sentence)}” [1]\n\n"
+                    f"{_ROUTE_GAPS['origin']}\n\n**来源**\n- [1] {_link(src)}{when}"
+                )
+    return ""
 
 
 def forecast_from_table(run: SearchRun, target: tuple[str, str] | None) -> str:

@@ -277,6 +277,25 @@ def test_same_brand_is_not_an_origin_building():
     assert web_answer.destination_only(run, question) == ""
 
 
+def test_station_excerpt_only_quotes_a_complete_read_official_sentence():
+    run = SearchRun()
+    key = run.register("交通公告", "https://example.gov.cn/metro")
+    src = run.sources[key]
+    station = "潮白大街站"
+    src.text = "线路公告。22号线河北段设潮白大街站等车站。"
+    assert not web_answer.station_excerpt(run, station)
+    web_answer.excerpts(src, 0, len(src.text))
+    answer = web_answer.station_excerpt(run, station)
+    assert "22号线河北段设潮白大街站等车站。" in answer and "最近的地铁站" in answer
+    assert src.url in answer and "开通" not in answer
+    src.url = "https://example.gov.cn.example.org/metro"
+    assert not web_answer.station_excerpt(run, station)
+    src.url = "https://example.gov.cn/metro"
+    src.text = "不属实的消息是22号线河北段设潮白大街站等车站。"
+    src.passages = {1: "22号线河北段设潮白大街站等车站。"}
+    assert not web_answer.station_excerpt(run, station)
+
+
 def test_route_missing_evidence_only_asks_for_clarification(monkeypatch):
     empty = AIMessage(content='{"items":[],"gap":"origin"}')
     client, model, _ = build(

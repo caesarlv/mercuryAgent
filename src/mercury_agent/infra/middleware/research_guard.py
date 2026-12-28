@@ -190,6 +190,8 @@ class ResearchGuard(AgentMiddleware):
                 )
         if not run.remaining():
             run.issues.add("查询超时")
+        if station and "**来源**" not in run.answer:
+            run.answer = web_answer.station_excerpt(run, station) or run.answer
         if not run.answer and questions:
             run.answer = web_answer.forecast_from_table(run, forecast_target(questions))
         run.answer = run.answer or web_answer.incomplete(run, route=route, station=station)
