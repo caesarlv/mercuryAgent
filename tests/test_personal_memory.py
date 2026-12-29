@@ -276,7 +276,8 @@ async def test_only_standalone_sdk_can_infer_when_worker_is_absent(state):
     await mem.remember_turn(**args)
     sdk.add.assert_called_once()
     assert sdk.add.call_args.args == ([{"role": "user", "content": args["user_message"]}],)
-    assert sdk.add.call_args.kwargs.get("infer", True) is True
+    assert sdk.add.call_args.kwargs["infer"] is True
+    assert "prompt" not in sdk.add.call_args.kwargs
 
 
 def test_personal_admission():
@@ -346,21 +347,36 @@ async def test_date_order_across_pages_and_translation_scope(state):
     assert (await mem.get("e"))["memory"] == "changed"
 
 
-def test_extraction_retries_before_embedding():
-    from mercury_agent.infra.memory import ChineseExtraction
+def test_extraction_preserves_sdk_prompt_and_language():
+    from mercury_agent.infra.memory import MemoryExtractionGuard
+
+    messages = [{"role": "system", "content": "SDK"}, {"role": "user", "content": "本轮"}]
+    output = {
+        "memory": [
+            {"text": "User plans to visit Paris next week", "attributed_to": "user"},
+            {"text": "偏好 Java", "linked_memory_ids": ["0"]},
+        ]
+    }
+    model = Mock()
+    model.generate_response.return_value = json.dumps(output)
+    result = MemoryExtractionGuard(model).generate_response(
+        messages, response_format={"type": "json_object"}
+    )
+    model.generate_response.assert_called_once_with(
+        messages=messages, response_format={"type": "json_object"}
+    )
+    assert json.loads(result) == output
+
+
+@pytest.mark.parametrize("raw", ["{", "{}", '{"memory":{}}', '{"memory":[{"text":3}]}', None])
+def test_invalid_extraction_is_not_a_successful_empty_result(raw):
+    from mercury_agent.infra.memory import MemoryExtractionGuard
 
     model = Mock()
-    model.generate_response.side_effect = [
-        '{"memory":[{"text":"User prefers Java"}]}',
-        '{"memory":[{"text":"偏好 Java"}]}',
-    ]
-    result = ChineseExtraction(model).generate_response([], response_format={"type": "json_object"})
-    assert json.loads(result)["memory"][0]["text"] == "偏好 Java"
-    assert model.generate_response.call_count == 2
-    model.generate_response.side_effect = None
-    model.generate_response.return_value = '{"memory":[{"text":"User likes 中文"}]}'
-    with pytest.raises(ValueError):
-        ChineseExtraction(model).generate_response([], response_format={"type": "json_object"})
+    model.generate_response.return_value = raw
+    with pytest.raises(ValueError, match="记忆提取结果格式无效"):
+        MemoryExtractionGuard(model).generate_response([], response_format={"type": "json_object"})
+    model.generate_response.assert_called_once()
 
 
 def test_catalog_iterator_closes_and_removes_expired():

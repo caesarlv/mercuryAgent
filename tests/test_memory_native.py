@@ -48,6 +48,7 @@ async def test_one_mem0_call_reuses_vector_and_limits_scope(state):
     args, kwargs = state.sdk.add.call_args
     assert args == ([{"role": "user", "content": TEXT}],)
     assert kwargs["infer"] is True and kwargs["agent_id"] == A and kwargs["user_id"] == U
+    assert "prompt" not in kwargs
     assert kwargs["metadata"]["app_id"] == state.m.app_id
     assert kwargs["metadata"]["source"] == "inferred" and kwargs["metadata"]["job_id"] == job["id"]
     [card] = data["cards"]

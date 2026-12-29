@@ -240,7 +240,6 @@ class MemoryService:
         # HTTP 的写入授权和证据依赖消息配对。Worker 未装配时禁止旁路写入 Mem0。
         if memory_decisions.current.get() is not None:
             return []
-        from mercury_agent.application.memory_native import PROMPT
 
         service = self.for_user(user_id or self.user_id)
         text = user_message.strip()
@@ -261,7 +260,6 @@ class MemoryService:
                 agent_id=agent_name,
                 run_id=f"standalone:{self.app_id}:{thread_id}",
                 infer=True,
-                prompt=PROMPT,
                 metadata={
                     "app_id": self.app_id,
                     "agent_name": agent_name,

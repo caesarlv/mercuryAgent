@@ -14,6 +14,7 @@ def test_mem0_extraction_and_embedding_roles(monkeypatch, tmp_path, model):
     monkeypatch.setenv("MEM0_DIR", str(tmp_path))
     monkeypatch.setenv("MEM0_TELEMETRY", "false")
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    from mem0.configs.prompts import ADDITIVE_EXTRACTION_PROMPT
     from mem0.vector_stores import milvus
     from openai.resources.chat.completions import Completions
 
@@ -59,6 +60,10 @@ def test_mem0_extraction_and_embedding_roles(monkeypatch, tmp_path, model):
         (fact,) = sdk.add("我喜欢苹果", user_id="test-user", infer=True)["results"]
         assert fact["memory"] == "用户喜欢苹果"
         chat.assert_called_once()
+        system, user = chat.call_args.kwargs["messages"]
+        assert system == {"role": "system", "content": ADDITIVE_EXTRACTION_PROMPT}
+        assert user["role"] == "user" and "我喜欢苹果" in user["content"]
+        assert "## Custom Instructions" not in user["content"]
         assert chat.call_args.kwargs["model"] == model
         extra = chat.call_args.kwargs.get("extra_body")
         assert extra == (None if model == "example-model" else {"thinking": {"type": "disabled"}})

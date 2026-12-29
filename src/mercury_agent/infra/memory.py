@@ -191,7 +191,7 @@ def create_mem0_client(settings: Settings) -> Any:
         client.llm.client = client.llm.client.with_options(
             timeout=settings.memory_extraction_timeout_seconds, max_retries=0
         )
-        client.llm = ChineseExtraction(client.llm, model=model)
+        client.llm = MemoryExtractionGuard(client.llm, model=model)
         return client
 
     if milvus_uri.startswith(("http://", "https://")):
@@ -199,8 +199,8 @@ def create_mem0_client(settings: Settings) -> Any:
     return connect(True)
 
 
-class ChineseExtraction:
-    """在 Mem0 将事实向量化之前校验语言。模型沿用英文模板时，仅重试一次。"""
+class MemoryExtractionGuard:
+    """原样透传 Mem0 的提示词，在向量化之前校验输出结构、来源与敏感内容。"""
 
     def __init__(self, llm: Any, *, model: str = ""):
         self.llm = llm
@@ -211,39 +211,23 @@ class ChineseExtraction:
             return self.llm.generate_response(messages=messages, **kwargs)
         if body := extraction_body(self.model):
             kwargs["extra_body"] = {**(kwargs.get("extra_body") or {}), **body}
-        instruction = (
-            "请保持原有 JSON 结构。memory 数组内每条 text 一律使用简体中文陈述，"
-            "只保留用户本人的明确自述，忽略助手生成的内容和敏感信息。"
-            '保留人名、产品名、代码和数值。无符合条件的事实就返回 {"memory":[]}。'
-        )
-        for _ in range(2):
-            prompt = [*messages, {"role": "user", "content": instruction}]
-            raw = self.llm.generate_response(messages=prompt, **kwargs)
-            try:
-                data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
-                entries = data["memory"]
-                if not isinstance(entries, list) or any(
-                    not isinstance(e, dict) or not isinstance(e.get("text"), str) for e in entries
-                ):
-                    raise ValueError
-                # SDK 在推理完成后立即生成向量并写库，来源和敏感内容必须在此之前复核。
-                entries = [
-                    e
-                    for e in entries
-                    if e.get("attributed_to", "user") == "user" and safe_text(e["text"])
-                ]
-                if all(
-                    re.search("[一-鿿]", e["text"])
-                    and not re.search(
-                        r"(?i)^(?:user |the user |in (?:the |20)|on [a-z]+ \d)", e["text"].strip()
-                    )
-                    for e in entries
-                ):
-                    return json.dumps({"memory": entries}, ensure_ascii=False)
-            except (ValueError, KeyError, TypeError, AttributeError):
-                pass
-            instruction = "上一次结果不符合要求。" + instruction
-        raise ValueError("记忆提取未返回合规的中文事实")
+        raw = self.llm.generate_response(messages=messages, **kwargs)
+        try:
+            data = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
+            entries = data["memory"]
+            if not isinstance(entries, list) or any(
+                not isinstance(e, dict) or not isinstance(e.get("text"), str) for e in entries
+            ):
+                raise ValueError
+        except (ValueError, KeyError, TypeError, AttributeError):
+            # 区分提取失败和合法的空结果，失败由后台队列统一重试。
+            raise ValueError("记忆提取结果格式无效") from None
+
+        # SDK 返回给应用前已经写入向量，不能等到业务发布时才过滤。
+        data["memory"] = [
+            e for e in entries if e.get("attributed_to", "user") == "user" and safe_text(e["text"])
+        ]
+        return json.dumps(data, ensure_ascii=False)
 
 
 def milvus_catalog(client: Any, user_id: str) -> list[dict]:
