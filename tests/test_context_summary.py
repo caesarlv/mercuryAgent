@@ -2,10 +2,11 @@
 
 import asyncio
 import json
-from types import SimpleNamespace
 
 from langchain.agents.middleware import ModelRequest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
+from langgraph.constants import TAG_NOSTREAM
+from langgraph.runtime import Runtime
 
 from mercury_agent.connectors.budget import ToolResultBudget, budget_messages
 from mercury_agent.connectors.config import ConnectorSettings
@@ -13,11 +14,12 @@ from mercury_agent.connectors.context import as_user
 from mercury_agent.connectors.context_summary import (
     NOTE_TITLE,
     ContextCompactor,
-    SummaryStore,
     render_history,
     split_history,
+    valid_summary,
     with_summary,
 )
+from mercury_agent.connectors.context_tokens import estimate_tokens, input_budget
 from mercury_agent.connectors.results import ResultStore
 
 FILE = "local_filesystem_read_text_file"
@@ -41,12 +43,34 @@ class FakeSummaryModel:
         self.reply = reply
         self.fail = fail
         self.prompts: list[str] = []
+        self.requests = []
+        self.configs = []
 
-    async def ainvoke(self, messages):
+    async def ainvoke(self, messages, *, config):
         self.prompts.append(messages[-1].content)
+        self.requests.append(messages)
+        self.configs.append(config)
         if self.fail:
-            raise RuntimeError("gateway timeout")
-        return AIMessage(self.reply)
+            raise RuntimeError("网关错误含私密原文")
+        return AIMessage(
+            self.reply, usage_metadata={"input_tokens": 10, "output_tokens": 5, "total_tokens": 15}
+        )
+
+
+def _structured(city="北京"):
+    return {
+        "summary": f"整理{city}差旅报销",
+        "task_state": {
+            "goal": "整理差旅报销",
+            "constraints": ["不发邮件"],
+            "decisions": [f"城市为{city}"],
+            "facts": ["日期待核实"],
+            "progress": ["已核对凭据"],
+            "artifacts": ["报销清单.xlsx"],
+            "pending": ["补充发票"],
+            "next_steps": ["核对日期"],
+        },
+    }
 
 
 def test_split_history_keeps_complete_turns_and_system_messages():
@@ -82,48 +106,191 @@ def test_render_history_skips_system_and_bounds_size():
     assert len(rendered) <= 800
 
 
-def test_rolling_summary_is_cached_and_incremental(tmp_path):
+async def test_only_allowed_text_reaches_summary_model():
     model = FakeSummaryModel()
-    compactor = ContextCompactor(tmp_path, model, summary_chars=200)
-    scope = (USER, "thread-1", AGENT)
-    old = _turn("第一轮问题", "第一轮回答", "a")
-    dropped = list(old)
+    image = {"type": "image_url", "image_url": {"url": "data:image/png;base64,私密图片"}}
+    messages = [
+        SystemMessage("私密规则"),
+        HumanMessage([image, {"type": "text", "text": "核对发票"}]),
+        AIMessage(
+            [{"type": "reasoning", "reasoning": "私密推理"}],
+            tool_calls=[dict(name=FILE, args={"path": "私密参数"}, id="a")],
+        ),
+        ToolMessage(
+            [image, {"type": "text", "text": "存在"}],
+            name=FILE,
+            tool_call_id="a",
+            artifact={"data": "私密附件"},
+        ),
+    ]
+    compactor = ContextCompactor(model)
+    assert await compactor.compact([messages[0], HumanMessage([image])], None) is None
+    state = await compactor.compact(messages, None)
+    assert valid_summary(messages, state)
+    assert len(model.prompts) == 1 and "私密" not in model.prompts[0]
+    assert all(s in model.prompts[0] for s in ("核对发票", FILE, "存在"))
 
-    first = asyncio.run(compactor.compact(dropped, scope))
-    assert first == model.reply
+
+async def test_rolling_summary_is_cached_and_incremental():
+    model, usage = FakeSummaryModel(), {}
+    compactor = ContextCompactor(model, summary_chars=200)
+    dropped = _turn("第一轮问题", "第一轮回答", "a")
+    first = await compactor.compact(dropped, None, usage=usage)
+    assert first["summary"] == model.reply
+    assert not any(first["task_state"].values())
+    assert model.configs[0]["metadata"]["lc_source"] == "summarization"
+    assert TAG_NOSTREAM in model.configs[0]["tags"]
+    assert await compactor.compact(dropped, first, usage=usage) == first
     assert len(model.prompts) == 1
 
-    # 覆盖范围不变：复用缓存摘要，不再调用模型。
-    assert asyncio.run(compactor.compact(dropped, scope)) == first
-    assert len(model.prompts) == 1
-
-    # 新增旧轮次：增量送模型的内容只包含新增部分和已有摘要。
     dropped.extend(_turn("第二轮问题", "第二轮回答", "b"))
-    second = asyncio.run(compactor.compact(dropped, scope))
-    assert second == model.reply
+    assert valid_summary(dropped, first)
+    second = await compactor.compact(dropped, first, usage=usage)
+    assert second["count"] == len(dropped) and second["offset"] == 0
+    assert "已有摘要：\n" + first["summary"] in model.prompts[1]
+    assert "第一轮问题" not in model.prompts[1] and "第二轮问题" in model.prompts[1]
+
+    # 仅靠序列化的图状态恢复，无需保留原对象或数据目录。
+    fresh = ContextCompactor(model, summary_chars=200)
+    assert await fresh.compact(dropped, json.loads(json.dumps(second))) == second
     assert len(model.prompts) == 2
-    assert "已有摘要：\n" + first in model.prompts[1]
-    assert "第一轮问题" not in model.prompts[1]
-    assert "第二轮问题" in model.prompts[1]
-
-    # 新实例从磁盘恢复，不依赖进程内缓存。
-    fresh = ContextCompactor(tmp_path, model, summary_chars=200)
-    assert asyncio.run(fresh.compact(dropped, scope)) == second
-    assert len(model.prompts) == 2
-    assert SummaryStore(tmp_path).load(scope)["count"] == len(dropped)
+    assert usage == {
+        "context_summary_calls": 2,
+        "context_summary_failures": 0,
+        "context_summary_input_tokens": 20,
+        "context_summary_output_tokens": 10,
+    }
 
 
-def test_compactor_failure_falls_back_to_trimming(tmp_path):
+async def test_revision_replaces_previous_task_state_without_mutating_it():
+    model = FakeSummaryModel(json.dumps(_structured()))
+    compactor = ContextCompactor(model)
+    messages = [HumanMessage("北京报销")]
+    state = await compactor.compact(messages, None)
+    model.reply = json.dumps(_structured("杭州"))
+    messages.append(HumanMessage("更正为杭州报销"))
+    new = await compactor.compact(messages, state)
+    assert state["task_state"] == _structured()["task_state"]
+    assert new["task_state"] == _structured("杭州")["task_state"]
+    assert "北京" not in repr(new)
+    assert "城市为北京" in model.prompts[-1] and "更正为杭州" in model.prompts[-1]
+
+
+async def test_edited_prefix_or_different_branch_invalidates_summary():
+    model = FakeSummaryModel("旧摘要")
+    compactor = ContextCompactor(model)
+    messages = [HumanMessage("上海", id="same-id")]
+    state = await compactor.compact(messages, None)
+    for invalid in ({"count": 2}, {"offset": -1}, {"offset": 3}, {"task_state": {}}):
+        assert not valid_summary(messages, {**state, **invalid})
+    for changed in (
+        [HumanMessage("深圳", id="same-id")],
+        [HumanMessage("上海", id="different-id"), AIMessage("已记录")],
+    ):
+        assert not valid_summary(changed, state)
+        model.reply = "新摘要"
+        result = await compactor.compact(changed, state)
+        assert result["summary"] == "新摘要" and "旧摘要" not in model.prompts[-1]
+        model.fail = True
+        assert await compactor.compact(changed, state) is None
+        model.fail = False
+
+
+async def test_long_messages_continue_from_exact_offset_across_invocations():
+    model = FakeSummaryModel()
+    compactor = ContextCompactor(model, input_chars=10)
+    messages = [HumanMessage("开头" + "中" * 46 + "结尾"), AIMessage("核实")]
+    state = await compactor.compact(messages, None)
+    assert state["count"] == 0 and state["offset"] == 30 and valid_summary(messages, state)
+    assert len(model.prompts) == 3
+    assert not valid_summary([HumanMessage("另" * 50)], state)
+    state = await compactor.compact(messages, state)
+    assert state["count"] == 2 and state["offset"] == 0
+    parts = [prompt.split("新增对话：\n")[1] for prompt in model.prompts]
+    assert all(0 < len(p) <= 10 for p in parts)
+    assert "".join(parts) == "用户：" + messages[0].text + "\n助手：核实"
+
+
+async def test_summary_model_budget_includes_instructions_and_prior_state():
+    model = FakeSummaryModel()
+    model.profile = {"max_input_tokens": 700}
+    messages = [HumanMessage("预算" * 3000)]
+    compactor = ContextCompactor(model)
+    state = await compactor.compact(messages, None)
+    assert 0 < state["offset"] < len(messages[0].text)
+    assert all(estimate_tokens(r) <= input_budget(model) for r in model.requests)
+    model.profile = {"max_input_tokens": 10}
+    usage = {}
+    assert await compactor.compact(messages, state, usage=usage) == state
+    assert usage["context_summary_calls"] == 0 and usage["context_summary_failures"] == 1
+
+
+async def test_timeout_keeps_only_successful_batches_and_retry_resumes():
+    class SlowModel(FakeSummaryModel):
+        async def ainvoke(self, messages, *, config):
+            if self.requests:
+                await asyncio.Event().wait()
+            return await super().ainvoke(messages, config=config)
+
+    messages = [HumanMessage("问题一"), HumanMessage("问题二")]
+    usage = {}
+    state = await ContextCompactor(SlowModel(), timeout=0.05, input_chars=7).compact(
+        messages, None, usage=usage
+    )
+    assert state["count"] == 1 and state["offset"] == 0
+    assert usage["context_summary_calls"] == 2 and usage["context_summary_failures"] == 1
+    model = FakeSummaryModel()
+    result = await ContextCompactor(model).compact(messages, state)
+    assert result["count"] == 2 and "问题一" not in model.prompts[0]
+
+
+async def test_compactor_failure_falls_back_to_trimming(caplog):
+    caplog.set_level("INFO", logger="mercury_agent.connectors.context_summary")
     model = FakeSummaryModel(fail=True)
-    compactor = ContextCompactor(tmp_path, model, summary_chars=200, timeout=0.5)
-    scope = (USER, "thread-2", AGENT)
-    dropped = _turn("问题", "回答", "a")
+    compactor = ContextCompactor(model, summary_chars=200, timeout=0.5)
+    dropped = _turn("私密问题", "回答", "a")
+    assert await compactor.compact(dropped, None) is None
+    assert await compactor.compact([], None) is None
+    assert await ContextCompactor(None).compact(dropped, None) is None
+    model.fail = False
+    model.reply = "私密摘要" * 100
+    state = await compactor.compact(dropped, None)
+    assert len(state["summary"]) == 200
+    assert "私密" not in caplog.text
 
-    assert asyncio.run(compactor.compact(dropped, scope)) is None
-    assert asyncio.run(compactor.compact([], scope)) is None
-    assert asyncio.run(compactor.compact(dropped, None)) is None
-    # 失败时不落盘无效摘要。
-    assert SummaryStore(tmp_path).load(scope) is None
+
+async def test_fenced_json_must_still_validate_before_advancing_the_cursor():
+    model = FakeSummaryModel("```json\n" + json.dumps(_structured()) + "\n```")
+    compactor = ContextCompactor(model)
+    messages = [HumanMessage("去北京")]
+    state = await compactor.compact(messages, None)
+    assert state["task_state"] == _structured()["task_state"]
+    model.reply = "```json\n正文\n```"
+    assert await compactor.compact([*messages, AIMessage("已确认")], state) == state
+
+
+async def test_invalid_structured_output_never_advances_cursor():
+    model, usage = FakeSummaryModel(), {}
+    compactor = ContextCompactor(model, summary_chars=200)
+    messages = [HumanMessage("问题一")]
+    state = await compactor.compact(messages, None)
+    messages.append(HumanMessage("问题二"))
+    bad = ["", "{", "[]", '{"summary":"缺少工作记忆"}']
+    for patch in (
+        {"goal": "长" * 301},
+        {"extra": []},
+        {"facts": ["重复"] * 9},
+        {"facts": "无"},
+        {"facts": ["长" * 201]},
+        {"facts": ["过长" * 90]},
+    ):
+        item = _structured()
+        item["task_state"].update(patch)
+        bad.append(json.dumps(item))
+    for model.reply in bad:
+        assert await compactor.compact(messages, state, usage=usage) == state
+    assert usage["context_summary_failures"] == len(bad)
+    assert usage["context_summary_output_tokens"] == 5 * len(bad)
 
 
 def test_with_summary_does_not_mutate_input():
@@ -139,7 +306,7 @@ def test_with_summary_does_not_mutate_input():
 def test_budget_middleware_injects_summary_and_records_context_usage(tmp_path):
     store_result = ResultStore(tmp_path, 60, 50000)
     model = FakeSummaryModel()
-    compactor = ContextCompactor(tmp_path, model, summary_chars=200)
+    compactor = ContextCompactor(model, summary_chars=200)
     settings = ConnectorSettings(history_context_chars=2048)
     guard = ToolResultBudget(
         store_result,
@@ -153,14 +320,12 @@ def test_budget_middleware_injects_summary_and_records_context_usage(tmp_path):
     old = _turn("旧" * 3000, "旧答复", "old-1")
     current = _turn("新" * 1200, "新答复", "new-1")
     messages = [*old, *current]
-    runtime = SimpleNamespace(
-        config={"configurable": {"thread_id": "thread-3"}},
-        context={"token_usage": {}},
-    )
+    runtime = Runtime(context={"token_usage": {}})
     request = ModelRequest(
         model=None,
         tools=[],
         messages=messages,
+        state={"messages": messages},
         system_message=SystemMessage("你是助手"),
         runtime=runtime,
     )
@@ -200,14 +365,12 @@ def test_without_compactor_history_is_still_dropped(tmp_path):
     )
     old = _turn("旧" * 3000, "旧答复", "old-1")
     current = _turn("新" * 1200, "新答复", "new-1")
-    runtime = SimpleNamespace(
-        config={"configurable": {"thread_id": "thread-4"}},
-        context={"token_usage": {}},
-    )
+    runtime = Runtime(context={"token_usage": {}})
     request = ModelRequest(
         model=None,
         tools=[],
         messages=[*old, *current],
+        state={"messages": [*old, *current]},
         system_message=SystemMessage("你是助手"),
         runtime=runtime,
     )

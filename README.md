@@ -518,9 +518,11 @@ PromptTemplate → ChatOpenAI → StrOutputParser → answer
 
 知识库问答根据 `kb_id` 校验访问范围，在知识库模块中执行检索、证据核对与会话保存。普通 Agent 根据名称找到 `AgentRuntimeService`，通过 `AgentRuntime.ainvoke()` 执行选中的图。LangGraph 以用户、Agent、上下文版本和会话 ID 区分普通 Agent 图状态，客户端只需保留返回的 `thread_id`。
 
+普通 Deep Agents 和 ReAct 在每次推理前核算输入预算，优先保留当前问题和最近完整轮次。较早的对话可增量压缩成摘要与任务记录，随原始图消息一起保存。详见[上下文管理时序、配置和失败处理](docs/learning/context-management.md)。运行[离线评测](eval/context/README.md)可以观察 24 轮对话中哪些轮次触发压缩，以及审批恢复时模型能看到哪些内容。
+
 ### 6. 错误与响应
 
-成功结果由 Pydantic 响应模型限制字段形状，再转换成 JSON。应用服务遇到模型调用失败时抛出 `UpstreamModelError`；统一错误处理器将它映射为 `502` 和稳定的错误结构。未预期异常映射为不暴露内部细节的 `500`。请求 ID 中间件最终把关联 ID 写入响应头，并记录请求耗时和状态码。
+成功结果由 Pydantic 响应模型限制字段形状，再转换成 JSON。普通 Agent 的输入超出可用窗口时返回 `422` 和 `context_window_exceeded`。其他上游模型调用失败通常映射为 `502` 和 `UpstreamModelError` 对应的错误结构。未预期异常映射为不暴露内部细节的 `500`。请求 ID 中间件最终把关联 ID 写入响应头，并记录请求耗时和状态码。
 
 ## 接入 MCP 服务
 
@@ -608,9 +610,9 @@ DeepAgents 自带的 `read_file`、`write_file` 等工具操作的是 Agent 图�
 - **DeepAgents `create_deep_agent`**：创建带 agent harness 的可运行 graph；每个本地 Agent 定义决定使用哪个模型、系统提示词、工具和 Skill。
 - **DeepAgents Skills**：`skills/<name>/SKILL.md` 保存具体流程；`skill_definitions/<name>.toml` 说明版本和来源；Agent 的 `skill_names` 经 Registry 校验后变成 `/skills/<name>/`。DeepAgents 先看到名称和简介，任务相关时再读取正文。`CompositeBackend` 把 `/skills/` 映射到本地 Skills 文件夹，其余虚拟文件仍走默认 `StateBackend`；文件工具的权限规则禁止 Agent 写入 `/skills/**`。
 - **`@tool`**：将带类型注解和说明的 Python 函数暴露给模型供其选择调用。`count_words` 是确定性工具，便于观察 tool calling。
-- **LangGraph checkpointer**：`AsyncMySaver` 将 Agent 的图状态持久化；每轮运行通过 `configurable.thread_id` 选择状态线程，内部 ID 包含用户、Agent、可选上下文版本和会话 ID。
+- **LangGraph checkpointer** 通过 SQLite 或 MySQL 持久化图状态。每轮运行通过 `configurable.thread_id` 选择线程，内部 ID 包含用户、Agent、可选上下文版本和会话 ID。
 - **HITL 中间件**：`HumanInTheLoopMiddleware` 在定义指定的工具执行前发起 LangGraph interrupt；用户决定通过 `Command(resume=...)` 送回原 thread checkpoint。
-- **Token 统计 middleware**：`TokenUsageMiddleware` 继承 LangChain `AgentMiddleware`，在模型调用返回后累计 `AIMessage.usage_metadata`；每个请求通过自己的 runtime context 携带统计器，普通 API 返回统计，流式 API 发 `token_usage` 事件，H5 页面显示输入、输出和总量。
+- **Token 统计** 由 `TokenUsageMiddleware` 累计主模型上报的用量，摘要调用单独统计。普通 API 返回统计，流式 API 发 `token_usage` 事件。聊天页分别显示累计上报量和末次输入估算，存在缓存命中或注入摘要时还会显示相关用量。
 - **FastAPI 应用结构**：`main.py` 负责应用创建和 lifespan；`api/v1` 只处理 HTTP 输入输出；`Depends` 将请求转给应用服务；错误处理器和请求 ID 中间件集中处理通用行为。
 - **FastAPI lifespan**：在应用启动时创建模型、agent 和数据库连接，在关闭时释放 checkpoint 资源。健康检查分为存活和就绪两种。
 

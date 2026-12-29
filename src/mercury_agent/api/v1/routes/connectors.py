@@ -115,6 +115,9 @@ async def overview(
             "inline": service.settings.tool_inline_chars,
             "context": service.settings.tool_context_chars,
             "history": service.settings.history_context_chars,
+            "window_tokens": service.settings.context_window_tokens,
+            "summary_trigger": service.settings.context_summary_trigger,
+            "summary_target": service.settings.context_summary_target,
             "summary": service.settings.context_summary_chars
             if service.settings.context_summary_enabled
             else 0,

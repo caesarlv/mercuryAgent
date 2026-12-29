@@ -557,8 +557,8 @@ class ConnectorService:
             return None
         if self._summary_compactor is None:
             self._summary_compactor = ContextCompactor(
-                self.registry.data_dir,
                 self.summary_model,
+                settings=self.settings,
                 summary_chars=self.settings.context_summary_chars,
                 timeout=self.settings.context_summary_timeout_seconds,
             )

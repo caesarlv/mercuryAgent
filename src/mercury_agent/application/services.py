@@ -10,6 +10,7 @@ from threading import RLock
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from langchain_core.exceptions import ContextOverflowError
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.errors import GraphRecursionError
 from langgraph.types import Command
@@ -32,6 +33,7 @@ from mercury_agent.core.errors import (
     ApplicationError,
     ApprovalNotFoundError,
     ConfigurationError,
+    ContextWindowError,
     UploadAccessDeniedError,
     UploadValidationError,
     UpstreamModelError,
@@ -199,6 +201,12 @@ def _agent_run_config(thread_id: str) -> dict:
 
 
 def _runtime_error(exc: Exception) -> ApplicationError:
+    # 模型端的分词结果可能高于本地估算。只接受明确的窗口错误，避免误报其他 400。
+    if (
+        isinstance(exc, (ContextWindowError, ContextOverflowError))
+        or getattr(exc, "code", None) == "context_length_exceeded"
+    ):
+        return ContextWindowError()
     if isinstance(exc, GraphRecursionError):
         return AgentStepLimitError()
     return UpstreamModelError()
@@ -318,11 +326,14 @@ class AgentRuntimeService:
                 version="v2",
                 context=context,
             ):
+                # astream_events(v2) 仍可能收到 nostream 摘要的最终消息。
+                if (event.get("metadata") or {}).get("lc_source") == "summarization":
+                    continue
                 if child_runs.intersection(event.get("parent_ids", [])):
                     continue
                 if (
                     event.get("name") in KNOWLEDGE_TOOLS
-                    or event.get("name") == "delegate_private_agent"
+                    or event.get("name") in {"delegate_private_agent", "task"}
                 ) and event.get("event") == "on_tool_start":
                     child_runs.add(event["run_id"])
                 event_name = event.get("event")

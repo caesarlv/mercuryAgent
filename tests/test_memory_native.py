@@ -266,6 +266,16 @@ async def test_zero_idle_worker_processes_after_commit_without_manual_schedule(s
 
 async def test_restart_finishes_registered_batch_once_then_runs_native(state):
     """切换到每轮模式时只收尾已登记的批次，不扫描之前关闭过自动整理的旧消息。"""
+
+    # 启动巡检可能晚于旧批次的索引写入。模拟目录必须反映已写入的向量，
+    # 否则巡检会误判索引丢失，额外触发一次 infer=False 补写。
+    def add(content, *, user_id, metadata, infer, **kwargs):
+        if not infer:
+            row = {"id": "vector-1", "user_id": user_id, "metadata": metadata, "memory": content}
+            state.sdk.get_all.return_value = {"results": [row]}
+        return state.sdk.add.return_value
+
+    state.sdk.add.side_effect = add
     state.db.memory_per_turn = False
     state.db.track_memory_sessions = False
     thread = await record_pair(state, "未登记的发言")
@@ -286,7 +296,7 @@ async def test_restart_finishes_registered_batch_once_then_runs_native(state):
             while (await state.s.dashboard(U, A))["jobs"][0]["status"] != "done":
                 await asyncio.sleep(0.01)
         assert len((await state.s.dashboard(U, A))["jobs"]) == 2
-        assert state.sdk.add.call_args.kwargs["infer"] is True
+        assert [call.kwargs["infer"] for call in state.sdk.add.call_args_list] == [False, True]
         state.llm.ainvoke.assert_awaited_once()
     finally:
         await state.w.stop()

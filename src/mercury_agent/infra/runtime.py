@@ -143,10 +143,16 @@ def build_application_services(
     runtime_factories = RuntimeFactoryRegistry(
         {
             "deepagents": DeepAgentsRuntimeFactory(
-                connectors, memory_enabled=memory_enabled, policies=policies
+                connectors,
+                memory_enabled=memory_enabled,
+                policies=policies,
+                context_settings=settings,
             ),
             "react": ReActRuntimeFactory(
-                connectors, memory_enabled=memory_enabled, policies=policies
+                connectors,
+                memory_enabled=memory_enabled,
+                policies=policies,
+                context_settings=settings,
             ),
         }
     )
@@ -172,10 +178,7 @@ def build_application_services(
         if current.private_agents:
             workers = {}
             for spec in current.private_agents:
-                if (
-                    spec.name in workers
-                    or current.name == KNOWLEDGE_AGENT
-                ):
+                if spec.name in workers or current.name == KNOWLEDGE_AGENT:
                     raise AgentDefinitionLoadError("私有子 Agent 的名称、工具或父级配置无效")
                 child_definition = AgentDefinition(
                     name="private-worker",
@@ -346,9 +349,9 @@ def create_memory_model(settings: Settings) -> ChatOpenAI:
 
 
 def create_context_summary_model(settings: Settings) -> ChatOpenAI:
-    """历史压缩摘要模型：优先 flash 系低延迟模型，超时由调用方兜底。"""
+    """摘要在单次总超时内完成，避免 SDK 在网关故障时重复请求。"""
     name = settings.context_summary_model or settings.openai_model
-    return _create_chat_model(settings, name, "extraction")
+    return _create_chat_model(settings, name, "summary")
 
 
 def _create_chat_model(
@@ -362,7 +365,9 @@ def _create_chat_model(
         # 项目使用 OpenAI 兼容接口；显式要求流式响应附带 usage，供 Token middleware 统计。
         "stream_usage": True,
     }
-    if purpose == "extraction" and (body := extraction_body(model_name)):
+    if purpose == "summary":
+        model_options["max_retries"] = 0
+    if purpose in {"extraction", "summary"} and (body := extraction_body(model_name)):
         model_options["extra_body"] = body
     if settings.openai_base_url:
         model_options["base_url"] = settings.openai_base_url

@@ -39,7 +39,15 @@ function renderBudget(limits) {
     ["工具定义",limits.top_k+" 个以内 · "+fmt(limits.schema)],
     ["工具结果",fmt(limits.context)],["历史对话",fmt(limits.history)]
   ];
-  if(limits.summary)rows.push(["历史摘要","旧轮次压缩为 "+fmt(limits.summary)]);
+  rows.push(["模型窗口",limits.window_tokens
+    ? "最多 "+limits.window_tokens.toLocaleString("zh-CN")+" tokens" : "按当前模型估算"]);
+  if(limits.summary){
+    rows.push(["摘要与任务记录","各最多 "+fmt(limits.summary)]);
+    if(limits.summary_trigger&&limits.summary_target){
+      const pct=n=>n.toLocaleString("zh-CN",{style:"percent",maximumFractionDigits:1});
+      rows.push(["输入占用",pct(limits.summary_trigger)+" 触发 · 目标 "+pct(limits.summary_target)]);
+    }
+  }
   for(const [title,value] of rows){
     const row=node("div");row.append(node("span",title),node("strong",value));box.append(row);
   }

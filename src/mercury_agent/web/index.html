@@ -1439,13 +1439,27 @@
     }
 
     function formatTokenUsage(usage) {
-      if (!usage?.reported_model_calls) return "用量未上报";
-      const context = usage.context_chars
-        ? " · 上下文 " + usage.context_chars.toLocaleString() + " 字" +
-          (usage.context_summary_chars ? "（含摘 " + usage.context_summary_chars.toLocaleString() + " 字）" : "")
-        : "";
-      return (usage.total_tokens ?? 0).toLocaleString() + " tokens" +
-        (usage.reported_model_calls < usage.model_calls ? "（部分）" : "") + context;
+      const parts = [];
+      if (usage?.reported_model_calls && Number.isFinite(usage.total_tokens)) {
+        const partial = usage.reported_model_calls < usage.model_calls ? "（部分）" : "";
+        parts.push(usage.total_tokens.toLocaleString() + " tokens" + partial);
+        if (usage.cache_read_tokens > 0) {
+          parts.push("缓存命中 " + usage.cache_read_tokens.toLocaleString() + " tokens");
+        }
+      } else {
+        parts.push("用量未上报");
+      }
+      if (Number.isFinite(usage?.context_estimated_tokens)) {
+        const budget = usage.context_budget_tokens > 0
+          ? " / " + usage.context_budget_tokens.toLocaleString() : "";
+        parts.push("末次输入约 " + usage.context_estimated_tokens.toLocaleString() + budget + " tokens");
+      } else if (usage?.context_chars) {
+        parts.push("上下文 " + usage.context_chars.toLocaleString() + " 字");
+      }
+      if (usage?.context_summary_chars > 0) {
+        parts.push("摘要 " + usage.context_summary_chars.toLocaleString() + " 字");
+      }
+      return parts.join(" · ");
     }
 
     function renderInlineMarkdown(parent, text) {

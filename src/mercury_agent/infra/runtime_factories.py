@@ -6,16 +6,22 @@ from typing import Any, TypedDict
 
 from deepagents import FilesystemPermission, create_deep_agent
 from deepagents.backends import CompositeBackend, StateBackend
+from deepagents.middleware.skills import SkillsMiddleware
+from deepagents.middleware.summarization import create_summarization_middleware
 from langchain.agents import create_agent
-from langchain.agents.middleware import HumanInTheLoopMiddleware
+from langchain.agents.middleware import AgentMiddleware, HumanInTheLoopMiddleware
 from langchain_core.language_models import BaseChatModel
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
+from langgraph.config import get_config
 
 from mercury_agent.agent_definitions import AgentDefinition
 from mercury_agent.agent_definitions.loader import AgentDefinitionLoadError
 from mercury_agent.agent_definitions.models import KNOWLEDGE_AGENT
 from mercury_agent.application.run_policy import GraphBudget, RunPolicies, RunPolicy
+from mercury_agent.connectors.config import ConnectorSettings
+from mercury_agent.connectors.context_summary import ContextCompactor
+from mercury_agent.connectors.context_window import ModelContext
 from mercury_agent.connectors.selection import ToolSelectorMiddleware
 from mercury_agent.connectors.service import ConnectorService
 from mercury_agent.infra.middleware.configured_tools import ConfiguredTools
@@ -133,6 +139,21 @@ def _approval_middleware(tool_names: Sequence[str]) -> HumanInTheLoopMiddleware:
     )
 
 
+class _SubagentSummaries(AgentMiddleware):
+    """按名替换 Deep Agents 默认摘要层。内建 task 子图没有 Mercury 的预算层。"""
+
+    name = "SummarizationMiddleware"
+
+    def __init__(self, model, backend):
+        self.native = create_summarization_middleware(model, backend)
+        self.state_schema = self.native.state_schema
+
+    async def awrap_model_call(self, request, handler):
+        if get_config().get("configurable", {}).get("ls_agent_type") == "subagent":
+            return await self.native.awrap_model_call(request, handler)
+        return await handler(request)
+
+
 class _ConnectorFactory:
     def __init__(
         self,
@@ -140,10 +161,12 @@ class _ConnectorFactory:
         *,
         memory_enabled=False,
         policies: RunPolicies | None = None,
+        context_settings: ConnectorSettings | None = None,
     ):
         self.policies = policies
         self.connectors = connectors
         self.memory_enabled = memory_enabled
+        self.context_settings = context_settings or ConnectorSettings()
 
     def base_middleware(self, definition, tools):
         if any(t.name in {"search_tools", "read_result"} for t in tools):
@@ -165,7 +188,14 @@ class _ConnectorFactory:
         return layers, memory.tools
 
     def connector_middleware(
-        self, tools, approval_required_tools, definition, memory_tools, middleware
+        self,
+        tools,
+        approval_required_tools,
+        definition,
+        memory_tools,
+        middleware,
+        model,
+        skills=None,
     ):
         support = {t.name for t in memory_tools}
         if definition.skill_names:
@@ -180,11 +210,30 @@ class _ConnectorFactory:
             if self.connectors
             else []
         )
+        window = next((m for m in layers if isinstance(m, ModelContext)), None)
+        if window is None:
+            settings = self.context_settings
+            window = ModelContext(
+                settings,
+                ContextCompactor(
+                    model,
+                    summary_chars=settings.context_summary_chars,
+                    timeout=settings.context_summary_timeout_seconds,
+                    settings=settings,
+                ),
+            )
+            layers.append(window)
         if approval_required_tools:
             layers.insert(1, _approval_middleware(approval_required_tools))
         # 收尾使用已经过权限筛选与上下文裁剪的工具正文。
         if not any(getattr(layer, "manages_tool_budget", False) for layer in middleware):
-            layers.append(RecursionGuardMiddleware())
+            guard = RecursionGuardMiddleware()
+            layers.append(guard)
+            window.preview = (guard.prepare_request,)
+        if skills:
+            # Deep Agents 在用户中间件之后注入技能目录，预算需计入同一份目录。
+            window.preview += (skills.modify_request,)
+            layers.append(skills)
         return layers
 
 
@@ -209,11 +258,21 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
             routes={"/skills/": skills},
         )
         middleware, memory_tools = self.base_middleware(definition, tools)
+        middleware.append(_SubagentSummaries(model, backend))
+        skill_layer = (
+            SkillsMiddleware(backend=backend, sources=skills.sources) if skills.sources else None
+        )
         if definition.managed:
             middleware.insert(1, ConfiguredTools([*tools, *memory_tools], skill_sources))
         middleware.extend(
             self.connector_middleware(
-                tools, approval_required_tools, definition, memory_tools, middleware
+                tools,
+                approval_required_tools,
+                definition,
+                memory_tools,
+                middleware,
+                model,
+                skill_layer,
             )
         )
 
@@ -223,7 +282,8 @@ class DeepAgentsRuntimeFactory(_ConnectorFactory):
             middleware=middleware,
             context_schema=AgentRunContext,
             tools=list(tools),
-            skills=skills.sources,
+            # 空列表也会启用 SkillsMiddleware 并产生一段无用的系统提示。
+            skills=skills.sources or None,
             backend=backend,
             permissions=[
                 FilesystemPermission(
@@ -269,7 +329,7 @@ class ReActRuntimeFactory(_ConnectorFactory):
         middleware, memory_tools = self.base_middleware(definition, tools)
         middleware.extend(
             self.connector_middleware(
-                tools, approval_required_tools, definition, memory_tools, middleware
+                tools, approval_required_tools, definition, memory_tools, middleware, model
             )
         )
 

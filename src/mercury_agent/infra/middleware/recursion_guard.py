@@ -15,7 +15,7 @@ class RecursionGuardMiddleware(AgentMiddleware):
 
     policy_component = ToolBudget
 
-    def _strip_tools(self, request: ModelRequest) -> ModelRequest:
+    def prepare_request(self, request: ModelRequest) -> ModelRequest:
         if not request.tools:
             return request
         tool_calls = 0
@@ -68,7 +68,7 @@ class RecursionGuardMiddleware(AgentMiddleware):
         )
 
     def wrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
-        return handler(self._strip_tools(request))
+        return handler(self.prepare_request(request))
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
-        return await handler(self._strip_tools(request))
+        return await handler(self.prepare_request(request))

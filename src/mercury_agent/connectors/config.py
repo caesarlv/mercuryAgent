@@ -88,7 +88,12 @@ class ConnectorSettings(BaseModel):
     tool_inline_chars: int = Field(default=6000, ge=512, le=64000)
     history_context_chars: int = Field(default=32000, ge=2048, le=512000)
     tool_context_chars: int = Field(default=18000, ge=2048, le=256000)
-    # 渐进式历史压缩：旧轮次超出 history_context_chars 时滚动压缩为摘要，避免直接丢弃。
+    # 在各部分字符上限之外，再按实际路由到的模型统一限制输入。
+    context_window_tokens: int | None = Field(default=None, ge=512)
+    context_output_reserve_tokens: int | None = Field(default=None, ge=1)
+    context_summary_trigger: float = Field(default=0.85, gt=0, le=1)
+    context_summary_target: float = Field(default=0.55, gt=0, lt=1)
+    context_phase_enabled: bool = True
     context_summary_enabled: bool = True
     context_summary_model: str | None = None
     context_summary_chars: int = Field(default=1600, ge=200, le=8000)
@@ -98,6 +103,14 @@ class ConnectorSettings(BaseModel):
 
     @model_validator(mode="after")
     def validate_connectors(self) -> Self:
+        if self.context_summary_target >= self.context_summary_trigger:
+            raise ValueError("压缩后的目标占用率须低于触发占用率")
+        if (
+            self.context_window_tokens
+            and self.context_output_reserve_tokens
+            and self.context_output_reserve_tokens >= int(self.context_window_tokens * 0.95)
+        ):
+            raise ValueError("预留输出和安全余量后必须有可用输入空间")
         base = self.mcp_http_base_url
         if not re.fullmatch(r"http://127\.0\.0\.1:[1-9][0-9]{0,4}", base):
             RemoteConfig(url=base)

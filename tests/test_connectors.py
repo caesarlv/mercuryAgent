@@ -379,6 +379,9 @@ def test_connector_draft_and_published_tool_plan(tmp_path):
         agent_definitions_dir=str(folder),
         volcengine_search_api_key="offline",
         connector_top_k=2,
+        context_window_tokens=16384,
+        context_summary_trigger=0.8,
+        context_summary_target=0.5,
     )
     web = "volcengine_search_web_search"
     weather = "weather_get_forecast"
@@ -390,7 +393,9 @@ def test_connector_draft_and_published_tool_plan(tmp_path):
             assert response.status_code == 200, response.text
             return response.json()
 
-        assert client.get(URL).json()["limits"]["top_k"] == 2
+        limits = client.get(URL).json()["limits"]
+        assert limits["top_k"] == 2 and limits["window_tokens"] == 16384
+        assert limits["summary_trigger"] == 0.8 and limits["summary_target"] == 0.5
         draft = plan(tool_names=[*names, "bogus"], query=weather)
         assert draft["initial"] == [web, "search_tools"]
         assert set(draft["after"]) == {weather, web, "search_tools"}

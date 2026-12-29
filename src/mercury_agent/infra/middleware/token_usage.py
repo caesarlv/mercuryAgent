@@ -41,12 +41,13 @@ class TokenUsageMiddleware(AgentMiddleware):
             if usage is None:
                 continue
             usage_totals["reported_model_calls"] = usage_totals.get("reported_model_calls", 0) + 1
-            usage_totals["input_tokens"] = usage_totals.get("input_tokens", 0) + usage.get(
-                "input_tokens", 0
-            )
-            usage_totals["output_tokens"] = usage_totals.get("output_tokens", 0) + usage.get(
-                "output_tokens", 0
-            )
-            usage_totals["total_tokens"] = usage_totals.get("total_tokens", 0) + usage.get(
-                "total_tokens", 0
-            )
+            for key in ("input_tokens", "output_tokens", "total_tokens"):
+                usage_totals[key] = usage_totals.get(key, 0) + usage.get(key, 0)
+
+            # 缓存读写是输入的细分项。缺失时不推测命中量，也不重复计入总量。
+            details = usage.get("input_token_details") or {}
+            for detail in ("cache_read", "cache_creation"):
+                count = details.get(detail)
+                if isinstance(count, int) and count >= 0:
+                    key = f"{detail}_tokens"
+                    usage_totals[key] = usage_totals.get(key, 0) + count

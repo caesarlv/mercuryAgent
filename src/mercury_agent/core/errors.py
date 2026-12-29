@@ -38,6 +38,12 @@ class UpstreamModelError(ApplicationError):
     status_code = 502
 
 
+class ContextWindowError(ApplicationError):
+    code = "context_window_exceeded"
+    message = "本轮输入超过模型可用窗口。请缩短问题、减少附件或缩小工具查询范围。"
+    status_code = 422
+
+
 class AgentStepLimitError(ApplicationError):
     code = "agent_step_limit"
     message = "本次任务达到执行步数上限，未能生成完整回答。"
