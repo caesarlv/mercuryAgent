@@ -114,6 +114,8 @@ class AgentRunContext(TypedDict, total=False):
     user_id: str
     delegations: list[str]
     graph_scopes: list[tuple[str, str]]
+    knowledge_scopes: list[tuple[str, str]]
+    retrieval_mode: str
     run_policy: RunPolicy
     memory_context: str
     memory_turn: Any

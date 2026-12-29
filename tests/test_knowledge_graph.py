@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from langgraph.graph import END, START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode
 
@@ -624,6 +624,64 @@ def test_graph_search_guards(case, notice, tmp_path):
     text = tool.func("网关维护人是谁", runtime)
     assert notice in text and "林晓" not in text
     assert graph.searches == []
+
+
+def _limit_runtime(kb, calls):
+    """带本轮消息历史的运行时，用于验证图谱工具的单轮调用上限。"""
+    messages = [HumanMessage(content="谁维护网关")]
+    for i in range(calls):
+        messages.append(
+            ToolMessage(content="结果", name=GRAPH_TOOL_NAME, tool_call_id=f"call-{i}")
+        )
+    return SimpleNamespace(
+        context={"user_id": "alice", "graph_scopes": [(kb, KNOWLEDGE_AGENT)]},
+        state={"messages": messages},
+    )
+
+
+def test_graph_search_turn_limit(tmp_path):
+    """单轮超过调用上限直接终止；没有消息状态时不设限，照常检索。"""
+    graph, db, indexer, kb, manual, _ = _linxiao_library(tmp_path)
+    tool = build_graph_search(graph, max_hops=1, db=db)
+    assert "已达上限" in tool.func("网关维护人是谁", _limit_runtime(kb, calls=3))
+    assert graph.searches == []
+    # 两次以内照常执行检索替身。
+    assert "已达上限" not in tool.func("网关维护人是谁", _limit_runtime(kb, calls=2))
+    assert len(graph.searches) == 1
+
+
+def test_graph_search_parallel_two_libraries(tmp_path):
+    """两个库并行检索：结果按绑定顺序拼装，各带库名前缀且互不干扰。
+
+    并行调用替身的完成顺序不确定，因此两个库的边同时挂两份 episode，
+    各自核验时只认自己库的有效版本，先到先取都能通过。
+    """
+    graph, db, indexer, kb, manual, roster = _linxiao_library(tmp_path)
+    other = db.create_base(OWNER, "第二手册", semantic=True)["id"]
+    other_doc = _publish(indexer, OWNER, other, "第二手册.md", "备份系统依赖支付网关。")
+    edge = {
+        "fact": "系统依赖支付网关",
+        "relation": "依赖",
+        "source": "系统",
+        "target": "支付网关",
+        "episodes": _episodes_of(db, manual["id"]) + _episodes_of(db, other_doc["id"]),
+    }
+    result = {"edges": [edge], "nodes": ["系统"]}
+    graph.results = [result, {"edges": [dict(edge)], "nodes": ["系统"]}]
+    tool = build_graph_search(graph, max_hops=1, db=db)
+    runtime = SimpleNamespace(
+        context={
+            "user_id": "alice",
+            "graph_scopes": [(kb, KNOWLEDGE_AGENT), (other, KNOWLEDGE_AGENT)],
+        }
+    )
+    text = tool.func("谁依赖支付网关", runtime)
+    # 每个库一个小节：前缀行恰好在文本开头和分节处各出现一次。
+    assert text.startswith("【手册】") and "\n\n【第二手册】" in text
+    assert "（系统）-[依赖]->（支付网关）" in text
+    assert "来源文档：系统手册.md" in text and "来源文档：第二手册.md" in text
+    # 两个库各触发一次语义检索，总次数与串行一致，不重复检索。
+    assert len(graph.searches) == 2
 
 
 def test_langgraph_injects_only_bound_libraries(tmp_path):

@@ -155,6 +155,12 @@ CREATE TABLE IF NOT EXISTS graph_cleanup (
     kb_id CHAR(32) NOT NULL, queued_at VARCHAR(40) NOT NULL, KEY graph_cleanup_group (group_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 
+CREATE TABLE IF NOT EXISTS graph_repairs (
+    job CHAR(32) NOT NULL, chunk CHAR(64) NOT NULL, queued_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (job,chunk),
+    FOREIGN KEY (job) REFERENCES versions(job_id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
 CREATE TABLE IF NOT EXISTS graph_policy (
     kb CHAR(32) PRIMARY KEY, revision BIGINT NOT NULL, body MEDIUMTEXT NOT NULL,
     FOREIGN KEY (kb) REFERENCES bases(id) ON DELETE CASCADE

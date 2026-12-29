@@ -762,7 +762,16 @@ class AgentService:
             actor = Identity(user_id, agent_name=definition.name)
             kb = child.service.db.agent_library(actor, definition.name)
             graph_scopes.append((kb, definition.name))
-        return {"user_id": user_id, "delegations": [], "graph_scopes": graph_scopes}
+        # 直连检索只认已发布的共享库绑定，作用域是图谱作用域的子集。
+        direct = set(getattr(definition, "knowledge_base_ids", ()))
+        knowledge_scopes = [scope for scope in graph_scopes if scope[0] in direct]
+        return {
+            "user_id": user_id,
+            "delegations": [],
+            "graph_scopes": graph_scopes,
+            "knowledge_scopes": knowledge_scopes,
+            "retrieval_mode": definition.retrieval_mode,
+        }
 
     def check_bound_knowledge(self, agent_name: str, user_id: str, *, cross_site: bool) -> None:
         """在创建会话和发送 HTTP 流响应前检查绑定的资料。"""

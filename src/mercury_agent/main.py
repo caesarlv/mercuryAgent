@@ -32,6 +32,7 @@ from mercury_agent.infra.memory_log import start_memory_log, stop_memory_log
 from mercury_agent.infra.runtime import (
     _create_chat_model,
     build_application_services,
+    create_context_summary_model,
     create_memory_model,
 )
 from mercury_agent.infra.sql_store import MySQLDatabase, database_for
@@ -201,6 +202,7 @@ def create_app(
                     embed=vectors.embed_tool,
                     enabled=workspace_enabled,
                     records=local_data,
+                    summary_model=create_context_summary_model(app_settings),
                 ) as connectors:
                     application.state.connectors = connectors
                     knowledge = KnowledgeService(

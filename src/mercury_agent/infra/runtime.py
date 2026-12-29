@@ -35,7 +35,7 @@ from mercury_agent.infra.runtime_factories import (
 from mercury_agent.infra.uploads import ImageStore
 from mercury_agent.infra.volcengine_search import MCP_NAME
 from mercury_agent.knowledge.agent import KnowledgeAgent
-from mercury_agent.knowledge.bound_search import build_knowledge_search
+from mercury_agent.knowledge.bound_search import SEARCH_TOOL_NAME, build_knowledge_search
 from mercury_agent.knowledge.graph_search import GRAPH_TOOL_NAME, build_graph_search
 from mercury_agent.knowledge.service import KnowledgeService
 from mercury_agent.skill_definitions import SkillRegistry
@@ -122,6 +122,12 @@ def build_application_services(
                     ),
                     source_name="mercury_agent.knowledge.graph_search",
                 )
+            if knowledge is not None:
+                # 常备工具：有没有绑定由这次运行的作用域决定，不影响工具是否可选。
+                registry.register_python(
+                    build_knowledge_search(knowledge),
+                    source_name="mercury_agent.knowledge.bound_search",
+                )
         except ToolRegistryError as exc:
             raise AgentDefinitionLoadError(f"工具目录初始化失败：{exc}") from exc
         return registry
@@ -193,11 +199,12 @@ def build_application_services(
         if current.knowledge_base_ids:
             if child is None:
                 raise AgentDefinitionLoadError("知识库检索服务未就绪")
-            tools.append(
-                build_knowledge_search(
-                    child.service, current.knowledge_base_ids, current.retrieval_mode
-                )
-            )
+            # 直连绑定沿用旧行为自动挂载；模型主动勾选时已在 tools 里，不重复加。
+            if SEARCH_TOOL_NAME not in {item.name for item in tools}:
+                try:
+                    tools.extend(registry.resolve([SEARCH_TOOL_NAME], agent_name=current.name))
+                except ToolRegistryError as exc:
+                    raise AgentDefinitionLoadError(str(exc)) from exc
         if current.knowledge_delegate or current.private_knowledge:
             if child is None:
                 raise AgentDefinitionLoadError("知识库问答服务未就绪")
@@ -336,6 +343,12 @@ def create_memory_model(settings: Settings) -> ChatOpenAI:
     """后台只提取结构化事实。队列统一重试，避免 SDK 在一次尝试内反复发请求。"""
     name = settings.memory_llm_model or settings.openai_model
     return _create_chat_model(settings, name, "extraction", max_retries=0)
+
+
+def create_context_summary_model(settings: Settings) -> ChatOpenAI:
+    """历史压缩摘要模型：优先 flash 系低延迟模型，超时由调用方兜底。"""
+    name = settings.context_summary_model or settings.openai_model
+    return _create_chat_model(settings, name, "extraction")
 
 
 def _create_chat_model(

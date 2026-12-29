@@ -219,10 +219,10 @@ class AgenticRun:
         if self.turns == 1 and self.query != self.question:
             label = "结合前文补全检索问题"
         self.event("plan", label, start, count=len(queries))
-        batch = []
-        for q in queries:
-            start = perf_counter()
-            self.queries.append(q)
+        self.queries.extend(queries)
+
+        async def one(q: str):
+            started = perf_counter()
             result = await asyncio.to_thread(
                 self.service.search,
                 self.actor,
@@ -233,6 +233,12 @@ class AgenticRun:
                 allowed_docs=self.selected.allowed,
                 excluded_chunks=self.selected.excluded_chunks,
             )
+            return started, result
+
+        # 同一轮的多个检索问题互不依赖，并行召回后按问题顺序登记轨迹。
+        results = await asyncio.gather(*(one(q) for q in queries))
+        batch = []
+        for started, result in results:
             self._check(result["generation"])
             self.backends.append(result["backend"])
             if result.get("warning"):
@@ -240,15 +246,16 @@ class AgenticRun:
             hits = result["hits"]
             batch.append(hits)
             self.event(
-                "retrieve", "检索当前生效资料", start, count=len(hits), backend=result["backend"]
+                "retrieve", "检索当前生效资料", started, count=len(hits), backend=result["backend"]
             )
         graph_hits: list[dict] = []
         if self.service.graph is not None:
             start = perf_counter()
             try:
-                for q in queries:
-                    graph_hits.extend(
-                        await asyncio.to_thread(
+                # 图谱检索在 Graphiti 专用事件循环上并发执行，多个问题不会互相等待。
+                found = await asyncio.gather(
+                    *(
+                        asyncio.to_thread(
                             graph_evidence,
                             self.service.graph,
                             self.service.db,
@@ -259,7 +266,11 @@ class AgenticRun:
                             allowed_docs=self.selected.allowed,
                             excluded_chunks=self.selected.excluded_chunks,
                         )
+                        for q in queries
                     )
+                )
+                for items in found:
+                    graph_hits.extend(items)
             except Problem:
                 raise
             except Exception as exc:

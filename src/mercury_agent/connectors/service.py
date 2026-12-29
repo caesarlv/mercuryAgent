@@ -26,6 +26,7 @@ from mercury_agent.infra.sql_store import MySQLDatabase
 from .budget import ToolResultBudget
 from .config import BUILTINS, ConnectorSettings, WorkspaceEndpoint
 from .context import active_member, authentication_enabled, current_user
+from .context_summary import ContextCompactor
 from .credentials import CredentialError, CredentialVault
 from .pool import ConnectionManager, ConnectorError
 from .registry import Catalog, ConnectorRegistry, ToolSpec, now, parse, snapshot
@@ -61,10 +62,13 @@ class ConnectorService:
         embed=None,
         records=None,
         enabled: Callable[[], bool] = lambda: True,
+        summary_model=None,
     ):
         self.enabled = enabled
         self.records = records
         self.settings = settings
+        self.summary_model = summary_model
+        self._summary_compactor = None
         self.workspace = getattr(settings, "workspace_id", "")
         self.local = local
         self.remotes = settings.connector_remotes.copy()
@@ -535,8 +539,30 @@ class ConnectorService:
                     sizes={name: schema_chars(bound[name]) for name in candidates if name in bound},
                 )
             )
-        layers.append(ToolResultBudget(self.results, agent, permitted, self.settings, self._active))
+        layers.append(
+            ToolResultBudget(
+                self.results,
+                agent,
+                permitted,
+                self.settings,
+                self._active,
+                compactor=self._compactor(),
+            )
+        )
         return layers
+
+    def _compactor(self):
+        """未配置摘要模型或功能关闭时返回 None，中间件退化为原有的整轮丢弃。"""
+        if not (self.settings.context_summary_enabled and self.summary_model):
+            return None
+        if self._summary_compactor is None:
+            self._summary_compactor = ContextCompactor(
+                self.registry.data_dir,
+                self.summary_model,
+                summary_chars=self.settings.context_summary_chars,
+                timeout=self.settings.context_summary_timeout_seconds,
+            )
+        return self._summary_compactor
 
     async def preview(self, user: str, names: Sequence[str], query: str) -> list[dict]:
         candidates = self._descriptions([n for n in names if self.allowed(user, n)])

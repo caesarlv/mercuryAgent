@@ -115,6 +115,9 @@ async def overview(
             "inline": service.settings.tool_inline_chars,
             "context": service.settings.tool_context_chars,
             "history": service.settings.history_context_chars,
+            "summary": service.settings.context_summary_chars
+            if service.settings.context_summary_enabled
+            else 0,
             "ttl": service.settings.tool_result_ttl_seconds,
             "quota": service.settings.tool_result_quota_mb,
         },

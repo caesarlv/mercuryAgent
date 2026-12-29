@@ -1440,8 +1440,12 @@
 
     function formatTokenUsage(usage) {
       if (!usage?.reported_model_calls) return "用量未上报";
+      const context = usage.context_chars
+        ? " · 上下文 " + usage.context_chars.toLocaleString() + " 字" +
+          (usage.context_summary_chars ? "（含摘 " + usage.context_summary_chars.toLocaleString() + " 字）" : "")
+        : "";
       return (usage.total_tokens ?? 0).toLocaleString() + " tokens" +
-        (usage.reported_model_calls < usage.model_calls ? "（部分）" : "");
+        (usage.reported_model_calls < usage.model_calls ? "（部分）" : "") + context;
     }
 
     function renderInlineMarkdown(parent, text) {

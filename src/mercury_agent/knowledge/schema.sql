@@ -115,6 +115,11 @@ CREATE TABLE IF NOT EXISTS graph_cleanup (
     episode_uuid TEXT PRIMARY KEY, group_id TEXT NOT NULL,
     kb_id TEXT NOT NULL, queued_at TEXT NOT NULL
 );
+-- 单条事实审核只改变一个切片的投影：登记后由索引线程原地重投影该段。
+CREATE TABLE IF NOT EXISTS graph_repairs (
+    job TEXT NOT NULL REFERENCES versions(job_id) ON DELETE CASCADE,
+    chunk TEXT NOT NULL, queued_at TEXT NOT NULL, PRIMARY KEY(job,chunk)
+);
 
 -- 文档版本是事实和证据的归属，物理删文档时级联清除历史及复用缓存。
 CREATE TABLE IF NOT EXISTS graph_policy(

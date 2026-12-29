@@ -454,8 +454,8 @@ def policy(kb: str, service: Service, actor: Actor, body: SavePolicy):
 
 @router.put("/bases/{kb}/graph/reviews")
 def review(kb: str, service: Service, actor: Actor, body: Review):
-    graph_facts.decide(service, actor, kb, body.job, body.chunk, body.key, body.decision)
-    return {"status": "saved"}
+    changed = graph_facts.decide(service, actor, kb, body.job, body.chunk, body.key, body.decision)
+    return {"status": "saved", "rebuild": changed}
 
 
 @router.get("/bases/{kb}/members")

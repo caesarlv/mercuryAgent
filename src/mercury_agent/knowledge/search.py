@@ -104,6 +104,15 @@ def search(
 ) -> dict:
     start = perf_counter()
     limit = max(24, top_k * 6)
+    # 检索是知识库链路的核心入口，问题、模式、范围都在这里落一次日志。
+    _log.info(
+        "检索开始 kb=%s mode=%s top_k=%d 范围=%s 问题=%r",
+        kb,
+        mode,
+        top_k,
+        "不限" if allowed_docs is None else len(allowed_docs),
+        query[:200],
+    )
     restrictions = {"excluded_chunks": excluded_chunks} if excluded_chunks else {}
     query_vector = None
     for _ in range(2):
@@ -111,6 +120,7 @@ def search(
         semantic, gen, ready, missing = _snapshot(db, actor, kb, vectors.fingerprint, allowed_docs)
         # 空范围也必须先通过知识库授权，但所有模式都不需要访问向量服务。
         if allowed_docs is not None and not (ready or missing):
+            _log.info("检索结束 kb=%s backend=none 命中=0 原因=范围为空", kb)
             return dict(
                 hits=[],
                 mode=mode,
@@ -238,6 +248,16 @@ def search(
             candidates.update(
                 lexical=None, dense=None, fused=len(native), supplemental=len(lexical)
             )
+        _log.info(
+            "检索结束 kb=%s backend=%s 命中=%d 重排=%s 候选=%s 耗时=%.1fms 提示=%s",
+            kb,
+            backend,
+            len(hits),
+            reranked,
+            candidates,
+            elapsed(start),
+            warning,
+        )
         return dict(
             hits=hits,
             mode=mode,

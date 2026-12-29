@@ -102,9 +102,10 @@ class Indexer:
                     self._process(job_id)
                 # 每轮也领取一个手动或中断恢复的建图任务，避免持续上传导致饥饿。
                 built_graph = self._process_graph()
+                repaired = self._process_repair()
                 # 每轮都推进旧图清理，避免持续上传/建图时停用组数据长期滞留。
                 self._drain_graph_cleanup()
-                if not job_id and not built_graph and not self._stopping.is_set():
+                if not job_id and not built_graph and not repaired and not self._stopping.is_set():
                     self._drain_cleanup()
                     self._backfill()
                     self._wakeup.wait(timeout=15)
@@ -410,6 +411,122 @@ class Indexer:
         ):
             with graph_log.stage("worker"):
                 self._build_graph(job, group_id)
+        return True
+
+    def _process_repair(self) -> bool:
+        """原地重投影单个切片：删掉旧 episode 后按当前审核结果重新写入。
+
+        单条事实审核只影响一个切片，整组或整库重建代价过高；这里只动这一段，
+        其余来源的边保持原样。投影失败或该版本尚无生效图组时退回整份文档重建。
+        """
+        if self.graph is None or self._stopping.is_set():
+            return False
+        with self.db.connect(write=True) as conn:
+            repair = conn.execute(
+                """SELECT r.job,r.chunk,v.status,v.version,d.id doc_id,d.kb_id,d.filename,
+                          d.active_version,c.position,c.section,c.text
+                   FROM graph_repairs r JOIN versions v ON v.job_id=r.job
+                   JOIN documents d ON d.id=v.document_id
+                   LEFT JOIN chunks c ON c.job_id=r.job AND c.chunk_id=r.chunk
+                   ORDER BY r.queued_at,r.rowid LIMIT 1"""
+            ).fetchone()
+            if repair is None:
+                return False
+            conn.execute(
+                "DELETE FROM graph_repairs WHERE job=? AND chunk=?",
+                (repair["job"], repair["chunk"]),
+            )
+            if (
+                repair["status"] != "ready"
+                or repair["version"] != repair["active_version"]
+                or repair["position"] is None
+            ):
+                graph_log.event(
+                    "repair.skipped", job=repair["job"], chunk=repair["chunk"], reason="stale"
+                )
+                return True
+            target = conn.execute(
+                """SELECT e.group_id FROM graph_episodes e
+                   JOIN graph_groups g ON g.group_id=e.group_id
+                   WHERE e.job_id=? AND g.status!='retired' LIMIT 1""",
+                (repair["job"],),
+            ).fetchone()
+            if target is None:
+                # 该版本还没有生效图，单段投影无处安放，按整份文档排队。
+                graph_groups.queue_current(conn, repair["kb_id"], repair["doc_id"])
+                graph_log.event(
+                    "repair.fallback", job=repair["job"], chunk=repair["chunk"], reason="no_group"
+                )
+                return True
+            group_id = target[0]
+            old = conn.execute(
+                "SELECT episode_uuid FROM graph_episodes WHERE job_id=? AND chunk_id=?",
+                (repair["job"], repair["chunk"]),
+            ).fetchone()
+        with graph_log.scope(
+            job=repair["job"], kb=repair["kb_id"], doc=repair["doc_id"], group=group_id
+        ):
+            with graph_log.stage("repair"):
+                try:
+                    if old is not None:
+                        self.graph.remove_episode(old[0], group_id)
+                        with self.db.connect(write=True) as conn:
+                            conn.execute(
+                                "DELETE FROM graph_episodes WHERE episode_uuid=?", (old[0],)
+                            )
+                    name = f"{repair['filename']} #{repair['position']}"
+                    body = _content(
+                        PurePath(repair["filename"]).stem, repair["section"] or "", repair["text"]
+                    )
+                    episode_uuid, nodes, edges = graph_facts.build_chunk(
+                        self.db,
+                        self.graph,
+                        {
+                            "job_id": repair["job"],
+                            "doc_id": repair["doc_id"],
+                            "kb_id": repair["kb_id"],
+                            "filename": repair["filename"],
+                        },
+                        group_id,
+                        repair["chunk"],
+                        name,
+                        body,
+                    )
+                    with self.db.connect(write=True) as conn:
+                        conn.execute(
+                            """INSERT INTO graph_episodes(episode_uuid,group_id,job_id,chunk_id,
+                            created_at) VALUES (?,?,?,?,?)""",
+                            (
+                                episode_uuid,
+                                group_id,
+                                repair["job"],
+                                repair["chunk"],
+                                now(),
+                            ),
+                        )
+                        conn.execute(
+                            "DELETE FROM graph_cleanup WHERE episode_uuid=?", (episode_uuid,)
+                        )
+                        # 审核改变了生效事实：结束当前快照并重新冻结，旧快照仍可按时点回查。
+                        conn.execute(
+                            "UPDATE graph_snapshots SET ended=? WHERE job=? AND ended IS NULL",
+                            (now(), repair["job"]),
+                        )
+                        graph_insights.capture(conn, group_id)
+                    graph_log.event("repair.saved", chunk=repair["chunk"], nodes=nodes, edges=edges)
+                    # 投影期间图组可能被停用，补登记清理单，避免遗留孤儿边。
+                    if self._group_retired(group_id):
+                        with self.db.connect(write=True) as conn:
+                            conn.execute(
+                                "INSERT OR IGNORE INTO graph_cleanup VALUES (?,?,?,?)",
+                                (episode_uuid, group_id, repair["kb_id"], now()),
+                            )
+                        graph_log.event("repair.retired", group=group_id)
+                except Exception as exc:
+                    # 单段修复失败不该让这段事实凭空消失，退回整份文档重建兜底。
+                    graph_log.failure("repair.failed", exc, chunk=repair["chunk"])
+                    with self.db.connect(write=True) as conn:
+                        graph_groups.queue_current(conn, repair["kb_id"], repair["doc_id"])
         return True
 
     def _build_graph(self, job: sqlite3.Row, group_id: str) -> None:

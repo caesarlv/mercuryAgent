@@ -67,7 +67,9 @@ def publish(s, k, content, filename="说明.md"):
 
 def drain(s):
     for _ in range(15):
-        if not s.indexer._process_graph():
+        built = s.indexer._process_graph()
+        repaired = s.indexer._process_repair()
+        if not built and not repaired:
             return
     pytest.fail("没有结束建图")
 
@@ -158,6 +160,52 @@ def test_review_alias_conflict_and_rules(library):
     drain(s)
     assert gi.inspect(s.db, owner, k)["items"][0]["fact"]["head"] == "水星"
     assert len(s.graph.calls) == 2
+
+
+def test_review_rebuild_scope(library):
+    """确认只是信任标记，不重建；驳回只重投影来源切片，不整组重建。"""
+    s, k = library
+    publish(s, k, "张三负责水星")
+    publish(s, k, "李四负责水星", "变更.md")
+    drain(s)
+    item = gi.inspect(s.db, owner, k)["items"][0]
+
+    def status():
+        with s.db.connect() as c:
+            return c.execute(
+                "SELECT status FROM graph_groups WHERE group_id=?", (item["group"],)
+            ).fetchone()[0]
+
+    def decide(action):
+        return gf.decide(
+            s,
+            owner,
+            k,
+            item["job"],
+            item["chunk"],
+            item["key"],
+            gf.Decision(action=action),
+        )
+
+    # 确认不改变生效事实：不停用图组、不排队、不唤醒建图。
+    assert decide("confirm") is False
+    assert status() == "active"
+    assert not s.indexer._process_graph()
+    assert not s.indexer._process_repair()
+
+    # 驳回只登记来源切片的重投影，图组保持生效，其他章节的 episode 原样保留。
+    before = set(s.graph.episodes)
+    assert decide("reject") is True
+    with s.db.connect() as c:
+        assert c.execute("SELECT count(*) FROM graph_repairs").fetchone()[0] == 1
+    drain(s)
+    assert status() == "active"
+    assert gi.inspect(s.db, owner, k)["counts"]["active"] == 1
+    # 只替换来源那一个切片：删一个 episode、写一个，其他来源不动。
+    assert len(before - set(s.graph.episodes)) == 1
+    assert len(set(s.graph.episodes) - before) == 1
+    with s.db.connect() as c:
+        assert c.execute("SELECT count(*) FROM graph_repairs").fetchone()[0] == 0
 
 
 def test_analytics():

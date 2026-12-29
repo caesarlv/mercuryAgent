@@ -88,6 +88,11 @@ class ConnectorSettings(BaseModel):
     tool_inline_chars: int = Field(default=6000, ge=512, le=64000)
     history_context_chars: int = Field(default=32000, ge=2048, le=512000)
     tool_context_chars: int = Field(default=18000, ge=2048, le=256000)
+    # 渐进式历史压缩：旧轮次超出 history_context_chars 时滚动压缩为摘要，避免直接丢弃。
+    context_summary_enabled: bool = True
+    context_summary_model: str | None = None
+    context_summary_chars: int = Field(default=1600, ge=200, le=8000)
+    context_summary_timeout_seconds: float = Field(default=20, gt=0, le=120)
     tool_result_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     tool_result_quota_mb: int = Field(default=128, ge=1, le=4096)
 

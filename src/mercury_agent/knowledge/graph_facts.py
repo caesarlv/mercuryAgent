@@ -160,6 +160,7 @@ def decide(service, actor, kb, job, chunk, key, body):
                 body.fact.check(policy_for(conn, kb)[1], row[1])
             except ValueError as exc:
                 raise Problem(422, "invalid_fact", str(exc)) from exc
+        previous = decision(conn, row[0], key)[0]
         if body.action == "reset":
             conn.execute("DELETE FROM graph_reviews WHERE doc=? AND fact_key=?", (row[0], key))
         else:
@@ -167,8 +168,18 @@ def decide(service, actor, kb, job, chunk, key, body):
                 "INSERT OR REPLACE INTO graph_reviews VALUES (?,?,?,?,?)",
                 (row[0], key, actor.user_id, now(), body.model_dump_json()),
             )
-        rebuild(conn, kb, actor, "graph_" + body.action, key)
-    service.indexer.wake()
+        # 确认只是信任标记，不改变生效事实，重建纯属浪费；只有纠正、驳回
+        # 或撤销既有纠正才改变图谱内容，且只需重投影来源切片。
+        changes = body.action in {"correct", "reject"} or (
+            body.action == "reset" and previous is not None and previous.action != "confirm"
+        )
+        if changes:
+            conn.execute("INSERT OR REPLACE INTO graph_repairs VALUES (?,?,?)", (job, chunk, now()))
+            conn.execute("UPDATE bases SET generation=generation+1 WHERE id=?", (kb,))
+        audit(conn, actor, kb, "graph_" + body.action, key)
+    if changes:
+        service.indexer.wake()
+    return changes
 
 
 def effective(raw, choice, policy, text):

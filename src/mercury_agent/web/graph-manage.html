@@ -87,14 +87,14 @@ main small,main p,dialog p{color:#706c65;font-size:13px}textarea{display:block;w
   async function change(fn,msg) {
     if(saving)return;
     saving=true; $("tabs").inert=$("base").disabled=$("refresh").disabled=true;
-    try { await fn(); $("edit").close(); await load(msg); }
+    try { const out=await fn(); $("edit").close(); await load(typeof msg==="function"?msg(out):msg); }
     catch(e){ if($("edit").open)$("error").textContent=e.message;else message(e.message); }
     finally {saving=false; $("tabs").inert=$("base").disabled=$("refresh").disabled=false;}
   }
   function review(x,action) {
     const submit=()=>change(()=>api("graph/reviews","PUT",{
       job:x.job,chunk:x.chunk,key:x.key,decision:{action,...(action==="correct"?{fact:JSON.parse($("correction").value)}:{})}
-    }),"审核已保存，正在更新图谱。建图完成后可刷新查看。");
+    }),r=>r.rebuild?"审核已保存，正在重建该文档图谱，完成后可刷新查看。":"审核已保存，图谱内容未变化，无需重建。");
     if(action!=="correct")return submit();
     $("correction").value=js(x.fact); $("error").textContent=""; $("apply").onclick=submit; $("edit").showModal();
   }

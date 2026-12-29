@@ -4,9 +4,11 @@ import fcntl
 import json
 from collections import Counter
 from contextlib import contextmanager
+from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
+from time import monotonic
 from typing import Any
 
 from mercury_agent.core.request_context import request_id_context
@@ -41,6 +43,12 @@ _DEMO = {
 
 
 class KnowledgeService:
+    # 检索结果缓存：同一问题重复检索（多 Agent 同问、评测重跑）不再重打
+    # embedding 与向量库。命中后轻量复核 generation，换版即作废，不会引用旧数据。
+    _CACHE_TTL = 300.0
+    _CACHE_LIMIT = 256
+    _CACHEABLE = ("mode", "top_k", "allowed_docs", "excluded_chunks")
+
     def __init__(
         self,
         path: Path | MySQLDatabase,
@@ -61,6 +69,8 @@ class KnowledgeService:
         self._lock = None
         self._turn_lock = Lock()
         self._running: set[tuple[str, str]] = set()
+        self._search_cache: dict[tuple, tuple[float, dict]] = {}
+        self._cache_lock = Lock()
 
     @contextmanager
     def question_slot(self, actor: Identity, thread_id: str | None):
@@ -233,7 +243,52 @@ class KnowledgeService:
 
     def search(self, actor: Identity, kb: str, query: str, **options: Any) -> dict:
         options.setdefault("reranker", self.reranker)
-        return search(self.db, self.vectors, actor, kb, query, **options)
+        # 未知的检索参数直接旁路缓存，防止语义变化后命中到过期口径。
+        if not isinstance(query, str) or set(options) - {"reranker", *self._CACHEABLE}:
+            return search(self.db, self.vectors, actor, kb, query, **options)
+        reranker = options.get("reranker")
+        key = (
+            actor.user_id,
+            actor.agent_name,
+            kb,
+            query,
+            options.get("mode", "hybrid"),
+            options.get("top_k", 5),
+            options.get("allowed_docs"),
+            options.get("excluded_chunks", frozenset()),
+            bool(getattr(reranker, "enabled", False)),
+        )
+        moment = monotonic()
+        with self._cache_lock:
+            hit = self._search_cache.get(key)
+        if hit and hit[0] > moment:
+            # 命中也要复核权限与代次：换版后旧结果立即作废，不能靠 TTL 兜底。
+            try:
+                with self.db.scope(actor, kb) as conn:
+                    current = conn.execute(
+                        "SELECT generation FROM bases WHERE id=?", (kb,)
+                    ).fetchone()[0]
+            except Problem:
+                return search(self.db, self.vectors, actor, kb, query, **options)
+            if current == hit[1]["generation"]:
+                # 调用方会就地改写 result（如澄清流程清空 hits），命中必须给副本。
+                return deepcopy(hit[1])
+            with self._cache_lock:
+                self._search_cache.pop(key, None)
+        result = search(self.db, self.vectors, actor, kb, query, **options)
+        # 降级路径（warning 非空）不写缓存：原生索引恢复后同参数要能立即重新路由，
+        # 而不是把"部分文档补本地检索/原生暂不可用"的降级结果固化到 TTL 过期。
+        if result.get("warning"):
+            return result
+        with self._cache_lock:
+            if len(self._search_cache) >= self._CACHE_LIMIT:
+                # 过期条目优先清理；仍超限则整表清空，缓存本身允许被重建。
+                self._search_cache = {k: v for k, v in self._search_cache.items() if v[0] > moment}
+                if len(self._search_cache) >= self._CACHE_LIMIT:
+                    self._search_cache.clear()
+            # 存副本而不是原引用，防止调用方的就地修改污染缓存内容。
+            self._search_cache[key] = (moment + self._CACHE_TTL, deepcopy(result))
+        return result
 
     def verify_and_record(
         self, actor: Identity, kb: str, query: str, revision: int, answer: dict

@@ -1,20 +1,22 @@
 """在进入 Checkpoint 前替换大结果，每次模型调用单独计算工具上下文预算。"""
 
 import asyncio
-import json
 from collections.abc import Callable
+from logging import getLogger
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain.tools import ToolRuntime, tool
-from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
+from langchain_core.messages import ToolMessage
 
 from mercury_agent.application.run_policy import PageBudget
 
 from .context import current_user
+from .context_summary import ContextCompactor, message_cost, split_history, with_summary
 from .results import RESULT_KEY, ResultStore
 from .selection import DISCOVER
 
 READ = "read_result"
+logger = getLogger(__name__)
 
 
 def _references(messages):
@@ -33,40 +35,30 @@ def _scope(runtime, agent, source):
     return (user, thread, agent, source)
 
 
-def _cost(message):
-    if isinstance(message.content, str):
-        return len(message.content)
-    return len(json.dumps(message.content, ensure_ascii=False, default=str))
-
-
-def _history(messages, limit):
-    # 仅裁剪模型视图，始终保留系统指令和最新一轮。工具请求和响应随所属轮次进出。
-    starts = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
-    if len(starts) < 2:
-        return list(messages)
-    start = starts[-1]
-    for index in reversed(starts[:-1]):
-        for m in messages[index:start]:
-            limit -= _cost(m)
-            if calls := getattr(m, "tool_calls", None):
-                limit -= len(json.dumps(calls, ensure_ascii=False, default=str))
-            if limit < 0:
-                return [m for m in messages[:start] if isinstance(m, SystemMessage)] + list(
-                    messages[start:]
-                )
-        start = index
-    return list(messages)
+def _summary_scope(request, agent: str):
+    """滚动摘要只绑定用户与会话，不按工具来源区分，便于跨 Agent 复用。"""
+    user = current_user()
+    config = getattr(getattr(request, "runtime", None), "config", None)
+    thread = None
+    if isinstance(config, dict):
+        thread = (config.get("configurable") or {}).get("thread_id")
+    if not user or not thread:
+        return None
+    return (user, thread, agent)
 
 
 def budget_messages(messages, budget, history_limit=32000):
     """保留工具调用配对，优先最近的结果。按完整用户轮次丢弃放不下的旧历史。"""
     remaining = budget
-    visible = list(messages) if history_limit is None else _history(messages, history_limit)
+    if history_limit is None:
+        visible = list(messages)
+    else:
+        _, visible = split_history(messages, history_limit)
     for i in reversed(range(len(visible))):
         message = visible[i]
         if not isinstance(message, ToolMessage):
             continue
-        if _cost(message) > remaining:
+        if message_cost(message) > remaining:
             if isinstance(message.artifact, dict) and message.artifact.get(RESULT_KEY):
                 content = f"可用 read_result 读取 result_id={message.artifact[RESULT_KEY]}"
             else:
@@ -74,7 +66,7 @@ def budget_messages(messages, budget, history_limit=32000):
             message = message.model_copy(
                 update={"content": content if len(content) <= remaining else ""}
             )
-        remaining -= _cost(message)
+        remaining -= message_cost(message)
         # artifact 只用于图内受信任的控制信息，绝不交给模型。
         visible[i] = message.model_copy(update={"artifact": None})
     return visible
@@ -83,7 +75,15 @@ def budget_messages(messages, budget, history_limit=32000):
 class ToolResultBudget(AgentMiddleware):
     policy_component = PageBudget
 
-    def __init__(self, store: ResultStore, agent: str, allowed: Callable, settings, active):
+    def __init__(
+        self,
+        store: ResultStore,
+        agent: str,
+        allowed: Callable,
+        settings,
+        active,
+        compactor: ContextCompactor | None = None,
+    ):
         self.store = store
         self.agent = agent
         self.active = active
@@ -91,10 +91,32 @@ class ToolResultBudget(AgentMiddleware):
         self.allowed = allowed
         self.context_limit = settings.tool_context_chars
         self.inline_limit = min(settings.tool_inline_chars, self.context_limit)
+        self.compactor = compactor
         self.tools = [self._reader()]
 
     def _refs(self, messages):
         return _references(messages)
+
+    def _record(self, request, messages, dropped, summary) -> None:
+        """把本次模型调用的上下文占用写进运行统计，便于界面与日志观察预算水位。"""
+        context = getattr(getattr(request, "runtime", None), "context", None)
+        usage = context.get("token_usage") if isinstance(context, dict) else None
+        visible = sum(message_cost(message) for message in messages)
+        if isinstance(usage, dict):
+            usage["context_chars"] = visible
+            usage["context_budget_chars"] = self.context_limit
+            usage["context_dropped_messages"] = len(dropped)
+            usage["context_summary_chars"] = len(summary or "")
+        if dropped:
+            logger.debug(
+                "context.view agent=%s visible=%d chars=%d budget=%d dropped=%d summary=%d",
+                self.agent,
+                len(messages),
+                visible,
+                self.context_limit,
+                len(dropped),
+                len(summary or ""),
+            )
 
     def _reader(self):
         @tool
@@ -130,10 +152,19 @@ class ToolResultBudget(AgentMiddleware):
     async def awrap_model_call(self, request, handler):
         user = current_user()
         tools = request.tools
-        history = _history(request.messages, self.history_limit)
-        messages = budget_messages(history, self.context_limit, history_limit=None)
-        if not any(self.allowed(user, name) for _, name in self._refs(history)):
+        dropped, kept = split_history(request.messages, self.history_limit)
+        messages = budget_messages(kept, self.context_limit, history_limit=None)
+        summary = None
+        if dropped and self.compactor is not None:
+            # 旧轮次不直接丢弃：滚动压缩成摘要注入系统提示，原始消息仍留在 checkpoint。
+            summary = await self.compactor.compact(dropped, _summary_scope(request, self.agent))
+            if summary:
+                request = request.override(
+                    system_message=with_summary(request.system_message, summary)
+                )
+        if not any(self.allowed(user, name) for _, name in self._refs(kept)):
             tools = [t for t in tools if getattr(t, "name", None) != READ]
+        self._record(request, messages, dropped, summary)
         return await handler(request.override(tools=tools, messages=messages))
 
     async def awrap_tool_call(self, request, handler):

@@ -34,11 +34,13 @@ function icon(name) {
 function renderBudget(limits) {
   const box=el("budget"); box.replaceChildren();
   const fmt=n=>n.toLocaleString("zh-CN")+" 字符";
-  for(const [title,value] of [
+  const rows=[
     ["工具发现", "每轮 "+limits.searches+" 次 · 每次最多 "+limits.matches+" 个"],
     ["工具定义",limits.top_k+" 个以内 · "+fmt(limits.schema)],
     ["工具结果",fmt(limits.context)],["历史对话",fmt(limits.history)]
-  ]){
+  ];
+  if(limits.summary)rows.push(["历史摘要","旧轮次压缩为 "+fmt(limits.summary)]);
+  for(const [title,value] of rows){
     const row=node("div");row.append(node("span",title),node("strong",value));box.append(row);
   }
   el("storageInfo").textContent="单次工具结果超过 "+fmt(Math.min(limits.inline,limits.context))+" 时，正文暂存到工作区，模型通过 read_result 分页续读。有效期 "+limits.ttl/60+" 分钟，工作区容量 "+limits.quota+" MiB。";
@@ -159,8 +161,12 @@ function renderPlan(data,query){
   el("discard").hidden=!catalog.agents.length&&!changes;
   el("discard").textContent=catalog.agents.length?"放弃":"重置";
   const alerts=[];
-  if(draft.has("graph_search") && !(el("library").checked||original?.private_knowledge||original?.knowledge_base_ids.length||original?.knowledge_delegate)){
+  const unbound=!(el("library").checked||original?.private_knowledge||original?.knowledge_base_ids.length||original?.knowledge_delegate);
+  if(draft.has("graph_search") && unbound){
     alerts.push("知识图谱需要绑定知识库才能查询实体关系。");
+  }
+  if(draft.has("knowledge_search") && unbound){
+    alerts.push("共享知识库检索需要绑定知识库才会返回原文。");
   }
   for (const [key,hint] of [["blocked","待绑定凭据"],["missing","工具未注册"],["oversize","单个工具超出定义预算"]]){
     if(data[key].length) alerts.push(hint+" · "+data[key].map(titleOf).join("、"));

@@ -7,24 +7,26 @@ graph_evidence 复用同一检索链路，把命中关系的原文切片并入�
 
 import logging
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from itertools import zip_longest
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
 
-from . import graph_insights
+from . import graph_insights, params
 from .config import Identity, Problem
 from .database import Database, require_agent_access
+from .retrieval import tool_calls_used
 from .search import hydrate
 
 _log = logging.getLogger(__name__)
 
 GRAPH_TOOL_NAME = "graph_search"
 _MAX_EPISODE_LOOKUP = 200
-_MAX_OUTPUT_EDGES = 12
-_MAX_EVIDENCE = 6
-_EXCERPT_CHARS = 240
+_MAX_OUTPUT_EDGES = params.MAX_OUTPUT_EDGES
+_MAX_EVIDENCE = params.MAX_EVIDENCE
+_EXCERPT_CHARS = params.EXCERPT_CHARS
 _QUERY_BATCH = 200
 
 
@@ -297,8 +299,47 @@ def graph_evidence(
     return [rows[cid] for cid in chunk_ids if cid in rows]
 
 
+def _search_one(
+    graph, db: Database, user_id: str, kb: str, agent: str, query: str, day, max_hops: int
+):
+    """单库图谱检索：权限核验、可读组解析、时点或语义检索。
+
+    返回 (actor, kb, groups, name, result)；该库没有可读图谱时返回 None。
+    Problem 与其他异常原样上抛，由调用方决定整轮终止还是逐库降级。
+    """
+    actor = Identity(user_id, agent_name=agent)
+    with db.scope(actor, kb) as conn:
+        require_agent_access(conn, kb, agent)
+        name = conn.execute("SELECT name FROM bases WHERE id=?", (kb,)).fetchone()[0]
+        groups = _readable(conn, kb)
+    if not groups:
+        return None
+    if day is not None:
+        with db.scope(actor, kb) as conn:
+            require_agent_access(conn, kb, agent)
+            lines = []
+            for item in graph_insights.records(conn, kb, as_of=day):
+                f = item["fact"]
+                if (
+                    item["active"]
+                    and item["group"] in groups
+                    and any(query.casefold() in f[end].casefold() for end in ("head", "tail"))
+                ):
+                    lines.append(
+                        f"{f['head']} → {f['relation']} → {f['tail']} "
+                        f"【{item['filename']} v{item['version']} "
+                        f"片段 {item['ordinal'] + 1}】{f['quote'][:_EXCERPT_CHARS]}"
+                    )
+                if len(lines) >= _MAX_OUTPUT_EDGES:
+                    break
+            result = "\n".join(lines) or "该业务日期未找到有效证据。"
+    else:
+        result = _search(graph, db, query, kb, groups, max_hops)
+    return actor, kb, groups, name, result
+
+
 def build_graph_search(graph, max_hops: int, db: Database | None) -> BaseTool:
-    """每次工具调用都从运行上下文取绑定，逐库检索，不能由模型填写用户或库 ID。"""
+    """每次工具调用都从运行上下文取绑定，多库并行检索，不能由模型填写用户或库 ID。"""
 
     @tool
     def graph_search(query: str, runtime: ToolRuntime[dict], as_of: str = "") -> str:
@@ -308,52 +349,60 @@ def build_graph_search(graph, max_hops: int, db: Database | None) -> BaseTool:
         context = runtime.context or {}
         if not db or not context.get("user_id") or not context.get("graph_scopes"):
             return "此 Agent 没有绑定可查询的知识库。"
+        if tool_calls_used(runtime, GRAPH_TOOL_NAME) >= params.TOOL_CALL_LIMIT:
+            return "本轮图谱查询已达上限，请基于已有结果直接作答，勿再检索。"
         _log.info(
             "graph_search start query=%r scopes=%d", query[:200], len(context["graph_scopes"])
         )
+        day = None
+        if as_of:
+            try:
+                day = date.fromisoformat(as_of)
+            except ValueError:
+                return "业务日期请使用 YYYY-MM-DD 格式。"
+        scopes = list(context["graph_scopes"])
+        multi = len(scopes) > 1
         results = []
         snapshots = []
         try:
-            for kb, agent in context["graph_scopes"]:
-                actor = Identity(context["user_id"], agent_name=agent)
-                with db.scope(actor, kb) as conn:
-                    require_agent_access(conn, kb, agent)
-                    name = conn.execute("SELECT name FROM bases WHERE id=?", (kb,)).fetchone()[0]
-                    groups = _readable(conn, kb)
-                if not groups:
+            if multi:
+                # 多库并行：单库故障只降级为跳过，撤权等权限异常仍然整轮终止。
+                workers = min(params.MAX_LIBRARY_WORKERS, len(scopes))
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    futures = [
+                        pool.submit(
+                            _search_one,
+                            graph,
+                            db,
+                            context["user_id"],
+                            kb,
+                            agent,
+                            query,
+                            day,
+                            max_hops,
+                        )
+                        for kb, agent in scopes
+                    ]
+                    outcomes = []
+                    for future in futures:
+                        try:
+                            outcomes.append(future.result())
+                        except Problem:
+                            raise
+                        except Exception as exc:
+                            _log.warning("graph_search 单库降级 error=%s", type(exc).__name__)
+                            outcomes.append(None)
+            else:
+                kb, agent = scopes[0]
+                outcomes = [
+                    _search_one(graph, db, context["user_id"], kb, agent, query, day, max_hops)
+                ]
+            for outcome in outcomes:
+                if outcome is None:
                     continue
+                actor, kb, groups, name, text = outcome
                 snapshots.append((actor, kb, groups))
-                if as_of:
-                    try:
-                        day = date.fromisoformat(as_of)
-                    except ValueError:
-                        return "业务日期请使用 YYYY-MM-DD 格式。"
-                    with db.scope(actor, kb) as conn:
-                        require_agent_access(conn, kb, agent)
-                        lines = []
-                        for item in graph_insights.records(conn, kb, as_of=day):
-                            f = item["fact"]
-                            if (
-                                item["active"]
-                                and item["group"] in groups
-                                and any(
-                                    query.casefold() in f[end].casefold()
-                                    for end in ("head", "tail")
-                                )
-                            ):
-                                lines.append(
-                                    f"{f['head']} → {f['relation']} → {f['tail']} "
-                                    f"【{item['filename']} v{item['version']} "
-                                    f"片段 {item['ordinal'] + 1}】{f['quote'][:240]}"
-                                )
-                            if len(lines) >= _MAX_OUTPUT_EDGES:
-                                break
-                        result = "\n".join(lines) or "该业务日期未找到有效证据。"
-                else:
-                    result = _search(graph, db, query, kb, groups, max_hops)
-                results.append(
-                    f"【{name}】\n{result}" if len(context["graph_scopes"]) > 1 else result
-                )
+                results.append(f"【{name}】\n{text}" if multi else text)
             # 等所有图库读取结束后再复核，避免等待第二个库时第一个库已经撤权。
             for actor, kb, groups in snapshots:
                 with db.scope(actor, kb) as conn:

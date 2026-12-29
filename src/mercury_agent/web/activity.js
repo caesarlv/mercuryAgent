@@ -53,6 +53,7 @@ function createActivity(parent) {
     @media(max-width:580px){.list{padding:0 9px}.list summary{gap:6px}.title{white-space:normal;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}article{padding-left:0}summary{gap:7px}.headline{font-size:13px}}
   `), panel);
   const names = {memory_search:"检索个人记忆", memory_add:"新增记忆", memory_update:"更新记忆", memory_delete:"删除记忆", search_tools:"查找工具", read_result:"读取详情",
+    knowledge_search:"查共享资料", graph_search:"查知识图谱",
     query_agent_library:"查专属资料", ask_knowledge_agent:"查共享资料"};
   const rows = new Map();
   let done = false;

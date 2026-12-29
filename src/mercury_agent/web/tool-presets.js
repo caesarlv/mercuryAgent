@@ -8,5 +8,6 @@ const presets=[
  ["weather","读取常用地点",false,{get_saved_location:"读取地点",list_saved_locations:"列出地点"}],
  ["weather","管理常用地点",true,{save_location:"保存地点",remove_saved_location:"删除地点"}],
  ["mercury_agent.knowledge.graph_search","知识图谱",false,{graph_search:"查找实体与关系"}],
+ ["mercury_agent.knowledge.bound_search","知识库",false,{knowledge_search:"检索已绑定的知识库原文"}],
  ["mercury_agent.tools.word_count","文本统计",false,{count_words:"按空白分隔统计词数"}],
 ];
